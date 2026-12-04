@@ -1,0 +1,13 @@
+.build/
+dist/
+.DS_Store
+.vscode/
+
+# 本地设计存档和交互原型
+/DESIGN.md
+/IMPLEMENTATION.md
+/index.html
+/preview.jpg
+/prototype.css
+/prototype.js
+/wallpaper.js

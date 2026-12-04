@@ -1,0 +1,1082 @@
+import AppKit
+import CoreImage
+import ImageIO
+import UniformTypeIdentifiers
+
+public enum CaptureError: LocalizedError, Sendable {
+    case displayUnavailable
+    case unableToRender
+    case unableToCopy
+    case invalidImage
+
+    public var errorDescription: String? {
+        switch self {
+        case .displayUnavailable: "当前显示器不可用，请重新发起截图。"
+        case .unableToRender: "无法生成截图，请重新选取区域。"
+        case .unableToCopy: "无法写入剪贴板，可以改用保存。"
+        case .invalidImage: "无法读取该图片文件。"
+        }
+    }
+}
+
+public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiable {
+    case move, arrow, rectangle, brush, highlighter, spotlight, loupe, stepNumber, solidRedact, mosaic, text
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .move: "移动 / 选择"
+        case .arrow: "箭头"
+        case .rectangle: "矩形"
+        case .brush: "画笔"
+        case .highlighter: "荧光高亮"
+        case .spotlight: "聚光灯"
+        case .loupe: "放大镜"
+        case .stepNumber: "序号"
+        case .solidRedact: "实色遮盖"
+        case .mosaic: "马赛克"
+        case .text: "文字"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .move: "cursorarrow"
+        case .arrow: "arrow.up.right"
+        case .rectangle: "rectangle"
+        case .brush: "scribble"
+        case .highlighter: "highlighter"
+        case .spotlight: "light.max"
+        case .loupe: "plus.magnifyingglass"
+        case .stepNumber: "1.circle"
+        case .solidRedact: "rectangle.fill"
+        case .mosaic: "square.grid.3x3"
+        case .text: "textformat"
+        }
+    }
+
+    public static let primaryTools: [AnnotationTool] = [.move, .arrow, .rectangle, .brush, .text, .mosaic]
+    public static let secondaryTools: [AnnotationTool] = [.loupe, .spotlight, .highlighter, .stepNumber, .solidRedact]
+}
+
+public enum AnnotationColor: String, CaseIterable, Codable, Sendable, Identifiable {
+    case red, orange, yellow, green, blue, purple, black, white
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .red: "红色"
+        case .orange: "橙色"
+        case .yellow: "黄色"
+        case .green: "绿色"
+        case .blue: "蓝色"
+        case .purple: "紫色"
+        case .black: "黑色"
+        case .white: "白色"
+        }
+    }
+
+    public var rgba: (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
+        switch self {
+        case .red: (1.0, 0.30, 0.28, 1.0)
+        case .orange: (1.0, 0.58, 0.16, 1.0)
+        case .yellow: (1.0, 0.80, 0.22, 1.0)
+        case .green: (0.24, 0.82, 0.54, 1.0)
+        case .blue: (0.24, 0.54, 1.0, 1.0)
+        case .purple: (0.68, 0.42, 1.0, 1.0)
+        case .black: (0.10, 0.12, 0.16, 1.0)
+        case .white: (1.0, 1.0, 1.0, 1.0)
+        }
+    }
+
+    public var nsColor: NSColor {
+        let c = rgba
+        return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a)
+    }
+
+    public var cgColor: CGColor {
+        let c = rgba
+        return CGColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a)
+    }
+}
+
+public enum StrokePreset: String, CaseIterable, Codable, Sendable, Identifiable {
+    case thin, medium, thick
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .thin: "细"
+        case .medium: "中"
+        case .thick: "粗"
+        }
+    }
+
+    /// Logical point width (multiplied by sourceScale to obtain pixel width).
+    public var points: CGFloat {
+        switch self {
+        case .thin: 2
+        case .medium: 3.5
+        case .thick: 6
+        }
+    }
+}
+
+public enum FontSizePreset: String, CaseIterable, Codable, Sendable, Identifiable {
+    case small, medium, large
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .small: "小"
+        case .medium: "中"
+        case .large: "大"
+        }
+    }
+
+    public var points: CGFloat {
+        switch self {
+        case .small: 15
+        case .medium: 20
+        case .large: 28
+        }
+    }
+}
+
+/// Serializable annotation layer stored in source-image pixel coordinates (top-left origin).
+public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
+    public enum Shape: Codable, Equatable, Sendable {
+        case arrow(start: CGPoint, tip: CGPoint)
+        case rectangle(CGRect)
+        case brush([CGPoint])
+        case highlighter([CGPoint])
+        case spotlight(CGRect)
+        case loupe(center: CGPoint, radius: CGFloat, magnification: CGFloat)
+        case stepNumber(CGPoint)
+        case solidRedact(CGRect)
+        case mosaic(rect: CGRect, blockSize: CGFloat)
+        case text(content: String, origin: CGPoint, fontSize: CGFloat)
+    }
+
+    public let id: UUID
+    public var shape: Shape
+    public var color: AnnotationColor
+    public var strokeWidth: CGFloat
+
+    public init(
+        id: UUID = UUID(),
+        shape: Shape,
+        color: AnnotationColor,
+        strokeWidth: CGFloat = 6
+    ) {
+        self.id = id
+        self.shape = shape
+        self.color = color
+        self.strokeWidth = strokeWidth
+    }
+
+    public var isRedaction: Bool {
+        switch shape {
+        case .solidRedact, .mosaic: true
+        default: false
+        }
+    }
+
+    public var isSpotlight: Bool {
+        if case .spotlight = shape { return true }
+        return false
+    }
+
+    public var boundingBox: CGRect {
+        switch shape {
+        case .arrow(let s, let t):
+            return CGRect(spanning: s, t).insetBy(dx: -strokeWidth * 3, dy: -strokeWidth * 3)
+        case .rectangle(let r), .spotlight(let r), .solidRedact(let r), .mosaic(let r, _):
+            return r.insetBy(dx: -strokeWidth, dy: -strokeWidth)
+        case .brush(let pts), .highlighter(let pts):
+            guard let first = pts.first else { return .zero }
+            var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
+            for p in pts {
+                minX = min(minX, p.x); maxX = max(maxX, p.x)
+                minY = min(minY, p.y); maxY = max(maxY, p.y)
+            }
+            let pad = strokeWidth * 2
+            return CGRect(x: minX - pad, y: minY - pad, width: maxX - minX + pad * 2, height: maxY - minY + pad * 2)
+        case .stepNumber(let center):
+            let r = max(24, strokeWidth * 4.5)
+            return CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+        case .loupe(let center, let radius, _):
+            let pad = strokeWidth + 4
+            return CGRect(x: center.x - radius - pad, y: center.y - radius - pad,
+                          width: (radius + pad) * 2, height: (radius + pad) * 2)
+        case .text(let content, let origin, let fontSize):
+            let estWidth = max(fontSize * 2, CGFloat(content.count) * fontSize * 0.85)
+            return CGRect(x: origin.x, y: origin.y, width: estWidth, height: fontSize * 1.4)
+        }
+    }
+
+    public func hitTest(_ point: CGPoint, tolerance: CGFloat = 12) -> Bool {
+        boundingBox.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+    }
+
+    public func translated(dx: CGFloat, dy: CGFloat) -> AnnotationLayer {
+        var copy = self
+        switch shape {
+        case .arrow(let s, let t):
+            copy.shape = .arrow(start: CGPoint(x: s.x + dx, y: s.y + dy), tip: CGPoint(x: t.x + dx, y: t.y + dy))
+        case .rectangle(let r):
+            copy.shape = .rectangle(r.offsetBy(dx: dx, dy: dy))
+        case .brush(let pts):
+            copy.shape = .brush(pts.map { CGPoint(x: $0.x + dx, y: $0.y + dy) })
+        case .highlighter(let pts):
+            copy.shape = .highlighter(pts.map { CGPoint(x: $0.x + dx, y: $0.y + dy) })
+        case .spotlight(let r):
+            copy.shape = .spotlight(r.offsetBy(dx: dx, dy: dy))
+        case .loupe(let center, let radius, let mag):
+            copy.shape = .loupe(center: CGPoint(x: center.x + dx, y: center.y + dy), radius: radius, magnification: mag)
+        case .stepNumber(let c):
+            copy.shape = .stepNumber(CGPoint(x: c.x + dx, y: c.y + dy))
+        case .solidRedact(let r):
+            copy.shape = .solidRedact(r.offsetBy(dx: dx, dy: dy))
+        case .mosaic(let r, let block):
+            copy.shape = .mosaic(rect: r.offsetBy(dx: dx, dy: dy), blockSize: block)
+        case .text(let content, let origin, let fontSize):
+            copy.shape = .text(content: content, origin: CGPoint(x: origin.x + dx, y: origin.y + dy), fontSize: fontSize)
+        }
+        return copy
+    }
+}
+
+public enum BackgroundPreset: String, CaseIterable, Codable, Sendable, Identifiable {
+    case ocean, twilight, mint, sunset, slate, solidWhite, solidDark, transparent
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .ocean: "深海蓝"
+        case .twilight: "暮色紫"
+        case .mint: "薄荷青"
+        case .sunset: "落日橙"
+        case .slate: "极简灰"
+        case .solidWhite: "纯白"
+        case .solidDark: "纯黑"
+        case .transparent: "透明"
+        }
+    }
+
+    public var gradientColors: [CGColor] {
+        switch self {
+        case .ocean:
+            [CGColor(srgbRed: 0.08, green: 0.16, blue: 0.34, alpha: 1),
+             CGColor(srgbRed: 0.15, green: 0.36, blue: 0.58, alpha: 1)]
+        case .twilight:
+            [CGColor(srgbRed: 0.17, green: 0.14, blue: 0.34, alpha: 1),
+             CGColor(srgbRed: 0.44, green: 0.24, blue: 0.52, alpha: 1)]
+        case .mint:
+            [CGColor(srgbRed: 0.10, green: 0.36, blue: 0.38, alpha: 1),
+             CGColor(srgbRed: 0.22, green: 0.62, blue: 0.56, alpha: 1)]
+        case .sunset:
+            [CGColor(srgbRed: 0.78, green: 0.28, blue: 0.32, alpha: 1),
+             CGColor(srgbRed: 0.96, green: 0.62, blue: 0.30, alpha: 1)]
+        case .slate:
+            [CGColor(srgbRed: 0.86, green: 0.88, blue: 0.92, alpha: 1),
+             CGColor(srgbRed: 0.74, green: 0.78, blue: 0.85, alpha: 1)]
+        case .solidWhite:
+            [CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)]
+        case .solidDark:
+            [CGColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: 1)]
+        case .transparent:
+            []
+        }
+    }
+}
+
+public struct BeautifyStyle: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var padding: CGFloat
+    public var cornerRadius: CGFloat
+    public var shadowRadius: CGFloat
+    public var background: BackgroundPreset
+
+    public init(
+        enabled: Bool = false,
+        padding: CGFloat = 48,
+        cornerRadius: CGFloat = 14,
+        shadowRadius: CGFloat = 26,
+        background: BackgroundPreset = .ocean
+    ) {
+        self.enabled = enabled
+        self.padding = padding
+        self.cornerRadius = cornerRadius
+        self.shadowRadius = shadowRadius
+        self.background = background
+    }
+}
+
+public struct WatermarkStyle: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var text: String
+    public var opacity: CGFloat
+    public var tiled: Bool
+
+    public init(enabled: Bool = false, text: String = "拾屏 Capture Air", opacity: CGFloat = 0.28, tiled: Bool = false) {
+        self.enabled = enabled
+        self.text = text
+        self.opacity = opacity
+        self.tiled = tiled
+    }
+}
+
+public struct RetroStyle: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var intensity: CGFloat
+
+    public init(enabled: Bool = false, intensity: CGFloat = 0.55) {
+        self.enabled = enabled
+        self.intensity = intensity
+    }
+}
+
+public enum ExportFormat: String, CaseIterable, Codable, Sendable, Identifiable {
+    case png, jpeg, pdf
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .png: "PNG"
+        case .jpeg: "JPEG"
+        case .pdf: "PDF"
+        }
+    }
+
+    public var fileExtension: String { rawValue }
+
+    public var contentType: UTType {
+        switch self {
+        case .png: .png
+        case .jpeg: .jpeg
+        case .pdf: .pdf
+        }
+    }
+}
+
+public enum ExportScale: String, CaseIterable, Codable, Sendable, Identifiable {
+    case original2x
+    case standard1x
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .original2x: "原始 (2x)"
+        case .standard1x: "标准 (1x)"
+        }
+    }
+}
+
+public struct SampledColor: Sendable, Equatable {
+    public let r: UInt8
+    public let g: UInt8
+    public let b: UInt8
+    public let a: UInt8
+
+    public init(r: UInt8, g: UInt8, b: UInt8, a: UInt8 = 255) {
+        self.r = r; self.g = g; self.b = b; self.a = a
+    }
+
+    public var hexString: String {
+        String(format: "#%02X%02X%02X", r, g, b)
+    }
+
+    public var rgbString: String {
+        "rgb(\(r), \(g), \(b))"
+    }
+
+    public var nsColor: NSColor {
+        NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: CGFloat(a) / 255)
+    }
+}
+
+/// Core editable image document decoupled from AppKit views.
+/// All coordinates are stored in source-image pixel space (top-left origin).
+public struct ImageDocument {
+    public struct State: Codable, Equatable, Sendable {
+        public var cropRect: CGRect
+        public var quarterTurns: Int
+        public var layers: [AnnotationLayer]
+        public var beautify: BeautifyStyle
+        public var watermark: WatermarkStyle
+        public var retro: RetroStyle
+
+        public init(
+            cropRect: CGRect,
+            quarterTurns: Int = 0,
+            layers: [AnnotationLayer] = [],
+            beautify: BeautifyStyle = BeautifyStyle(),
+            watermark: WatermarkStyle = WatermarkStyle(),
+            retro: RetroStyle = RetroStyle()
+        ) {
+            self.cropRect = cropRect
+            self.quarterTurns = quarterTurns
+            self.layers = layers
+            self.beautify = beautify
+            self.watermark = watermark
+            self.retro = retro
+        }
+    }
+
+    public let id: UUID
+    public let sourceImage: CGImage
+    public let sourceScale: CGFloat
+    public let sourceAppName: String?
+    public let sourceAppVersion: String?
+    public private(set) var state: State
+    public private(set) var version: Int = 1
+
+    private var undoStack: [State] = []
+    private var redoStack: [State] = []
+    private static let ciContext = CIContext(options: [.cacheIntermediates: false])
+
+    public init(
+        id: UUID = UUID(),
+        sourceImage: CGImage,
+        sourceScale: CGFloat = 2.0,
+        sourceAppName: String? = nil,
+        sourceAppVersion: String? = nil,
+        cropRect: CGRect? = nil,
+        layers: [AnnotationLayer] = []
+    ) {
+        self.id = id
+        self.sourceImage = sourceImage
+        self.sourceScale = max(1, sourceScale)
+        self.sourceAppName = sourceAppName
+        self.sourceAppVersion = sourceAppVersion
+        let full = CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height)
+        let initialCrop = (cropRect ?? full).intersection(full)
+        self.state = State(cropRect: initialCrop.isEmpty ? full : initialCrop, layers: layers)
+    }
+
+    public var canUndo: Bool { !undoStack.isEmpty }
+    public var canRedo: Bool { !redoStack.isEmpty }
+    public var fullBounds: CGRect { CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height) }
+
+    public mutating func mutate(_ body: (inout State) -> Void) {
+        let previous = state
+        var next = state
+        body(&next)
+        guard next != previous else { return }
+        undoStack.append(previous)
+        if undoStack.count > 80 { undoStack.removeFirst() }
+        redoStack.removeAll()
+        state = next
+        version += 1
+    }
+
+    @discardableResult
+    public mutating func undo() -> Bool {
+        guard let previous = undoStack.popLast() else { return false }
+        redoStack.append(state)
+        state = previous
+        version += 1
+        return true
+    }
+
+    @discardableResult
+    public mutating func redo() -> Bool {
+        guard let next = redoStack.popLast() else { return false }
+        undoStack.append(state)
+        state = next
+        version += 1
+        return true
+    }
+
+    public mutating func appendLayer(_ layer: AnnotationLayer) {
+        mutate { $0.layers.append(layer) }
+    }
+
+    public mutating func removeLayer(id: UUID) {
+        mutate { $0.layers.removeAll { $0.id == id } }
+    }
+
+    public mutating func updateLayer(_ layer: AnnotationLayer) {
+        mutate { s in
+            if let idx = s.layers.firstIndex(where: { $0.id == layer.id }) {
+                s.layers[idx] = layer
+            }
+        }
+    }
+
+    public mutating func rotateClockwise() {
+        mutate { $0.quarterTurns = ($0.quarterTurns + 1) % 4 }
+    }
+
+    public mutating func setCropRect(_ rect: CGRect) {
+        let clamped = rect.integral.intersection(fullBounds)
+        guard clamped.width >= 4, clamped.height >= 4 else { return }
+        mutate { $0.cropRect = clamped }
+    }
+
+    /// Renders cropped + redacted + rotated image without decorative padding/watermark for OCR/QR/AI/diff.
+    @MainActor
+    public func renderForAnalysis() throws -> CGImage {
+        try renderComposite(scale: .original2x, includeDecorations: false)
+    }
+
+    /// Renders the final image at the requested export scale.
+    @MainActor
+    public func renderComposite(scale: ExportScale = .original2x, includeDecorations: Bool = true) throws -> CGImage {
+        let pixelCrop = state.cropRect.integral.intersection(fullBounds)
+        guard pixelCrop.width >= 1, pixelCrop.height >= 1,
+              let cropped = sourceImage.cropping(to: pixelCrop) else {
+            throw CaptureError.unableToRender
+        }
+
+        let width = cropped.width
+        let height = cropped.height
+        let colorSpace = Self.compatibleColorSpace(for: sourceImage)
+        guard let context = Self.bitmap(width: width, height: height, colorSpace: colorSpace) else {
+            throw CaptureError.unableToRender
+        }
+
+        context.draw(cropped, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        // Flip coordinate system to top-left origin in source-pixel space.
+        context.saveGState()
+        context.translateBy(x: -pixelCrop.minX, y: pixelCrop.maxY)
+        context.scaleBy(x: 1, y: -1)
+
+        let spotlights = state.layers.compactMap { layer -> CGRect? in
+            if case .spotlight(let rect) = layer.shape { return rect }
+            return nil
+        }
+        if !spotlights.isEmpty {
+            let mask = CGMutablePath()
+            mask.addRect(pixelCrop)
+            for rect in spotlights { mask.addRect(rect) }
+            context.saveGState()
+            context.addPath(mask)
+            context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.56))
+            context.fillPath(using: .evenOdd)
+            context.restoreGState()
+        }
+
+        var stepCounter = 0
+        for layer in state.layers {
+            if case .stepNumber = layer.shape {
+                stepCounter += 1
+            }
+            Self.draw(layer: layer, stepIndex: stepCounter, in: context, sourceImage: sourceImage)
+        }
+        context.restoreGState()
+
+        guard var result = context.makeImage() else { throw CaptureError.unableToRender }
+
+        if state.quarterTurns != 0 {
+            result = try Self.rotate(result, quarterTurns: state.quarterTurns, colorSpace: colorSpace)
+        }
+
+        if includeDecorations && state.retro.enabled {
+            result = Self.applyRetro(result, intensity: state.retro.intensity) ?? result
+        }
+
+        if includeDecorations && state.watermark.enabled && !state.watermark.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            result = try Self.applyWatermark(result, style: state.watermark, colorSpace: colorSpace)
+        }
+
+        if includeDecorations && state.beautify.enabled {
+            result = try Self.applyBeautify(result, style: state.beautify, scale: sourceScale, colorSpace: colorSpace)
+        }
+
+        if scale == .standard1x && sourceScale > 1.05 {
+            let targetW = max(1, Int((CGFloat(result.width) / sourceScale).rounded()))
+            let targetH = max(1, Int((CGFloat(result.height) / sourceScale).rounded()))
+            result = try Self.resize(result, width: targetW, height: targetH, colorSpace: colorSpace)
+        }
+
+        return result
+    }
+
+    /// Samples a single pixel from sourceImage at source-pixel coordinates (top-left origin).
+    public func samplePixel(at pixelPoint: CGPoint) -> SampledColor? {
+        let x = Int(pixelPoint.x.rounded(.down))
+        let y = Int(pixelPoint.y.rounded(.down))
+        guard x >= 0, y >= 0, x < sourceImage.width, y < sourceImage.height,
+              let cropped = sourceImage.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else {
+            return nil
+        }
+        var rgba = [UInt8](repeating: 0, count: 4)
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return nil
+        }
+        ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return SampledColor(r: rgba[0], g: rgba[1], b: rgba[2], a: rgba[3])
+    }
+
+    // MARK: - Drawing Primitives
+
+    @MainActor
+    public static func draw(layer: AnnotationLayer, stepIndex: Int, in context: CGContext, sourceImage: CGImage) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setStrokeColor(layer.color.cgColor)
+        context.setFillColor(layer.color.cgColor)
+        context.setLineWidth(layer.strokeWidth)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+
+        switch layer.shape {
+        case .arrow(let start, let tip):
+            let angle = atan2(tip.y - start.y, tip.x - start.x)
+            let headLength = min(max(layer.strokeWidth * 4.5, 16), hypot(tip.x - start.x, tip.y - start.y) * 0.48)
+            let wing: (CGFloat) -> CGPoint = { offset in
+                CGPoint(x: tip.x - headLength * cos(angle + offset), y: tip.y - headLength * sin(angle + offset))
+            }
+            context.addLines(between: [start, tip])
+            context.addLines(between: [wing(-0.55), tip, wing(0.55)])
+            context.strokePath()
+
+        case .rectangle(let rect):
+            context.stroke(rect)
+
+        case .brush(let points):
+            guard points.count >= 2 else { return }
+            context.addLines(between: points)
+            context.strokePath()
+
+        case .highlighter(let points):
+            guard points.count >= 2 else { return }
+            let c = layer.color.rgba
+            context.setStrokeColor(CGColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 0.36))
+            context.setLineWidth(max(18, layer.strokeWidth * 4.5))
+            context.setBlendMode(.normal)
+            context.addLines(between: points)
+            context.strokePath()
+
+        case .spotlight(let rect):
+            context.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.72))
+            context.setLineWidth(max(2, layer.strokeWidth * 0.5))
+            context.stroke(rect)
+
+        case .loupe(let center, let radius, let magnification):
+            let mag = max(1.2, magnification)
+            let circleRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+            let sampleRadius = radius / mag
+            let imgBounds = CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height)
+            let sampleW = min(imgBounds.width, sampleRadius * 2)
+            let sampleH = min(imgBounds.height, sampleRadius * 2)
+            let sampleOriginX = min(max(0, center.x - sampleW / 2), max(0, imgBounds.width - sampleW))
+            let sampleOriginY = min(max(0, center.y - sampleH / 2), max(0, imgBounds.height - sampleH))
+            let sampleRect = CGRect(x: sampleOriginX, y: sampleOriginY, width: sampleW, height: sampleH).integral
+
+            // Subtle drop shadow under the magnifying lens.
+            context.saveGState()
+            context.setShadow(offset: CGSize(width: 0, height: 6), blur: 18,
+                              color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.42))
+            context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+            context.fillEllipse(in: circleRect)
+            context.restoreGState()
+
+            if sampleRect.width >= 1, sampleRect.height >= 1,
+               let patch = sourceImage.cropping(to: sampleRect) {
+                context.saveGState()
+                context.addEllipse(in: circleRect)
+                context.clip()
+                context.interpolationQuality = .high
+                context.translateBy(x: circleRect.minX, y: circleRect.maxY)
+                context.scaleBy(x: 1, y: -1)
+                context.draw(patch, in: CGRect(origin: .zero, size: circleRect.size))
+                context.restoreGState()
+            }
+
+            // Crisp dual rim (colored outer ring + thin white inner bevel).
+            let rimWidth = max(4, layer.strokeWidth)
+            context.setStrokeColor(layer.color.cgColor)
+            context.setLineWidth(rimWidth)
+            context.strokeEllipse(in: circleRect)
+            context.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.85))
+            context.setLineWidth(max(1.5, rimWidth * 0.3))
+            context.strokeEllipse(in: circleRect.insetBy(dx: rimWidth * 0.55, dy: rimWidth * 0.55))
+
+        case .stepNumber(let center):
+            let radius = max(18, layer.strokeWidth * 3.8)
+            let circleRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+            context.setFillColor(layer.color.cgColor)
+            context.fillEllipse(in: circleRect)
+            context.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92))
+            context.setLineWidth(max(2, radius * 0.12))
+            context.strokeEllipse(in: circleRect)
+
+            let label = "\(max(1, stepIndex))" as NSString
+            let font = NSFont.monospacedDigitSystemFont(ofSize: radius * 1.15, weight: .bold)
+            let textColor: NSColor = (layer.color == .white || layer.color == .yellow) ? .black : .white
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
+            let size = label.size(withAttributes: attrs)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            label.draw(at: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), withAttributes: attrs)
+            NSGraphicsContext.restoreGraphicsState()
+
+        case .solidRedact(let rect):
+            context.setFillColor(layer.color.cgColor)
+            context.fill(rect)
+
+        case .mosaic(let rect, let blockSize):
+            guard let pixels = makeMosaicPixels(from: sourceImage, rect: rect, blockSize: blockSize) else { return }
+            context.interpolationQuality = .none
+            context.translateBy(x: rect.minX, y: rect.maxY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(pixels, in: CGRect(origin: .zero, size: rect.size))
+
+        case .text(let content, let origin, let fontSize):
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+                .foregroundColor: layer.color.nsColor
+            ]
+            (content as NSString).draw(at: origin, withAttributes: attrs)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
+    public static func makeMosaicPixels(from image: CGImage, rect: CGRect, blockSize: CGFloat) -> CGImage? {
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let clamped = rect.integral.intersection(bounds)
+        guard clamped.width >= 1, clamped.height >= 1,
+              let cropped = image.cropping(to: clamped) else { return nil }
+        let step = max(6, blockSize)
+        let w = max(1, Int((clamped.width / step).rounded()))
+        let h = max(1, Int((clamped.height / step).rounded()))
+        let cs = compatibleColorSpace(for: image)
+        guard let ctx = bitmap(width: w, height: h, colorSpace: cs) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()
+    }
+
+    // MARK: - Effects & Transforms
+
+    private static func rotate(_ image: CGImage, quarterTurns: Int, colorSpace: CGColorSpace) throws -> CGImage {
+        let turns = ((quarterTurns % 4) + 4) % 4
+        guard turns != 0 else { return image }
+        let swap = turns % 2 == 1
+        let w = swap ? image.height : image.width
+        let h = swap ? image.width : image.height
+        guard let ctx = bitmap(width: w, height: h, colorSpace: colorSpace) else { throw CaptureError.unableToRender }
+        ctx.translateBy(x: CGFloat(w) / 2, y: CGFloat(h) / 2)
+        // Clockwise in screen coords = negative angle in CG bottom-left coords.
+        ctx.rotate(by: -CGFloat(turns) * .pi / 2)
+        ctx.draw(image, in: CGRect(x: -CGFloat(image.width) / 2, y: -CGFloat(image.height) / 2,
+                                   width: CGFloat(image.width), height: CGFloat(image.height)))
+        guard let out = ctx.makeImage() else { throw CaptureError.unableToRender }
+        return out
+    }
+
+    private static func applyRetro(_ image: CGImage, intensity: CGFloat) -> CGImage? {
+        let clamped = min(max(intensity, 0.1), 1.0)
+        var ci = CIImage(cgImage: image)
+        if let sepia = CIFilter(name: "CISepiaTone") {
+            sepia.setValue(ci, forKey: kCIInputImageKey)
+            sepia.setValue(clamped * 0.45, forKey: kCIInputIntensityKey)
+            if let out = sepia.outputImage { ci = out }
+        }
+        if let vignette = CIFilter(name: "CIVignette") {
+            vignette.setValue(ci, forKey: kCIInputImageKey)
+            vignette.setValue(clamped * 1.1, forKey: kCIInputIntensityKey)
+            vignette.setValue(1.8, forKey: kCIInputRadiusKey)
+            if let out = vignette.outputImage { ci = out }
+        }
+        if let noise = CIFilter(name: "CIRandomGenerator")?.outputImage?.cropped(to: ci.extent),
+           let mono = CIFilter(name: "CIColorMonochrome", parameters: [
+               kCIInputImageKey: noise,
+               kCIInputColorKey: CIColor(red: 0.5, green: 0.5, blue: 0.5),
+               kCIInputIntensityKey: 1.0
+           ])?.outputImage,
+           let alpha = CIFilter(name: "CIColorMatrix", parameters: [
+               kCIInputImageKey: mono,
+               "inputAVector": CIVector(x: 0, y: 0, z: 0, w: clamped * 0.08)
+           ])?.outputImage {
+            ci = alpha.composited(over: ci)
+        }
+        return ciContext.createCGImage(ci, from: ci.extent)
+    }
+
+    @MainActor
+    private static func applyWatermark(_ image: CGImage, style: WatermarkStyle, colorSpace: CGColorSpace) throws -> CGImage {
+        let w = image.width
+        let h = image.height
+        guard let ctx = bitmap(width: w, height: h, colorSpace: colorSpace) else { throw CaptureError.unableToRender }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let fontSize = max(18, min(42, CGFloat(min(w, h)) * 0.036))
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+            .foregroundColor: NSColor.white.withAlphaComponent(min(max(style.opacity, 0.05), 0.9))
+        ]
+        let text = style.text as NSString
+        let size = text.size(withAttributes: attrs)
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        if style.tiled {
+            ctx.saveGState()
+            let stepX = max(size.width + 140, 260)
+            let stepY = max(size.height + 120, 180)
+            var y: CGFloat = -CGFloat(h) * 0.2
+            while y < CGFloat(h) * 1.2 {
+                var x: CGFloat = -CGFloat(w) * 0.2
+                while x < CGFloat(w) * 1.2 {
+                    ctx.saveGState()
+                    ctx.translateBy(x: x, y: y)
+                    ctx.rotate(by: .pi / 9)
+                    text.draw(at: .zero, withAttributes: attrs)
+                    ctx.restoreGState()
+                    x += stepX
+                }
+                y += stepY
+            }
+            ctx.restoreGState()
+        } else {
+            let margin = max(20, fontSize * 0.8)
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(style.opacity * 0.85)
+            shadow.shadowBlurRadius = 4
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            var cornerAttrs = attrs
+            cornerAttrs[.shadow] = shadow
+            text.draw(at: CGPoint(x: CGFloat(w) - size.width - margin, y: margin), withAttributes: cornerAttrs)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let out = ctx.makeImage() else { throw CaptureError.unableToRender }
+        return out
+    }
+
+    private static func applyBeautify(
+        _ image: CGImage, style: BeautifyStyle, scale: CGFloat, colorSpace: CGColorSpace
+    ) throws -> CGImage {
+        let pad = (style.padding * scale).rounded()
+        let radius = style.cornerRadius * scale
+        let shadowBlur = style.shadowRadius * scale
+        let outW = image.width + Int(pad * 2)
+        let outH = image.height + Int(pad * 2)
+        guard let ctx = bitmap(width: outW, height: outH, colorSpace: colorSpace) else {
+            throw CaptureError.unableToRender
+        }
+
+        let fullRect = CGRect(x: 0, y: 0, width: outW, height: outH)
+        let colors = style.background.gradientColors
+        if colors.count == 1 {
+            ctx.setFillColor(colors[0])
+            ctx.fill(fullRect)
+        } else if colors.count >= 2,
+                  let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: [0, 1]) {
+            ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: CGFloat(outH)),
+                                   end: CGPoint(x: CGFloat(outW), y: 0), options: [])
+        }
+
+        let imageRect = CGRect(x: pad, y: pad, width: CGFloat(image.width), height: CGFloat(image.height))
+        let roundedPath = CGPath(roundedRect: imageRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+
+        if shadowBlur > 0 {
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: -shadowBlur * 0.25),
+                          blur: shadowBlur,
+                          color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.42))
+            ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+            ctx.addPath(roundedPath)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        ctx.saveGState()
+        ctx.addPath(roundedPath)
+        ctx.clip()
+        ctx.draw(image, in: imageRect)
+        ctx.restoreGState()
+
+        guard let out = ctx.makeImage() else { throw CaptureError.unableToRender }
+        return out
+    }
+
+    private static func resize(_ image: CGImage, width: Int, height: Int, colorSpace: CGColorSpace) throws -> CGImage {
+        guard let ctx = bitmap(width: width, height: height, colorSpace: colorSpace) else {
+            throw CaptureError.unableToRender
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let out = ctx.makeImage() else { throw CaptureError.unableToRender }
+        return out
+    }
+
+    // MARK: - Encoding & File I/O
+
+    public static func loadNormalizedImage(from url: URL) throws -> CGImage {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw CaptureError.invalidImage
+        }
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let orientationRaw = (props?[kCGImagePropertyOrientation] as? UInt32) ?? 1
+        guard orientationRaw != 1 else { return cgImage }
+        let ci = CIImage(cgImage: cgImage).oriented(forExifOrientation: Int32(orientationRaw))
+        guard let normalized = ciContext.createCGImage(ci, from: ci.extent) else { return cgImage }
+        return normalized
+    }
+
+    public static func encode(
+        _ image: CGImage,
+        format: ExportFormat,
+        jpegQuality: CGFloat = 0.88,
+        jpegBackground: CGColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    ) throws -> Data {
+        switch format {
+        case .png:
+            return try pngData(image)
+        case .jpeg:
+            let flattened = try flattenForJPEG(image, background: jpegBackground)
+            let data = NSMutableData()
+            guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+                throw CaptureError.unableToRender
+            }
+            CGImageDestinationAddImage(dest, flattened, [kCGImageDestinationLossyCompressionQuality: jpegQuality] as CFDictionary)
+            guard CGImageDestinationFinalize(dest) else { throw CaptureError.unableToRender }
+            return data as Data
+        case .pdf:
+            return try pdfData(image)
+        }
+    }
+
+    public static func pngData(_ image: CGImage) throws -> Data {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+            throw CaptureError.unableToRender
+        }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else { throw CaptureError.unableToRender }
+        return data as Data
+    }
+
+    private static func flattenForJPEG(_ image: CGImage, background: CGColor) throws -> CGImage {
+        let cs = compatibleColorSpace(for: image)
+        guard let ctx = CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { throw CaptureError.unableToRender }
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        ctx.setFillColor(background)
+        ctx.fill(rect)
+        ctx.draw(image, in: rect)
+        guard let out = ctx.makeImage() else { throw CaptureError.unableToRender }
+        return out
+    }
+
+    /// Exports image as PDF; automatically slices tall scrolling screenshots across pages.
+    private static func pdfData(_ image: CGImage) throws -> Data {
+        let data = NSMutableData()
+        guard let consumer = CGDataConsumer(data: data as CFMutableData) else {
+            throw CaptureError.unableToRender
+        }
+        let imgW = CGFloat(image.width)
+        let imgH = CGFloat(image.height)
+        let maxPageHeight = imgW * 1.414 // A4 aspect ratio tiling for tall captures
+        let shouldPaginate = imgH > maxPageHeight * 1.4
+        let pageHeight = shouldPaginate ? maxPageHeight : imgH
+        var mediaBox = CGRect(x: 0, y: 0, width: imgW, height: pageHeight)
+        guard let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
+            throw CaptureError.unableToRender
+        }
+
+        if shouldPaginate {
+            var yOffset: CGFloat = 0
+            while yOffset < imgH {
+                let sliceH = min(pageHeight, imgH - yOffset)
+                let box = CGRect(x: 0, y: 0, width: imgW, height: sliceH)
+                if let slice = image.cropping(to: CGRect(x: 0, y: yOffset, width: imgW, height: sliceH)) {
+                    ctx.beginPDFPage([kCGPDFContextMediaBox: NSValue(rect: box)] as CFDictionary)
+                    ctx.draw(slice, in: box)
+                    ctx.endPDFPage()
+                }
+                yOffset += sliceH
+            }
+        } else {
+            ctx.beginPDFPage(nil)
+            ctx.draw(image, in: mediaBox)
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+        return data as Data
+    }
+
+    public static func formatFilename(template: String, date: Date = .now, appName: String? = nil) -> String {
+        let dateFmt = DateFormatter()
+        dateFmt.locale = Locale(identifier: "en_US_POSIX")
+        dateFmt.dateFormat = "yyyy-MM-dd"
+        let timeFmt = DateFormatter()
+        timeFmt.locale = Locale(identifier: "en_US_POSIX")
+        timeFmt.dateFormat = "HHmmss"
+
+        let cleanApp = (appName ?? "")
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var name = template
+            .replacingOccurrences(of: "{date}", with: dateFmt.string(from: date))
+            .replacingOccurrences(of: "{time}", with: timeFmt.string(from: date))
+            .replacingOccurrences(of: "{app}", with: cleanApp.isEmpty ? "屏幕" : cleanApp)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if name.isEmpty {
+            name = "拾屏 \(dateFmt.string(from: date)) \(timeFmt.string(from: date))"
+        }
+        return name
+    }
+
+    public static func compatibleColorSpace(for image: CGImage) -> CGColorSpace {
+        if let cs = image.colorSpace, cs.model == .rgb, cs.supportsOutput {
+            return cs
+        }
+        return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    }
+
+    public static func bitmap(width: Int, height: Int, colorSpace: CGColorSpace) -> CGContext? {
+        if let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) {
+            return ctx
+        }
+        guard let fallback = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: fallback, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+    }
+}
+
+public extension CGRect {
+    init(spanning first: CGPoint, _ second: CGPoint) {
+        self.init(
+            x: min(first.x, second.x),
+            y: min(first.y, second.y),
+            width: abs(first.x - second.x),
+            height: abs(first.y - second.y)
+        )
+    }
+
+    func clampedPoint(_ point: CGPoint) -> CGPoint {
+        CGPoint(
+            x: min(max(minX, point.x), maxX),
+            y: min(max(minY, point.y), maxY)
+        )
+    }
+}

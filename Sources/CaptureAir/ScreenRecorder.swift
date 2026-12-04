@@ -1,0 +1,1354 @@
+import AppKit
+import AVFoundation
+import CaptureAirCore
+import Carbon
+import CoreImage
+import CoreMedia
+import Observation
+import ScreenCaptureKit
+import SwiftUI
+
+enum RecordingFormat: String, CaseIterable, Identifiable {
+    case mp4
+    case gif
+
+    var id: String { rawValue }
+    var title: String { self == .mp4 ? "MP4 视频" : "GIF 动图" }
+}
+
+enum RecordingQuality: String, CaseIterable, Identifiable {
+    case hd1080p
+    case original
+
+    var id: String { rawValue }
+    var title: String { self == .hd1080p ? "1080p · 30fps" : "原始分辨率 · 30fps" }
+}
+
+struct AudioInputDevice: Identifiable, Hashable {
+    let id: String
+    let name: String
+
+    static func availableMicrophones() -> [AudioInputDevice] {
+        let session = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.microphone, .external],
+            mediaType: .audio,
+            position: .unspecified
+        )
+        return session.devices.map { AudioInputDevice(id: $0.uniqueID, name: $0.localizedName) }
+    }
+}
+
+struct RecordingOptions {
+    var format: RecordingFormat
+    var quality: RecordingQuality = .hd1080p
+    var captureSystemAudio: Bool = false
+    var captureMicrophone: Bool = false
+    var microphoneDeviceID: String = ""
+    var showClickRipple: Bool = false
+    var showMouseTrail: Bool = false
+    var countdownSeconds: Int = 3
+}
+
+struct RecordedMedia {
+    enum Payload {
+        case mp4(url: URL, duration: Double, width: Int, height: Int, markers: [StepMarker])
+        case gif(frames: [GIFFrame], width: Int, height: Int)
+    }
+
+    let payload: Payload
+    let sourceAppName: String?
+    let thumbnail: CGImage?
+}
+
+@MainActor
+@Observable
+final class RecordingHUDState {
+    var phase: String = "准备中…"
+    var elapsedSeconds: Double = 0
+    var isPaused = false
+    var isFinalizing = false
+    var markerCount = 0
+    var statusNote: String?
+    var format: RecordingFormat = .mp4
+    var isSystemAudioEnabled = false
+    var isMicrophoneEnabled = false
+    var isMouseTrailEnabled = false
+    var isAudioToggling = false
+}
+
+// MARK: - Serial Segment Writer (MP4 + GIF)
+
+private final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    let queue = DispatchQueue(label: "com.captureair.record.writer", qos: .userInitiated)
+
+    private let format: RecordingFormat
+    private let width: Int
+    private let height: Int
+    private var writeSystemAudioTrack: Bool
+    private var writeMicrophoneTrack: Bool
+    private var systemAudioMuted: Bool
+    private var microphoneMuted: Bool
+    private let sessionDir: URL
+    private let ciContext = CIContext(options: [.cacheIntermediates: false])
+
+    private var writer: AVAssetWriter?
+    private var videoInput: AVAssetWriterInput?
+    private var sysAudioInput: AVAssetWriterInput?
+    private var micAudioInput: AVAssetWriterInput?
+    private var sessionStarted = false
+    private var segmentStartPTS: CMTime?
+    private var lastVideoPTS: CMTime?
+    private var lastSysAudioPTS: CMTime?
+    private var lastMicAudioPTS: CMTime?
+    private var segmentURLs: [URL] = []
+    private var currentSegmentURL: URL?
+
+    private var gifFrames: [GIFFrame] = []
+    private var gifBaseElapsed: Double = 0
+    private var gifSegmentStartTime: CFAbsoluteTime?
+    private let gifMaxSeconds: Double = 20.0
+
+    private var accepting = false
+    private var latestPixelBuffer: CVPixelBuffer?
+    private var onAutoStop: (@Sendable () -> Void)?
+    private var onError: (@Sendable (String) -> Void)?
+
+    init(
+        format: RecordingFormat,
+        width: Int,
+        height: Int,
+        writeSystemAudioTrack: Bool,
+        systemAudioMuted: Bool,
+        writeMicrophoneTrack: Bool,
+        microphoneMuted: Bool,
+        onAutoStop: @escaping @Sendable () -> Void,
+        onError: @escaping @Sendable (String) -> Void
+    ) throws {
+        self.format = format
+        self.width = width
+        self.height = height
+        self.writeSystemAudioTrack = writeSystemAudioTrack
+        self.systemAudioMuted = systemAudioMuted
+        self.writeMicrophoneTrack = writeMicrophoneTrack
+        self.microphoneMuted = microphoneMuted
+        self.onAutoStop = onAutoStop
+        self.onError = onError
+        self.sessionDir = FileManager.default.temporaryDirectory
+            .appending(path: "capture-air-rec-\(UUID())", directoryHint: .isDirectory)
+        super.init()
+        try FileManager.default.createDirectory(at: sessionDir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    }
+
+    func setSystemAudioMuted(_ muted: Bool) {
+        queue.async { [self] in systemAudioMuted = muted }
+    }
+
+    func setMicrophoneMuted(_ muted: Bool) {
+        queue.async { [self] in microphoneMuted = muted }
+    }
+
+    func enableMicrophoneTrack() {
+        queue.async { [self] in
+            writeMicrophoneTrack = true
+            microphoneMuted = false
+        }
+    }
+
+    func beginSegment(baseElapsed: Double) async throws {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            queue.async { [self] in
+                do {
+                    if format == .mp4 {
+                        try setupWriterLocked()
+                    } else {
+                        gifBaseElapsed = baseElapsed
+                        gifSegmentStartTime = CFAbsoluteTimeGetCurrent()
+                    }
+                    accepting = true
+                    cont.resume()
+                } catch {
+                    cont.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func setAutoStop(_ handler: @escaping @Sendable () -> Void) {
+        queue.async { [self] in onAutoStop = handler }
+    }
+
+    func finishCurrentSegment() async {
+        final class WriterBox: @unchecked Sendable {
+            let writer: AVAssetWriter
+            init(_ writer: AVAssetWriter) { self.writer = writer }
+        }
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                accepting = false
+                guard format == .mp4, let activeWriter = writer else {
+                    cont.resume()
+                    return
+                }
+                let finishedURL = currentSegmentURL
+                let hadFrames = sessionStarted
+                writer = nil
+                videoInput = nil
+                sysAudioInput = nil
+                micAudioInput = nil
+                currentSegmentURL = nil
+                sessionStarted = false
+                segmentStartPTS = nil
+                lastVideoPTS = nil
+                lastSysAudioPTS = nil
+                lastMicAudioPTS = nil
+
+                if hadFrames, activeWriter.status == .writing {
+                    let box = WriterBox(activeWriter)
+                    activeWriter.inputs.forEach { $0.markAsFinished() }
+                    box.writer.finishWriting { [self, box] in
+                        queue.async {
+                            if box.writer.status == .completed, let finishedURL {
+                                self.segmentURLs.append(finishedURL)
+                            }
+                            cont.resume()
+                        }
+                    }
+                } else {
+                    activeWriter.cancelWriting()
+                    if let finishedURL { try? FileManager.default.removeItem(at: finishedURL) }
+                    cont.resume()
+                }
+            }
+        }
+    }
+
+    func grabLatestSnapshot() async -> CGImage? {
+        await withCheckedContinuation { cont in
+            queue.async { [self] in
+                guard let buf = latestPixelBuffer else {
+                    cont.resume(returning: nil)
+                    return
+                }
+                let ci = CIImage(cvPixelBuffer: buf)
+                cont.resume(returning: ciContext.createCGImage(ci, from: ci.extent))
+            }
+        }
+    }
+
+    func collectMP4Segments() async -> [URL] {
+        await withCheckedContinuation { cont in
+            queue.async { [self] in cont.resume(returning: segmentURLs) }
+        }
+    }
+
+    func collectGIFFrames() async -> [GIFFrame] {
+        await withCheckedContinuation { cont in
+            queue.async { [self] in cont.resume(returning: gifFrames) }
+        }
+    }
+
+    func cleanup() {
+        queue.async { [self] in
+            accepting = false
+            writer?.cancelWriting()
+            writer = nil
+            latestPixelBuffer = nil
+            gifFrames.removeAll()
+            try? FileManager.default.removeItem(at: sessionDir)
+        }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard accepting, CMSampleBufferIsValid(sample) else { return }
+
+        if type == .screen {
+            guard let attachments = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]])?.first,
+                  let statusRaw = attachments[.status] as? Int,
+                  statusRaw == SCFrameStatus.complete.rawValue,
+                  let buffer = sample.imageBuffer else { return }
+            latestPixelBuffer = buffer
+
+            if format == .gif {
+                handleGIFFrameLocked(buffer)
+            } else {
+                handleMP4VideoLocked(sample)
+            }
+            return
+        }
+
+        if format == .mp4, sessionStarted, writer?.status == .writing, let startPTS = segmentStartPTS {
+            let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+            guard pts.isValid, pts >= startPTS else { return }
+            if type == .audio, !systemAudioMuted, let input = sysAudioInput, input.isReadyForMoreMediaData {
+                if let last = lastSysAudioPTS, pts <= last { return }
+                if input.append(sample) { lastSysAudioPTS = pts }
+            } else if #available(macOS 15.0, *), type == .microphone, !microphoneMuted,
+                      let input = micAudioInput, input.isReadyForMoreMediaData {
+                if let last = lastMicAudioPTS, pts <= last { return }
+                if input.append(sample) { lastMicAudioPTS = pts }
+            }
+        }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        queue.async { [self] in
+            accepting = false
+            onError?("采集流已中断：\(error.localizedDescription)")
+        }
+    }
+
+    private func setupWriterLocked() throws {
+        let url = sessionDir.appending(path: "seg-\(segmentURLs.count + 1)-\(UUID().uuidString.prefix(6)).mp4")
+        let aw = try AVAssetWriter(outputURL: url, fileType: .mp4)
+
+        let bitrate = max(2_000_000, min(12_000_000, width * height * 4))
+        let videoSettings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: bitrate,
+                AVVideoExpectedSourceFrameRateKey: 30,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
+            ]
+        ]
+        let vInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        vInput.expectsMediaDataInRealTime = true
+        guard aw.canAdd(vInput) else { throw MediaExportError.exportFailed("无法添加视频编码输入") }
+        aw.add(vInput)
+
+        let audioSettings = MediaExporter.stereoAACAudioSettings(bitrate: 128_000)
+
+        var sysInput: AVAssetWriterInput?
+        if writeSystemAudioTrack {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+            input.expectsMediaDataInRealTime = true
+            if aw.canAdd(input) {
+                aw.add(input)
+                sysInput = input
+            }
+        }
+
+        var micInput: AVAssetWriterInput?
+        if writeMicrophoneTrack {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+            input.expectsMediaDataInRealTime = true
+            if aw.canAdd(input) {
+                aw.add(input)
+                micInput = input
+            }
+        }
+
+        guard aw.startWriting() else {
+            throw MediaExportError.exportFailed(aw.error?.localizedDescription ?? "无法启动视频写入器")
+        }
+
+        self.writer = aw
+        self.videoInput = vInput
+        self.sysAudioInput = sysInput
+        self.micAudioInput = micInput
+        self.currentSegmentURL = url
+        self.sessionStarted = false
+        self.segmentStartPTS = nil
+        self.lastVideoPTS = nil
+        self.lastSysAudioPTS = nil
+        self.lastMicAudioPTS = nil
+    }
+
+    private func handleMP4VideoLocked(_ sample: CMSampleBuffer) {
+        guard let writer, let videoInput, writer.status == .writing else { return }
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+        guard pts.isValid else { return }
+
+        if !sessionStarted {
+            writer.startSession(atSourceTime: pts)
+            sessionStarted = true
+            segmentStartPTS = pts
+        }
+        if let last = lastVideoPTS, pts <= last { return }
+        // Bounded backpressure: drop late video frame rather than stalling audio or bloating RAM.
+        guard videoInput.isReadyForMoreMediaData else { return }
+        if videoInput.append(sample) {
+            lastVideoPTS = pts
+        }
+    }
+
+    private func handleGIFFrameLocked(_ buffer: CVPixelBuffer) {
+        guard let start = gifSegmentStartTime else { return }
+        let elapsed = gifBaseElapsed + (CFAbsoluteTimeGetCurrent() - start)
+        if elapsed >= gifMaxSeconds || gifFrames.count >= 200 {
+            accepting = false
+            onAutoStop?()
+            return
+        }
+        let ci = CIImage(cvPixelBuffer: buffer)
+        guard let cg = ciContext.createCGImage(ci, from: ci.extent) else { return }
+        gifFrames.append(GIFFrame(image: cg, timestamp: elapsed))
+    }
+}
+
+// MARK: - Mouse Trail & Click Ripple Overlay (Captured Into Video via SCContentFilter exceptingWindows)
+
+@MainActor
+private final class MouseEffectsCanvasView: NSView {
+    struct TrailPoint {
+        let point: CGPoint
+        let time: CFAbsoluteTime
+    }
+
+    struct RippleEffect {
+        let point: CGPoint
+        let startTime: CFAbsoluteTime
+        let isRightClick: Bool
+    }
+
+    var trailPoints: [TrailPoint] = []
+    var ripples: [RippleEffect] = []
+    let trailLifetime: CFAbsoluteTime = 0.34
+    let rippleLifetime: CFAbsoluteTime = 0.36
+
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(bounds)
+        let now = CFAbsoluteTimeGetCurrent()
+
+        // 1. Silky tapered glacial-blue cursor motion trail
+        if trailPoints.count >= 2 {
+            ctx.saveGState()
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+
+            for i in 1..<trailPoints.count {
+                let p0 = trailPoints[i - 1]
+                let p1 = trailPoints[i]
+                let dist = hypot(p1.point.x - p0.point.x, p1.point.y - p0.point.y)
+                if dist > 220 { continue }
+
+                let age = now - p1.time
+                let life = max(0, min(1, 1.0 - age / trailLifetime))
+                if life <= 0.01 { continue }
+                let ease = CGFloat(life * life)
+
+                // Outer soft glow ribbon
+                ctx.setStrokeColor(CGColor(srgbRed: 0.37, green: 0.65, blue: 1.0, alpha: ease * 0.42))
+                ctx.setLineWidth(2.4 + ease * 9.0)
+                ctx.move(to: p0.point)
+                ctx.addLine(to: p1.point)
+                ctx.strokePath()
+
+                // Crisp bright core ribbon
+                ctx.setStrokeColor(CGColor(srgbRed: 0.76, green: 0.91, blue: 1.0, alpha: ease * 0.90))
+                ctx.setLineWidth(1.1 + ease * 3.6)
+                ctx.move(to: p0.point)
+                ctx.addLine(to: p1.point)
+                ctx.strokePath()
+            }
+
+            // Soft cursor tip halo while actively moving
+            if let tip = trailPoints.last {
+                let tipLife = max(0, min(1, 1.0 - (now - tip.time) / trailLifetime))
+                if tipLife > 0.05 {
+                    let a = CGFloat(tipLife)
+                    let r: CGFloat = 5.5 + a * 3.5
+                    let haloRect = CGRect(x: tip.point.x - r, y: tip.point.y - r, width: r * 2, height: r * 2)
+                    ctx.setFillColor(CGColor(srgbRed: 0.50, green: 0.78, blue: 1.0, alpha: a * 0.45))
+                    ctx.fillEllipse(in: haloRect)
+                }
+            }
+            ctx.restoreGState()
+        }
+
+        // 2. Crisp expanding left-click (cyan-blue) & right-click (warm amber) ripples
+        for ripple in ripples {
+            let progress = max(0, min(1, (now - ripple.startTime) / rippleLifetime))
+            guard progress < 1.0 else { continue }
+            let eased = 1.0 - pow(1.0 - progress, 2.2)
+            let alpha = CGFloat(1.0 - progress)
+            let radius = CGFloat(8.0 + eased * 24.0)
+            let rect = CGRect(x: ripple.point.x - radius, y: ripple.point.y - radius, width: radius * 2, height: radius * 2)
+
+            ctx.saveGState()
+            if ripple.isRightClick {
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.62, blue: 0.18, alpha: alpha * 0.22))
+                ctx.fillEllipse(in: rect)
+                ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.65, blue: 0.20, alpha: alpha * 0.92))
+            } else {
+                ctx.setFillColor(CGColor(srgbRed: 0.30, green: 0.72, blue: 1.0, alpha: alpha * 0.22))
+                ctx.fillEllipse(in: rect)
+                ctx.setStrokeColor(CGColor(srgbRed: 0.35, green: 0.76, blue: 1.0, alpha: alpha * 0.92))
+            }
+            ctx.setLineWidth(2.6)
+            ctx.strokeEllipse(in: rect)
+            ctx.restoreGState()
+        }
+    }
+}
+
+@MainActor
+private final class MouseEffectsController {
+    let overlayPanel: NSPanel
+    private let canvasView: MouseEffectsCanvasView
+    private let desktopRegion: CGRect
+    private var clickGlobalMonitor: Any?
+    private var clickLocalMonitor: Any?
+    private var tickTimer: Timer?
+    private var lastSampledPoint: CGPoint?
+    private var needsFinalClear = false
+
+    var showTrail: Bool = false {
+        didSet {
+            if !showTrail {
+                canvasView.trailPoints.removeAll()
+                lastSampledPoint = nil
+                canvasView.needsDisplay = true
+            }
+        }
+    }
+    var showRipple: Bool = false
+
+    var windowID: CGWindowID {
+        CGWindowID(overlayPanel.windowNumber)
+    }
+
+    init(desktopRegion: CGRect) {
+        self.desktopRegion = desktopRegion
+        let panel = NSPanel(
+            contentRect: desktopRegion,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false
+        )
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.level = .screenSaver
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        let view = MouseEffectsCanvasView(frame: CGRect(origin: .zero, size: desktopRegion.size))
+        panel.contentView = view
+        self.overlayPanel = panel
+        self.canvasView = view
+    }
+
+    func prepareOnScreen() {
+        overlayPanel.orderFrontRegardless()
+    }
+
+    func start(showTrail: Bool, showRipple: Bool) {
+        stopMonitors()
+        self.showTrail = showTrail
+        self.showRipple = showRipple
+        overlayPanel.orderFrontRegardless()
+
+        let clickMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        clickGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: clickMask) { [weak self] event in
+            let isRight = event.type == .rightMouseDown
+            let loc = NSEvent.mouseLocation
+            Task { @MainActor in self?.recordClick(at: loc, isRight: isRight) }
+        }
+        clickLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: clickMask) { [weak self] event in
+            let isRight = event.type == .rightMouseDown
+            let loc = NSEvent.mouseLocation
+            Task { @MainActor in self?.recordClick(at: loc, isRight: isRight) }
+            return event
+        }
+
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+    }
+
+    func stop() {
+        stopMonitors()
+        canvasView.trailPoints.removeAll()
+        canvasView.ripples.removeAll()
+        overlayPanel.orderOut(nil)
+    }
+
+    private func stopMonitors() {
+        tickTimer?.invalidate()
+        tickTimer = nil
+        if let clickGlobalMonitor { NSEvent.removeMonitor(clickGlobalMonitor) }
+        if let clickLocalMonitor { NSEvent.removeMonitor(clickLocalMonitor) }
+        clickGlobalMonitor = nil
+        clickLocalMonitor = nil
+    }
+
+    private func recordClick(at screenPoint: CGPoint, isRight: Bool) {
+        guard showRipple else { return }
+        guard desktopRegion.insetBy(dx: -36, dy: -36).contains(screenPoint) else { return }
+        let local = CGPoint(x: screenPoint.x - desktopRegion.minX, y: screenPoint.y - desktopRegion.minY)
+        canvasView.ripples.append(.init(point: local, startTime: CFAbsoluteTimeGetCurrent(), isRightClick: isRight))
+        needsFinalClear = true
+        canvasView.needsDisplay = true
+    }
+
+    private func tick() {
+        let now = CFAbsoluteTimeGetCurrent()
+
+        if showTrail {
+            let screenPt = NSEvent.mouseLocation
+            if desktopRegion.insetBy(dx: -24, dy: -24).contains(screenPt) {
+                let local = CGPoint(x: screenPt.x - desktopRegion.minX, y: screenPt.y - desktopRegion.minY)
+                let movedEnough: Bool
+                if let last = lastSampledPoint {
+                    movedEnough = hypot(local.x - last.x, local.y - last.y) >= 1.5
+                } else {
+                    movedEnough = true
+                }
+                if movedEnough {
+                    lastSampledPoint = local
+                    canvasView.trailPoints.append(.init(point: local, time: now))
+                    if canvasView.trailPoints.count > 48 {
+                        canvasView.trailPoints.removeFirst(canvasView.trailPoints.count - 48)
+                    }
+                }
+            }
+        }
+
+        let trailCutoff = now - canvasView.trailLifetime
+        canvasView.trailPoints.removeAll { $0.time < trailCutoff }
+        let rippleCutoff = now - canvasView.rippleLifetime
+        canvasView.ripples.removeAll { $0.startTime < rippleCutoff }
+
+        let hasActiveVisuals = !canvasView.trailPoints.isEmpty || !canvasView.ripples.isEmpty
+        if hasActiveVisuals {
+            needsFinalClear = true
+            canvasView.needsDisplay = true
+        } else if needsFinalClear {
+            needsFinalClear = false
+            canvasView.needsDisplay = true
+        }
+    }
+}
+
+// MARK: - Dynamic Marker Hotkey (⌥⇧M active ONLY while recording)
+
+@MainActor
+private final class DynamicMarkerHotkey {
+    private var handler: EventHandlerRef?
+    private var hotKey: EventHotKeyRef?
+    private var onTrigger: (() -> Void)?
+    private let signature: OSType = 0x43414D4B // CAMK
+
+    func start(onTrigger: @escaping () -> Void) {
+        stop()
+        self.onTrigger = onTrigger
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, ctx in
+            guard let event, let ctx else { return OSStatus(eventNotHandledErr) }
+            var id = EventHotKeyID()
+            let err = GetEventParameter(
+                event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                nil, MemoryLayout<EventHotKeyID>.size, nil, &id
+            )
+            guard err == noErr, id.signature == 0x43414D4B else { return OSStatus(eventNotHandledErr) }
+            let box = Unmanaged<DynamicMarkerHotkey>.fromOpaque(ctx).takeUnretainedValue()
+            Task { @MainActor in box.onTrigger?() }
+            return noErr
+        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        guard status == noErr else { return }
+        let hkID = EventHotKeyID(signature: signature, id: 1)
+        RegisterEventHotKey(
+            UInt32(kVK_ANSI_M), UInt32(optionKey | shiftKey), hkID,
+            GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &hotKey
+        )
+    }
+
+    func stop() {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        if let handler { RemoveEventHandler(handler) }
+        hotKey = nil
+        handler = nil
+        onTrigger = nil
+    }
+}
+
+// MARK: - ScreenRecorder Coordinator
+
+@MainActor
+final class ScreenRecorder {
+    let hudState = RecordingHUDState()
+
+    private let displayID: CGDirectDisplayID
+    private let options: RecordingOptions
+    private let sourceAppName: String?
+    private let outputWidth: Int
+    private let outputHeight: Int
+    private let streamConfig: SCStreamConfiguration
+    private let sink: RecordingStreamSink
+    private let border: NSPanel
+    private let controls: NSPanel
+    private let mouseEffects: MouseEffectsController
+    private let markerHotkey = DynamicMarkerHotkey()
+
+    private var stream: SCStream?
+    private var timer: Timer?
+    private var statusClearTask: Task<Void, Never>?
+    private var accumulatedDuration: Double = 0
+    private var segmentResumeDate: Date?
+    private var markers: [StepMarker] = []
+    private var isStopped = false
+    private var micStreamOutputAttached = false
+
+    var onFinished: ((RecordedMedia) -> Void)?
+    var onCancelled: (() -> Void)?
+    var onSnapshot: ((CGImage) -> Void)?
+    var onAudioStateChanged: (() -> Void)?
+
+    init(
+        displayID: CGDirectDisplayID,
+        region: CGRect,
+        screenFrame: CGRect,
+        visibleFrame: CGRect,
+        pixelSize: CGSize,
+        options: RecordingOptions,
+        sourceAppName: String?
+    ) throws {
+        self.displayID = displayID
+        self.options = options
+        self.sourceAppName = sourceAppName
+
+        // Compute even H.264-safe output dimensions respecting quality/GIF limits.
+        let maxLongEdge: CGFloat = options.format == .gif ? 960 : (options.quality == .hd1080p ? 1920 : 4096)
+        let longest = max(pixelSize.width, pixelSize.height)
+        let ratio = longest > maxLongEdge ? (maxLongEdge / longest) : 1.0
+        let rawW = max(16, Int((pixelSize.width * ratio).rounded()))
+        let rawH = max(16, Int((pixelSize.height * ratio).rounded()))
+        self.outputWidth = (rawW / 2) * 2
+        self.outputHeight = (rawH / 2) * 2
+
+        let isMP4 = options.format == .mp4
+        let cfg = SCStreamConfiguration()
+        cfg.sourceRect = region
+        cfg.width = outputWidth
+        cfg.height = outputHeight
+        cfg.pixelFormat = kCVPixelFormatType_32BGRA
+        cfg.minimumFrameInterval = CMTime(value: 1, timescale: isMP4 ? 30 : 10)
+        cfg.queueDepth = 4
+        cfg.showsCursor = true
+        // For MP4, keep system audio capture armed (no extra TCC prompt / no mic indicator)
+        // so the user can toggle System Audio ON/OFF instantaneously in the floating control bar.
+        cfg.capturesAudio = isMP4
+        cfg.excludesCurrentProcessAudio = true
+        cfg.sampleRate = 48_000
+        cfg.channelCount = 2
+        if #available(macOS 15.0, *) {
+            cfg.captureMicrophone = isMP4 && options.captureMicrophone
+            if !options.microphoneDeviceID.isEmpty {
+                cfg.microphoneCaptureDeviceID = options.microphoneDeviceID
+            }
+        }
+        self.streamConfig = cfg
+
+        let hud = hudState
+        hud.format = options.format
+        hud.isSystemAudioEnabled = isMP4 && options.captureSystemAudio
+        hud.isMicrophoneEnabled = isMP4 && options.captureMicrophone
+        hud.isMouseTrailEnabled = options.showMouseTrail
+
+        self.sink = try RecordingStreamSink(
+            format: options.format,
+            width: outputWidth,
+            height: outputHeight,
+            writeSystemAudioTrack: isMP4,
+            systemAudioMuted: !options.captureSystemAudio,
+            writeMicrophoneTrack: isMP4 && options.captureMicrophone,
+            microphoneMuted: !options.captureMicrophone,
+            onAutoStop: {},
+            onError: { msg in
+                Task { @MainActor in hud.statusNote = msg }
+            }
+        )
+
+        let desktopRegion = CGRect(
+            x: screenFrame.minX + region.minX,
+            y: screenFrame.maxY - region.maxY,
+            width: region.width, height: region.height
+        )
+        border = Self.panel(at: desktopRegion.insetBy(dx: -2, dy: -2))
+        border.ignoresMouseEvents = true
+        border.contentView = RecordingBorderView(frame: CGRect(origin: .zero, size: border.frame.size))
+        mouseEffects = MouseEffectsController(desktopRegion: desktopRegion)
+
+        let hudPanelWidth: CGFloat = isMP4 ? 525 : 457
+        let controlsRect = Self.controlsFrame(size: CGSize(width: hudPanelWidth, height: 54), around: desktopRegion, visible: visibleFrame)
+        controls = Self.panel(at: controlsRect)
+        controls.isMovableByWindowBackground = true
+        controls.hasShadow = true
+
+        // Wire closures after init completes.
+        sink.setAutoStop { [weak self] in
+            Task { @MainActor in self?.stopAndDeliver() }
+        }
+        let hudView = RecordingHUDView(
+            state: hudState,
+            toggleSystemAudio: { [weak self] in self?.toggleSystemAudio() },
+            toggleMicrophone: { [weak self] in self?.toggleMicrophone() },
+            toggleMouseTrail: { [weak self] in self?.toggleMouseTrail() },
+            togglePause: { [weak self] in self?.togglePause() },
+            addMarker: { [weak self] in self?.addStepMarker() },
+            takeSnapshot: { [weak self] in self?.captureQuickSnapshot() },
+            stop: { [weak self] in self?.stopAndDeliver() },
+            cancel: { [weak self] in self?.cancel() }
+        )
+        let host = NSHostingView(rootView: hudView)
+        host.sizingOptions = []
+        controls.contentView = host
+    }
+
+    func start() async throws {
+        var micReady = false
+        if #available(macOS 15.0, *), options.format == .mp4 && options.captureMicrophone {
+            let granted = await AVCaptureDevice.requestAccess(for: .audio)
+            if granted {
+                micReady = true
+            } else {
+                streamConfig.captureMicrophone = false
+                hudState.isMicrophoneEnabled = false
+                sink.setMicrophoneMuted(true)
+                flashStatusNote("麦克风未授权，已跳过麦克风")
+            }
+        }
+
+        border.orderFrontRegardless()
+        controls.orderFrontRegardless()
+        mouseEffects.prepareOnScreen()
+
+        // Exclude Capture Air's red border & control bar, while KEEPING the transparent
+        // mouseEffects overlay window visible inside the captured video stream!
+        let filter = try await ScreenCapture.freshDisplayFilter(
+            for: displayID,
+            exceptingWindowIDs: [mouseEffects.windowID]
+        )
+        if isStopped { throw CancellationError() }
+
+        let stream = SCStream(filter: filter, configuration: streamConfig, delegate: sink)
+        self.stream = stream
+        try stream.addStreamOutput(sink, type: .screen, sampleHandlerQueue: sink.queue)
+        if options.format == .mp4 {
+            try stream.addStreamOutput(sink, type: .audio, sampleHandlerQueue: sink.queue)
+        }
+        if #available(macOS 15.0, *), micReady {
+            try stream.addStreamOutput(sink, type: .microphone, sampleHandlerQueue: sink.queue)
+            micStreamOutputAttached = true
+        }
+
+        try await sink.beginSegment(baseElapsed: 0)
+        try await stream.startCapture()
+        if isStopped {
+            try? await stream.stopCapture()
+            throw CancellationError()
+        }
+
+        segmentResumeDate = Date()
+        hudState.phase = options.format == .gif ? "录制 GIF 中（上限 20s）" : "录制中"
+        mouseEffects.start(showTrail: hudState.isMouseTrailEnabled, showRipple: options.showClickRipple)
+        if options.format == .mp4 {
+            markerHotkey.start { [weak self] in self?.addStepMarker() }
+        }
+        startTimer()
+    }
+
+    func toggleMouseTrail() {
+        guard !hudState.isFinalizing, !isStopped else { return }
+        let next = !hudState.isMouseTrailEnabled
+        hudState.isMouseTrailEnabled = next
+        mouseEffects.showTrail = next
+        flashStatusNote(next ? "鼠标轨迹：已开启" : "鼠标轨迹：已关闭")
+        onAudioStateChanged?()
+    }
+
+    func toggleSystemAudio() {
+        guard options.format == .mp4, !hudState.isFinalizing, !isStopped else { return }
+        let next = !hudState.isSystemAudioEnabled
+        hudState.isSystemAudioEnabled = next
+        sink.setSystemAudioMuted(!next)
+        flashStatusNote(next ? "系统声音：已开启" : "系统声音：已静音")
+        onAudioStateChanged?()
+    }
+
+    func toggleMicrophone() {
+        guard options.format == .mp4, !hudState.isFinalizing, !hudState.isAudioToggling, !isStopped else { return }
+        guard #available(macOS 15.0, *) else {
+            flashStatusNote("麦克风录制需 macOS 15+")
+            return
+        }
+
+        // If microphone capture is already attached to SCStream, mute/unmute is instantaneous.
+        if micStreamOutputAttached {
+            let next = !hudState.isMicrophoneEnabled
+            hudState.isMicrophoneEnabled = next
+            sink.setMicrophoneMuted(!next)
+            flashStatusNote(next ? "麦克风：已开启" : "麦克风：已静音")
+            onAudioStateChanged?()
+            return
+        }
+
+        // Dynamically activate microphone capture mid-recording without stopping the session.
+        hudState.isAudioToggling = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.hudState.isAudioToggling = false }
+            let granted = await AVCaptureDevice.requestAccess(for: .audio)
+            guard granted else {
+                self.flashStatusNote("麦克风未授权，请在系统设置开启")
+                return
+            }
+            guard !self.isStopped, let activeStream = self.stream else { return }
+            do {
+                let wasPaused = self.hudState.isPaused
+                if !wasPaused {
+                    await self.sink.finishCurrentSegment()
+                }
+                self.streamConfig.captureMicrophone = true
+                if !self.options.microphoneDeviceID.isEmpty {
+                    self.streamConfig.microphoneCaptureDeviceID = self.options.microphoneDeviceID
+                }
+                try activeStream.addStreamOutput(self.sink, type: .microphone, sampleHandlerQueue: self.sink.queue)
+                try await activeStream.updateConfiguration(self.streamConfig)
+                self.micStreamOutputAttached = true
+                self.sink.enableMicrophoneTrack()
+                if !wasPaused {
+                    try await self.sink.beginSegment(baseElapsed: self.currentElapsedSeconds())
+                }
+                self.hudState.isMicrophoneEnabled = true
+                self.flashStatusNote("麦克风：已开启")
+                self.onAudioStateChanged?()
+            } catch {
+                self.flashStatusNote("开启麦克风失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    func togglePause() {
+        guard !hudState.isFinalizing, !isStopped else { return }
+        if hudState.isPaused {
+            Task { @MainActor in
+                do {
+                    try await sink.beginSegment(baseElapsed: accumulatedDuration)
+                    segmentResumeDate = Date()
+                    hudState.isPaused = false
+                    hudState.phase = options.format == .gif ? "录制 GIF 中" : "录制中"
+                } catch {
+                    flashStatusNote("恢复录制失败：\(error.localizedDescription)")
+                }
+            }
+        } else {
+            if let start = segmentResumeDate {
+                accumulatedDuration += Date().timeIntervalSince(start)
+                segmentResumeDate = nil
+            }
+            hudState.isPaused = true
+            hudState.phase = "已暂停"
+            Task { @MainActor in
+                await sink.finishCurrentSegment()
+            }
+        }
+    }
+
+    func addStepMarker() {
+        guard options.format == .mp4, !hudState.isFinalizing, !isStopped else { return }
+        let t = currentElapsedSeconds()
+        let marker = StepMarker(timelineSeconds: t, title: "步骤 \(markers.count + 1)")
+        markers.append(marker)
+        hudState.markerCount = markers.count
+        flashStatusNote("已标记步骤 \(markers.count)（\(MediaExporter.formatShortTime(t))）")
+    }
+
+    func captureQuickSnapshot() {
+        Task { @MainActor in
+            if let img = await sink.grabLatestSnapshot() {
+                onSnapshot?(img)
+                flashStatusNote("已截取当前录制帧")
+            }
+        }
+    }
+
+    private func flashStatusNote(_ note: String) {
+        statusClearTask?.cancel()
+        hudState.statusNote = note
+        statusClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.4))
+            guard let self, !Task.isCancelled, self.hudState.statusNote == note else { return }
+            self.hudState.statusNote = nil
+        }
+    }
+
+    func stopAndDeliver() {
+        guard !isStopped, !hudState.isFinalizing else { return }
+        isStopped = true
+        hudState.isFinalizing = true
+        hudState.statusNote = nil
+        hudState.phase = "正在封装成品…"
+        if let start = segmentResumeDate {
+            accumulatedDuration += Date().timeIntervalSince(start)
+            segmentResumeDate = nil
+        }
+        teardownActiveMonitors()
+
+        Task { @MainActor [self] in
+            let thumb = await sink.grabLatestSnapshot()
+            await sink.finishCurrentSegment()
+            if let stream {
+                try? await stream.stopCapture()
+                self.stream = nil
+            }
+            border.orderOut(nil)
+            controls.orderOut(nil)
+
+            if options.format == .gif {
+                let frames = await sink.collectGIFFrames()
+                sink.cleanup()
+                guard !frames.isEmpty else {
+                    onCancelled?()
+                    return
+                }
+                let media = RecordedMedia(
+                    payload: .gif(frames: frames, width: outputWidth, height: outputHeight),
+                    sourceAppName: sourceAppName,
+                    thumbnail: thumb ?? frames.first?.image
+                )
+                onFinished?(media)
+            } else {
+                let segments = await sink.collectMP4Segments()
+                guard !segments.isEmpty else {
+                    sink.cleanup()
+                    onCancelled?()
+                    return
+                }
+                let outURL = FileManager.default.temporaryDirectory
+                    .appending(path: "capture-air-recording-\(Int(Date().timeIntervalSince1970)).mp4")
+                do {
+                    let finalURL = try await MediaExporter.stitchSegments(segments, to: outURL)
+                    sink.cleanup()
+                    let media = RecordedMedia(
+                        payload: .mp4(
+                            url: finalURL,
+                            duration: accumulatedDuration,
+                            width: outputWidth,
+                            height: outputHeight,
+                            markers: markers
+                        ),
+                        sourceAppName: sourceAppName,
+                        thumbnail: thumb
+                    )
+                    onFinished?(media)
+                } catch {
+                    sink.cleanup()
+                    onCancelled?()
+                }
+            }
+        }
+    }
+
+    func cancel() {
+        guard !isStopped else { return }
+        isStopped = true
+        teardownActiveMonitors()
+        border.orderOut(nil)
+        controls.orderOut(nil)
+        let activeStream = stream
+        stream = nil
+        Task {
+            try? await activeStream?.stopCapture()
+            sink.cleanup()
+        }
+        onCancelled?()
+    }
+
+    private func currentElapsedSeconds() -> Double {
+        if let start = segmentResumeDate {
+            return accumulatedDuration + Date().timeIntervalSince(start)
+        }
+        return accumulatedDuration
+    }
+
+    private func startTimer() {
+        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isStopped else { return }
+                self.hudState.elapsedSeconds = self.currentElapsedSeconds()
+            }
+        }
+    }
+
+    private func teardownActiveMonitors() {
+        statusClearTask?.cancel()
+        statusClearTask = nil
+        timer?.invalidate()
+        timer = nil
+        mouseEffects.stop()
+        markerHotkey.stop()
+    }
+
+    private static func panel(at rect: CGRect) -> NSPanel {
+        let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.backgroundColor = .clear
+        p.isOpaque = false
+        p.hasShadow = false
+        p.isReleasedWhenClosed = false
+        p.hidesOnDeactivate = false
+        p.level = .statusBar
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        return p
+    }
+
+    private static func controlsFrame(size: CGSize, around region: CGRect, visible: CGRect) -> CGRect {
+        let gap: CGFloat = 10
+        let x = min(max(visible.minX + gap, region.midX - size.width / 2), visible.maxX - size.width - gap)
+        let above = region.maxY + gap
+        let below = region.minY - size.height - gap
+        if above + size.height <= visible.maxY { return CGRect(origin: CGPoint(x: x, y: above), size: size) }
+        if below >= visible.minY { return CGRect(origin: CGPoint(x: x, y: below), size: size) }
+        return CGRect(origin: CGPoint(x: x, y: visible.maxY - size.height - gap), size: size)
+    }
+}
+
+private final class RecordingBorderView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.systemRed.withAlphaComponent(0.9).setStroke()
+        let line = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
+        line.lineWidth = 2
+        line.stroke()
+    }
+}
+
+private struct RecordingHUDView: View {
+    let state: RecordingHUDState
+    let toggleSystemAudio: () -> Void
+    let toggleMicrophone: () -> Void
+    let toggleMouseTrail: () -> Void
+    let togglePause: () -> Void
+    let addMarker: () -> Void
+    let takeSnapshot: () -> Void
+    let stop: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        AirFloatingChrome(cornerRadius: 14, padding: 10) {
+            HStack(spacing: 7) {
+                AirLiveDot(color: state.isPaused ? .orange : .red, pulsing: !state.isPaused && !state.isFinalizing)
+                Text(MediaExporter.formatShortTime(state.elapsedSeconds))
+                    .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+                    .frame(width: 46, alignment: .leading)
+                Text(state.statusNote ?? state.phase)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if state.format == .mp4 {
+                    AirIconButton(
+                        icon: state.isSystemAudioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                        title: state.isSystemAudioEnabled ? "系统声音：录制中（点击静音）" : "系统声音：已关闭（点击开启）",
+                        isSelected: state.isSystemAudioEnabled,
+                        size: CGSize(width: 26, height: 26),
+                        action: toggleSystemAudio
+                    )
+
+                    AirIconButton(
+                        icon: state.isMicrophoneEnabled ? "mic.fill" : "mic.slash.fill",
+                        title: state.isMicrophoneEnabled ? "麦克风：录制中（点击静音）" : "麦克风：已关闭（点击开启）",
+                        isSelected: state.isMicrophoneEnabled,
+                        isDisabled: state.isAudioToggling,
+                        size: CGSize(width: 26, height: 26),
+                        action: toggleMicrophone
+                    )
+                }
+
+                AirIconButton(
+                    icon: "cursorarrow.motionlines",
+                    title: state.isMouseTrailEnabled ? "鼠标轨迹：已开启（点击关闭）" : "鼠标轨迹：已关闭（点击开启）",
+                    isSelected: state.isMouseTrailEnabled,
+                    size: CGSize(width: 26, height: 26),
+                    action: toggleMouseTrail
+                )
+
+                AirIconButton(
+                    icon: state.isPaused ? "play.fill" : "pause.fill",
+                    title: state.isPaused ? "恢复录制" : "暂停录制",
+                    size: CGSize(width: 26, height: 26),
+                    action: togglePause
+                )
+
+                if state.format == .mp4 {
+                    Button(action: addMarker) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "flag.fill").font(.system(size: 10.5))
+                            Text("\(state.markerCount)")
+                                .font(.caption.monospacedDigit())
+                                .frame(minWidth: 12, alignment: .trailing)
+                        }
+                        .padding(.horizontal, 7)
+                        .frame(height: 26)
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(AirPressButtonStyle())
+                    .help("添加步骤标记 (⌥⇧M)")
+                }
+
+                AirIconButton(icon: "camera", title: "抓取当前帧截图", size: CGSize(width: 26, height: 26), action: takeSnapshot)
+
+                Button("取消", action: cancel)
+                    .controlSize(.small)
+
+                Button("完成", action: stop)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .controlSize(.small)
+            }
+            .disabled(state.isFinalizing)
+            .frame(width: state.format == .mp4 ? 505 : 437, height: 30)
+        }
+        .fixedSize()
+    }
+}
+
+// MARK: - Pre-Recording Setup Sheet
+
+struct RecordingSetupView: View {
+    @State var options: RecordingOptions
+    let targetSummary: String
+    let onStart: (RecordingOptions) -> Void
+    let onCancel: () -> Void
+
+    @State private var microphones: [AudioInputDevice] = AudioInputDevice.availableMicrophones()
+    @State private var micAuthStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: options.format == .gif ? "photo.stack" : "record.circle.fill")
+                    .foregroundStyle(options.format == .gif ? AirTheme.glacialBlue : .red)
+                    .font(.system(size: 24, weight: .semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(options.format == .gif ? "准备录制 GIF" : "屏幕录制控制台")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(targetSummary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+
+            if options.format == .mp4 {
+                AirInspectorSection(title: "声音与麦克风（可选，录制中也可随时开关）", icon: "waveform") {
+                    Toggle(isOn: $options.captureSystemAudio) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("录制系统声音")
+                            Text("捕获电脑播放的音视频与会议声音（自动排除拾屏提示音）")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if #available(macOS 15.0, *) {
+                        Divider()
+                        Toggle(isOn: $options.captureMicrophone) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("录制麦克风旁白")
+                                Text("与系统声音自动混音输出单轨立体声，微信/飞书/QuickTime 均可正常播放")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if options.captureMicrophone {
+                            HStack {
+                                Text("输入设备")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Picker("麦克风设备", selection: $options.microphoneDeviceID) {
+                                    Text("跟随系统默认").tag("")
+                                    ForEach(microphones) { mic in
+                                        Text(mic.name).tag(mic.id)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width: 210)
+                            }
+
+                            if micAuthStatus == .denied || micAuthStatus == .restricted {
+                                HStack(spacing: 8) {
+                                    Label("麦克风权限未开启", systemImage: "exclamationmark.triangle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                    Spacer()
+                                    Button("前往系统设置") {
+                                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                                            NSWorkspace.shared.open(url)
+                                        }
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+                        }
+                    } else {
+                        Text("麦克风录制需要 macOS 15 或更高版本，当前系统支持录制系统声音。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                AirInspectorSection(title: "GIF 录制说明", icon: "photo.stack") {
+                    Text("GIF 默认无声、10 fps、长边上限 960 px、最长 20 秒，录制完成后可裁切区间并一键复制。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            AirInspectorSection(title: "画质与辅助", icon: "slider.horizontal.3") {
+                if options.format == .mp4 {
+                    HStack {
+                        Text("输出画质")
+                        Spacer()
+                        Picker("输出画质", selection: $options.quality) {
+                            ForEach(RecordingQuality.allCases) { Text($0.title).tag($0) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 190)
+                    }
+                }
+                Toggle("显示鼠标移动轨迹（渐隐拖尾，直接录进画面）", isOn: $options.showMouseTrail)
+                Toggle("显示鼠标点击波纹高亮（左键蓝色 / 右键橙色）", isOn: $options.showClickRipple)
+                HStack {
+                    Text("开始前倒计时")
+                    Spacer()
+                    Picker("开始前倒计时", selection: $options.countdownSeconds) {
+                        Text("立即开始").tag(0)
+                        Text("3 秒").tag(3)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 160)
+                }
+            }
+
+            HStack {
+                if options.format == .mp4 {
+                    Text("录屏中可点悬浮条喇叭 / 麦克风按钮实时开关")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("取消", action: onCancel)
+                Button("开始录制") { onStart(options) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(options.format == .gif ? AirTheme.glacialBlue : .red)
+            }
+        }
+        .padding(18)
+        .frame(width: 450)
+        .onAppear {
+            microphones = AudioInputDevice.availableMicrophones()
+            micAuthStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        }
+    }
+}

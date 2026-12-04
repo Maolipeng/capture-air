@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# Opt in to a universal binary with CAPTURE_AIR_UNIVERSAL=1.
+architectures=()
+if [[ "${CAPTURE_AIR_UNIVERSAL:-0}" == 1 ]]; then
+    architectures=(--arch arm64 --arch x86_64)
+fi
+
+# Prefer a stable non-revoked Apple Development certificate so macOS TCC
+# screen-recording and Keychain permissions survive rebuilds.
+if [[ -z "${CAPTURE_AIR_SIGN_IDENTITY:-}" ]]; then
+    auto_identity="$(security find-identity -v -p codesigning 2>/dev/null \
+        | grep '"Apple Development:' \
+        | grep -v 'REVOKED' \
+        | head -n 1 \
+        | awk '{print $2}' || true)"
+    sign_identity="${auto_identity:--}"
+else
+    sign_identity="$CAPTURE_AIR_SIGN_IDENTITY"
+fi
+
+swift build --configuration release "${architectures[@]+"${architectures[@]}"}"
+bin_path="$(swift build --configuration release "${architectures[@]+"${architectures[@]}"}" --show-bin-path)"
+destination="$PWD/dist/拾屏.app"
+mkdir -p "$PWD/dist"
+staging="$(mktemp -d "$PWD/dist/.capture-air.XXXXXXXX")"
+trap 'rm -rf "$staging"' EXIT
+app="$staging/拾屏.app"
+
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+install -m 755 "$bin_path/CaptureAir" "$app/Contents/MacOS/CaptureAir"
+install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
+install -m 644 Resources/CaptureAir.icns "$app/Contents/Resources/CaptureAir.icns"
+codesign --force --sign "$sign_identity" "$app"
+codesign --verify --strict "$app"
+
+# Keep the previous bundle available until the replacement has been signed.
+if [[ -e "$destination" ]]; then
+    mv "$destination" "$staging/previous.app"
+fi
+if ! mv "$app" "$destination"; then
+    if [[ -e "$staging/previous.app" ]]; then mv "$staging/previous.app" "$destination"; fi
+    exit 1
+fi
+
+printf '%s\n' "$destination"

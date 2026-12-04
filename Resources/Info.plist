@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.captureair.mac</string>
+    <key>CFBundleName</key>
+    <string>拾屏</string>
+    <key>CFBundleDisplayName</key>
+    <string>拾屏</string>
+    <key>CFBundleExecutable</key>
+    <string>CaptureAir</string>
+    <key>CFBundleIconFile</key>
+    <string>CaptureAir</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh-Hans</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.1</string>
+    <key>CFBundleVersion</key>
+    <string>2</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>拾屏仅在你主动开启录屏麦克风开关时使用麦克风，用于录制旁白音轨。</string>
+</dict>
+</plist>

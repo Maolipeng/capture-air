@@ -1,0 +1,937 @@
+import AppKit
+import CaptureAirCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum LibraryTab: String, CaseIterable, Identifiable {
+    case history, clipboard, stash
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .history: "截图历史"
+        case .clipboard: "剪贴板"
+        case .stash: "晾衣架"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .history: "photo.on.rectangle.angled"
+        case .clipboard: "doc.on.clipboard"
+        case .stash: "tray.full"
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class LibraryViewModel {
+    let store: LibraryStore
+    let preferences: AppPreferences
+    let clipboardMonitor: ClipboardMonitor
+
+    var activeTab: LibraryTab = .history
+    var searchText = ""
+    var kindFilter: AssetKind? = nil
+    var assets: [LibraryAsset] = []
+    var clipboardItems: [ClipboardEntry] = []
+    var stashItems: [StashEntry] = []
+    var stats = StorageStats(historyCount: 0, historyBytes: 0, clipboardCount: 0, clipboardBytes: 0, stashCount: 0)
+    var selectedAssetIDs: Set<UUID> = []
+    var showCollageSheet = false
+    var showNewNoteSheet = false
+    var statusMessage: String?
+
+    var onCopyImage: ((CGImage) -> Void)?
+    var onCopyText: ((String) -> Void)?
+    var onOpenEditor: ((CGImage, CGFloat, String?) -> Void)?
+    var onPinImage: ((CGImage, CGFloat) -> Void)?
+    var onRecognizeImage: ((CGImage, UUID?) -> Void)?
+    var onSaveCollage: ((CGImage) -> Void)?
+
+    init(store: LibraryStore, preferences: AppPreferences, clipboardMonitor: ClipboardMonitor) {
+        self.store = store
+        self.preferences = preferences
+        self.clipboardMonitor = clipboardMonitor
+        reloadAll()
+    }
+
+    func reloadAll() {
+        assets = (try? store.fetchAssets(search: searchText, kind: kindFilter)) ?? []
+        clipboardItems = (try? store.fetchClipboardEntries(search: searchText)) ?? []
+        stashItems = (try? store.fetchStashEntries()) ?? []
+        stats = store.storageStats()
+    }
+
+    func loadImage(for asset: LibraryAsset) -> CGImage? {
+        try? ImageDocument.loadNormalizedImage(from: store.assetURL(for: asset))
+    }
+
+    func loadThumbnail(for asset: LibraryAsset) -> NSImage? {
+        let thumbURL = store.thumbnailURL(for: asset.id)
+        if let img = NSImage(contentsOf: thumbURL) { return img }
+        return NSImage(contentsOf: store.assetURL(for: asset))
+    }
+
+    func loadClipboardImage(for entry: ClipboardEntry) -> CGImage? {
+        guard let url = store.clipboardFileURL(for: entry) else { return nil }
+        return try? ImageDocument.loadNormalizedImage(from: url)
+    }
+
+    func stash(asset: LibraryAsset) {
+        do {
+            _ = try store.stashAsset(asset)
+            statusMessage = "已收纳到晾衣架（历史过期时仍保留）"
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func addNote(title: String, text: String) {
+        do {
+            _ = try store.stashNote(title: title, text: text)
+            statusMessage = "已新建便签"
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func addFileBookmarks(_ urls: [URL]) {
+        var added = 0
+        for url in urls where url.isFileURL {
+            if (try? store.stashFileBookmark(url: url)) != nil {
+                added += 1
+            }
+        }
+        if added > 0 {
+            statusMessage = "已收纳 \(added) 个文件引用"
+            reloadAll()
+        }
+    }
+
+    func relocateFile(_ entry: StashEntry) {
+        let panel = NSOpenPanel()
+        panel.title = "重新定位「\(entry.title)」"
+        panel.allowsMultipleSelection = false
+        panel.begin { [weak self] res in
+            guard let self, res == .OK, let url = panel.url else { return }
+            do {
+                try self.store.relocateStashFile(id: entry.id, newURL: url)
+                self.statusMessage = "已重新关联到 \(url.lastPathComponent)"
+                self.reloadAll()
+            } catch {
+                self.statusMessage = "重新定位失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func selectedAssetsForCollage() -> [LibraryAsset] {
+        assets.filter { selectedAssetIDs.contains($0.id) }.prefix(4).map { $0 }
+    }
+
+    func deleteAsset(_ asset: LibraryAsset) {
+        try? store.deleteAsset(id: asset.id, forceRemoveFromStash: false)
+        selectedAssetIDs.remove(asset.id)
+        reloadAll()
+    }
+
+    func clearHistory() {
+        try? store.clearUnreferencedHistory()
+        selectedAssetIDs.removeAll()
+        statusMessage = "已清理未收纳的历史条目（晾衣架素材已保留）"
+        reloadAll()
+    }
+
+    func clearClipboard() {
+        try? store.clearClipboard()
+        statusMessage = "已清空剪贴板历史"
+        reloadAll()
+    }
+
+    func formatBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+@MainActor
+final class LibraryWindowController {
+    private var window: NSWindow?
+    let viewModel: LibraryViewModel
+
+    init(viewModel: LibraryViewModel) {
+        self.viewModel = viewModel
+    }
+
+    func present(tab: LibraryTab? = nil) {
+        if let tab { viewModel.activeTab = tab }
+        viewModel.reloadAll()
+        if window == nil {
+            let win = NSWindow(contentViewController: NSHostingController(rootView: LibraryRootView(vm: viewModel)))
+            win.title = "拾屏 · 资料库"
+            win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            win.isReleasedWhenClosed = false
+            win.setContentSize(NSSize(width: 1040, height: 680))
+            AirTheme.styleWindow(win, unifiedToolbar: true)
+            win.center()
+            window = win
+        }
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+private struct LibraryRootView: View {
+    @Bindable var vm: LibraryViewModel
+    @State private var isDropTargeted = false
+
+    var body: some View {
+        HSplitView {
+            sidebar
+                .frame(minWidth: 204, idealWidth: 218, maxWidth: 250)
+                .background(.regularMaterial)
+
+            VStack(spacing: 0) {
+                topBar
+                Divider()
+                switch vm.activeTab {
+                case .history: historyView
+                case .clipboard: clipboardView
+                case .stash: stashView
+                }
+            }
+            .frame(minWidth: 640)
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+        .frame(minWidth: 860, minHeight: 560)
+        .sheet(isPresented: $vm.showCollageSheet) {
+            ImageCollageSheet(vm: vm)
+        }
+        .sheet(isPresented: $vm.showNewNoteSheet) {
+            NewNoteSheet { title, body in
+                vm.addNote(title: title, text: body)
+                vm.showNewNoteSheet = false
+            } onCancel: {
+                vm.showNewNoteSheet = false
+            }
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("本地资料库")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.top, 14)
+                .padding(.bottom, 2)
+
+            ForEach(LibraryTab.allCases) { tab in
+                sidebarRow(tab)
+            }
+
+            Spacer()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Divider()
+                HStack {
+                    Image(systemName: "internaldrive")
+                        .font(.caption)
+                        .foregroundStyle(AirTheme.glacialBlue)
+                    Text("本地占用")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text(vm.formatBytes(vm.stats.historyBytes + vm.stats.clipboardBytes))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Text("历史 \(vm.stats.historyCount) · 剪贴板 \(vm.stats.clipboardCount) · 晾衣架 \(vm.stats.stashCount)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if let msg = vm.statusMessage {
+                    Text(msg)
+                        .font(.caption2)
+                        .foregroundStyle(AirTheme.glacialBlue)
+                        .lineLimit(2)
+                        .padding(.top, 2)
+                }
+            }
+            .padding(12)
+        }
+    }
+
+    private func sidebarRow(_ tab: LibraryTab) -> some View {
+        let active = vm.activeTab == tab
+        let count: Int = switch tab {
+        case .history: vm.stats.historyCount
+        case .clipboard: vm.stats.clipboardCount
+        case .stash: vm.stats.stashCount
+        }
+        return Button {
+            withAnimation(AirTheme.quickSpring) { vm.activeTab = tab }
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: tab.icon)
+                    .font(.system(size: 13.5, weight: active ? .semibold : .regular))
+                    .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
+                    .frame(width: 20)
+                Text(tab.title)
+                    .font(.system(size: 13, weight: active ? .semibold : .regular))
+                    .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.84))
+                Spacer()
+                if tab == .clipboard && vm.clipboardMonitor.isRunning {
+                    AirLiveDot(color: .green, pulsing: false)
+                }
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            (active ? AirTheme.glacialBlue.opacity(0.16) : Color.primary.opacity(0.06)),
+                            in: Capsule()
+                        )
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                active ? AirTheme.glacialBlue.opacity(0.14) : Color.clear,
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("搜索标题、应用名或 OCR 文字…", text: $vm.searchText)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                    .onChange(of: vm.searchText) { _, _ in vm.reloadAll() }
+                if !vm.searchText.isEmpty {
+                    Button {
+                        vm.searchText = ""
+                        vm.reloadAll()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .frame(maxWidth: 280)
+            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+
+            Spacer()
+
+            if vm.activeTab == .history {
+                AirPrimaryCTA(
+                    title: "多图拼图 (\(vm.selectedAssetIDs.count))",
+                    icon: "rectangle.split.2x2",
+                    height: 28,
+                    compact: true
+                ) {
+                    vm.showCollageSheet = true
+                }
+                .disabled(vm.selectedAssetIDs.count < 2 || vm.selectedAssetIDs.count > 4)
+                .opacity((vm.selectedAssetIDs.count < 2 || vm.selectedAssetIDs.count > 4) ? 0.42 : 1)
+                .help("勾选 2–4 张图片生成横向、纵向或 2×2 对比拼图")
+
+                Button("清空历史") { vm.clearHistory() }
+                    .disabled(vm.assets.isEmpty)
+            } else if vm.activeTab == .clipboard {
+                Button {
+                    if vm.clipboardMonitor.manualImportCurrentClipboard() {
+                        vm.statusMessage = "已导入当前剪贴板内容"
+                        vm.reloadAll()
+                    } else {
+                        vm.statusMessage = "剪贴板中暂无可导入的文本或图片"
+                    }
+                } label: {
+                    Label("导入当前剪贴板", systemImage: "square.and.arrow.down")
+                }
+                Button("清空") { vm.clearClipboard() }
+                    .disabled(vm.clipboardItems.isEmpty)
+            } else if vm.activeTab == .stash {
+                Button {
+                    vm.showNewNoteSheet = true
+                } label: {
+                    Label("新建便签", systemImage: "square.and.pencil")
+                }
+                AirPrimaryCTA(title: "添加文件", icon: "folder.badge.plus", height: 28, compact: true) {
+                    chooseFilesToStash()
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    // MARK: - History Tab
+
+    private var historyView: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                filterPill("全部", active: vm.kindFilter == nil) { vm.kindFilter = nil; vm.reloadAll() }
+                ForEach(AssetKind.allCases) { k in
+                    filterPill(k.title, active: vm.kindFilter == k) { vm.kindFilter = k; vm.reloadAll() }
+                }
+                Spacer()
+                Toggle("自动记录历史", isOn: Binding(
+                    get: { vm.preferences.historyEnabled },
+                    set: { vm.preferences.historyEnabled = $0 }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+
+            Divider()
+
+            if vm.assets.isEmpty {
+                ContentUnavailableView(
+                    "暂无历史记录",
+                    systemImage: "photo.on.rectangle.angled",
+                    description: Text(vm.preferences.historyEnabled ? "完成复制、保存或置顶截图后将自动出现在这里。" : "启用上方开关后，截图成品将按 30 天 / 1 GB 上限本地留存。")
+                )
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 224, maximum: 280), spacing: 16)], spacing: 16) {
+                        ForEach(vm.assets) { asset in
+                            HistoryAssetCard(vm: vm, asset: asset)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+        }
+    }
+
+    private func filterPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    active ? AirTheme.glacialBlue.opacity(0.16) : Color.primary.opacity(0.045),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule().strokeBorder(active ? AirTheme.glacialBlue.opacity(0.38) : .clear, lineWidth: 1)
+                )
+        }
+        .buttonStyle(AirPressButtonStyle())
+    }
+
+    // MARK: - Clipboard Tab
+
+    private var clipboardView: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Toggle("启用剪贴板历史（自动跳过密码管理器与锁屏状态）", isOn: Binding(
+                    get: { vm.preferences.clipboardHistoryEnabled },
+                    set: { enabled in
+                        vm.preferences.clipboardHistoryEnabled = enabled
+                        vm.clipboardMonitor.setEnabled(enabled)
+                    }
+                ))
+                Spacer()
+                if vm.clipboardMonitor.pausedBySystemPolicy {
+                    Label("系统已拒绝自动读取，可改用手动导入", systemImage: "hand.raised.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.quaternary.opacity(0.25))
+
+            if vm.clipboardItems.isEmpty {
+                ContentUnavailableView(
+                    "暂无剪贴板条目",
+                    systemImage: "doc.on.clipboard",
+                    description: Text("开启后仅本地保存纯文本与图片，默认保留 7 天 / 200 条 / 128 MB。")
+                )
+            } else {
+                List(vm.clipboardItems) { entry in
+                    HStack(spacing: 12) {
+                        if entry.kind == .image, let url = vm.store.clipboardFileURL(for: entry), let ns = NSImage(contentsOf: url) {
+                            Image(nsImage: ns)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 64, height: 48)
+                                .clipShape(RoundedRectangle(cornerRadius: 5))
+                        } else {
+                            Image(systemName: "text.alignleft")
+                                .frame(width: 40, height: 40)
+                                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                        }
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            if entry.kind == .text {
+                                Text(entry.textContent ?? "")
+                                    .lineLimit(2)
+                                    .font(.callout)
+                            } else {
+                                Text("剪贴板图片（\(vm.formatBytes(entry.byteSize))）")
+                                    .font(.callout.weight(.medium))
+                            }
+                            Text(entry.createdAt, style: .relative)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Button("复制回剪贴板") {
+                            if entry.kind == .text, let txt = entry.textContent {
+                                vm.onCopyText?(txt)
+                                vm.statusMessage = "已复制文本回剪贴板"
+                            } else if let img = vm.loadClipboardImage(for: entry) {
+                                vm.onCopyImage?(img)
+                                vm.statusMessage = "已复制图片回剪贴板"
+                            }
+                        }
+                        .controlSize(.small)
+
+                        if entry.kind == .image {
+                            Button("编辑") {
+                                if let img = vm.loadClipboardImage(for: entry) {
+                                    vm.onOpenEditor?(img, 2.0, "剪贴板")
+                                }
+                            }
+                            .controlSize(.small)
+                        }
+
+                        Button(role: .destructive) {
+                            try? vm.store.deleteClipboardEntry(id: entry.id)
+                            vm.reloadAll()
+                        } label: { Image(systemName: "trash") }
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    // MARK: - Stash Tab (晾衣架)
+
+    private var stashView: some View {
+        Group {
+            if vm.stashItems.isEmpty {
+                ContentUnavailableView(
+                    "晾衣架还是空的",
+                    systemImage: "tray.full",
+                    description: Text("可将 Finder 文件直接拖入此处，或从截图历史/角落浮窗一键收纳素材与便签。")
+                )
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 300), spacing: 14)], spacing: 14) {
+                        ForEach(vm.stashItems) { item in
+                            stashCard(item)
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in vm.addFileBookmarks([url]) }
+                }
+            }
+            return true
+        }
+    }
+
+    private func stashCard(_ item: StashEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: item.kind == .note ? "note.text" : item.kind == .fileBookmark ? "doc.fill" : "photo")
+                    .foregroundStyle(.secondary)
+                Text(item.title)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Button(role: .destructive) {
+                    try? vm.store.removeStashEntry(id: item.id)
+                    vm.reloadAll()
+                } label: { Image(systemName: "xmark") }
+                .buttonStyle(.plain)
+                .help("从晾衣架移除")
+            }
+
+            switch item.kind {
+            case .assetRef:
+                if let assetID = item.assetID,
+                   let asset = try? vm.store.fetchAsset(id: assetID),
+                   let thumb = vm.loadThumbnail(for: asset) {
+                    Image(nsImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 118)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    HStack {
+                        Button("编辑") {
+                            if let img = vm.loadImage(for: asset) {
+                                vm.onOpenEditor?(img, 2.0, asset.sourceApp)
+                            }
+                        }
+                        .controlSize(.small)
+                        Button("复制") {
+                            if let img = vm.loadImage(for: asset) {
+                                vm.onCopyImage?(img)
+                                vm.statusMessage = "已复制收纳图片"
+                            }
+                        }
+                        .controlSize(.small)
+                        Button("置顶") {
+                            if let img = vm.loadImage(for: asset) {
+                                vm.onPinImage?(img, 2.0)
+                            }
+                        }
+                        .controlSize(.small)
+                    }
+                } else {
+                    Text("关联图片不可用").font(.caption).foregroundStyle(.secondary)
+                }
+
+            case .note:
+                Text(item.noteText ?? "")
+                    .font(.callout)
+                    .lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("复制便签") {
+                    vm.onCopyText?(item.noteText ?? "")
+                    vm.statusMessage = "已复制便签内容"
+                }
+                .controlSize(.small)
+
+            case .fileBookmark:
+                if let resolved = vm.store.resolveStashFileURL(item) {
+                    Text(resolved.path)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    HStack {
+                        Button("打开") { NSWorkspace.shared.open(resolved) }
+                            .controlSize(.small)
+                        Button("在 Finder 显示") {
+                            NSWorkspace.shared.activateFileViewerSelecting([resolved])
+                        }
+                        .controlSize(.small)
+                        Button("复制路径") {
+                            vm.onCopyText?(resolved.path)
+                            vm.statusMessage = "已复制文件路径"
+                        }
+                        .controlSize(.small)
+                    }
+                } else {
+                    Label("原文件已移动或删除", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Button("重新定位文件…") {
+                        vm.relocateFile(item)
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+        .padding(10)
+        .background(.background, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+    }
+
+    private func chooseFilesToStash() {
+        let panel = NSOpenPanel()
+        panel.title = "收纳文件到晾衣架"
+        panel.allowsMultipleSelection = true
+        panel.begin { res in
+            guard res == .OK else { return }
+            vm.addFileBookmarks(panel.urls)
+        }
+    }
+}
+
+private struct HistoryAssetCard: View {
+    @Bindable var vm: LibraryViewModel
+    let asset: LibraryAsset
+    @State private var hovered = false
+
+    var body: some View {
+        let selected = vm.selectedAssetIDs.contains(asset.id)
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack {
+                if let thumb = vm.loadThumbnail(for: asset) {
+                    Image(nsImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 142)
+                        .clipped()
+                } else {
+                    Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 142)
+                }
+
+                VStack {
+                    HStack {
+                        if asset.kind != .recording {
+                            Button {
+                                if selected {
+                                    vm.selectedAssetIDs.remove(asset.id)
+                                } else if vm.selectedAssetIDs.count < 4 {
+                                    vm.selectedAssetIDs.insert(asset.id)
+                                }
+                            } label: {
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 18))
+                                    .symbolRenderingMode(.palette)
+                                    .foregroundStyle(selected ? .white : .white.opacity(0.9), selected ? AirTheme.glacialBlue : .black.opacity(0.38))
+                            }
+                            .buttonStyle(.plain)
+                            .opacity(selected || hovered ? 1 : 0.01)
+                        }
+                        Spacer()
+                        Text(asset.kind.title)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(Color.black.opacity(0.55), in: Capsule())
+                    }
+                    Spacer()
+
+                    if hovered {
+                        HStack(spacing: 4) {
+                            if asset.kind == .recording {
+                                overlayIcon("play.fill", help: "播放录屏") {
+                                    NSWorkspace.shared.open(vm.store.assetURL(for: asset))
+                                }
+                                overlayIcon("doc.on.doc", help: "复制视频文件") {
+                                    let url = vm.store.assetURL(for: asset)
+                                    let pb = NSPasteboard.general
+                                    pb.clearContents()
+                                    pb.writeObjects([url as NSURL])
+                                    pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                                    vm.statusMessage = "已复制视频文件，可直接 ⌘V 发送"
+                                }
+                                overlayIcon("folder", help: "在 Finder 显示") {
+                                    NSWorkspace.shared.activateFileViewerSelecting([vm.store.assetURL(for: asset)])
+                                }
+                            } else {
+                                overlayIcon("slider.horizontal.3", help: "编辑") {
+                                    if let img = vm.loadImage(for: asset) { vm.onOpenEditor?(img, 2.0, asset.sourceApp) }
+                                }
+                                overlayIcon("doc.on.doc", help: "复制") {
+                                    if let img = vm.loadImage(for: asset) {
+                                        vm.onCopyImage?(img)
+                                        vm.statusMessage = "已复制图片"
+                                    }
+                                }
+                                overlayIcon("pin", help: "置顶贴图") {
+                                    if let img = vm.loadImage(for: asset) { vm.onPinImage?(img, 2.0) }
+                                }
+                                overlayIcon("tray.and.arrow.down", help: "收纳到晾衣架") {
+                                    vm.stash(asset: asset)
+                                }
+                                overlayIcon("text.viewfinder", help: "识别文字并建索引") {
+                                    if let img = vm.loadImage(for: asset) { vm.onRecognizeImage?(img, asset.id) }
+                                }
+                            }
+                            Spacer()
+                            overlayIcon("trash", help: "删除") { vm.deleteAsset(asset) }
+                        }
+                        .padding(6)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
+                }
+                .padding(7)
+            }
+            .frame(height: 142)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(asset.title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text("\(asset.width)×\(asset.height)")
+                    if let app = asset.sourceApp, !app.isEmpty {
+                        Text("· \(app)")
+                    }
+                    Spacer()
+                    Text(asset.createdAt, style: .relative)
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 2)
+        }
+        .padding(9)
+        .background(Color.primary.opacity(hovered ? 0.055 : 0.03), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    selected ? AirTheme.glacialBlue : (hovered ? Color.primary.opacity(0.18) : Color.primary.opacity(0.08)),
+                    lineWidth: selected ? 2 : 1
+                )
+        )
+        .shadow(color: Color.black.opacity(hovered ? 0.14 : 0.04), radius: hovered ? 10 : 3, y: hovered ? 4 : 1)
+        .onHover { flag in
+            withAnimation(AirTheme.gentleEase) { hovered = flag }
+        }
+    }
+
+    private func overlayIcon(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(width: 24, height: 24)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(AirPressButtonStyle())
+        .help(help)
+    }
+}
+
+private struct NewNoteSheet: View {
+    @State private var title = ""
+    @State private var text = ""
+    let onSave: (String, String) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("新建晾衣架便签").font(.headline)
+            TextField("标题", text: $title)
+            TextEditor(text: $text)
+                .frame(height: 120)
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.15)))
+            HStack {
+                Spacer()
+                Button("取消", action: onCancel)
+                Button("保存") { onSave(title, text) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(16)
+        .frame(width: 400)
+    }
+}
+
+private struct ImageCollageSheet: View {
+    @Bindable var vm: LibraryViewModel
+    @State private var options = CollageOptions()
+    @State private var labels: [String] = ["图 1", "图 2", "图 3", "图 4"]
+    @State private var previewImage: CGImage?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("多图对比拼图").font(.title3.weight(.semibold))
+                Spacer()
+                Picker("布局", selection: $options.layout) {
+                    ForEach(CollageLayout.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 260)
+
+                Picker("底色", selection: $options.background) {
+                    ForEach(BackgroundPreset.allCases) { Text($0.title).tag($0) }
+                }
+                .frame(width: 110)
+            }
+
+            HStack(spacing: 14) {
+                HStack {
+                    Text("间距 \(Int(options.spacing))").font(.caption)
+                    Slider(value: $options.spacing, in: 0...64)
+                }
+                HStack {
+                    Text("圆角 \(Int(options.cornerRadius))").font(.caption)
+                    Slider(value: $options.cornerRadius, in: 0...28)
+                }
+            }
+
+            let chosen = vm.selectedAssetsForCollage()
+            HStack(spacing: 8) {
+                ForEach(Array(chosen.enumerated()), id: \.element.id) { idx, _ in
+                    TextField("图 \(idx + 1) 标签（可留空）", text: Binding(
+                        get: { idx < labels.count ? labels[idx] : "" },
+                        set: { if idx < labels.count { labels[idx] = $0 } }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                }
+            }
+
+            if let previewImage {
+                Image(decorative: previewImage, scale: 2)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 340)
+                    .background(Color.black.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
+
+            HStack {
+                Button("取消") { vm.showCollageSheet = false }
+                Spacer()
+                Button("在编辑器打开") {
+                    if let img = previewImage {
+                        vm.showCollageSheet = false
+                        vm.onOpenEditor?(img, 2.0, "多图拼图")
+                    }
+                }
+                .disabled(previewImage == nil)
+                Button("复制并入库") {
+                    if let img = previewImage {
+                        vm.onSaveCollage?(img)
+                        vm.onCopyImage?(img)
+                        vm.showCollageSheet = false
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(previewImage == nil)
+            }
+        }
+        .padding(16)
+        .frame(width: 740, height: 540)
+        .onAppear { regenerate() }
+        .onChange(of: options) { _, _ in regenerate() }
+        .onChange(of: labels) { _, _ in regenerate() }
+    }
+
+    private func regenerate() {
+        let chosen = vm.selectedAssetsForCollage()
+        let items: [CollageItem] = chosen.enumerated().compactMap { idx, asset in
+            guard let img = vm.loadImage(for: asset) else { return nil }
+            let label = idx < labels.count ? labels[idx] : ""
+            return CollageItem(image: img, label: label)
+        }
+        previewImage = try? ImageCollage.render(items: items, options: options)
+    }
+}

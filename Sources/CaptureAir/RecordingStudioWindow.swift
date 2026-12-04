@@ -1,0 +1,619 @@
+import AppKit
+import AVKit
+import CaptureAirCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+final class RecordingStudioWindowManager: NSObject, NSWindowDelegate {
+    private var windows: [UUID: NSWindow] = [:]
+
+    func open(
+        media: RecordedMedia,
+        onSaveToLibrary: @escaping (URL, Int, Int, Double, CGImage?, String?) -> Void
+    ) {
+        let id = UUID()
+        let win: NSWindow
+        switch media.payload {
+        case .mp4(let url, let duration, let width, let height, let markers):
+            let model = MP4StudioModel(
+                url: url, duration: duration, width: width, height: height,
+                markers: markers, sourceAppName: media.sourceAppName, thumbnail: media.thumbnail,
+                onSaveToLibrary: onSaveToLibrary
+            )
+            win = NSWindow(contentViewController: NSHostingController(rootView: MP4StudioView(model: model)))
+            win.title = "拾屏 · 录屏交付（\(width) × \(height)）"
+            win.setContentSize(NSSize(width: 980, height: 640))
+
+        case .gif(let frames, let width, let height):
+            let model = GIFStudioModel(frames: frames, width: width, height: height)
+            win = NSWindow(contentViewController: NSHostingController(rootView: GIFStudioView(model: model)))
+            win.title = "拾屏 · GIF 导出（\(frames.count) 帧）"
+            win.setContentSize(NSSize(width: 780, height: 560))
+        }
+
+        win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        win.isReleasedWhenClosed = false
+        AirTheme.styleWindow(win, unifiedToolbar: true)
+        win.center()
+        win.delegate = self
+        windows[id] = win
+        NSApp.activate()
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow,
+              let key = windows.first(where: { $0.value === win })?.key else { return }
+        windows.removeValue(forKey: key)
+    }
+}
+
+// MARK: - MP4 Studio (Playback + Lossless Trim + Step Guide + Handoff to 拾音)
+
+@MainActor
+@Observable
+final class MP4StudioModel {
+    let sourceURL: URL
+    let duration: Double
+    let width: Int
+    let height: Int
+    let sourceAppName: String?
+    let thumbnail: CGImage?
+    let player: AVPlayer
+    let onSaveToLibrary: (URL, Int, Int, Double, CGImage?, String?) -> Void
+
+    var trimStart: Double = 0
+    var trimEnd: Double
+    var markers: [StepMarker]
+    var stepImages: [UUID: CGImage] = [:]
+    var guideTitle: String = "操作步骤说明"
+    var statusMessage: String?
+    var isWorking = false
+    var activeTab = 0 // 0 = 裁剪与交付, 1 = 图文步骤稿
+
+    init(
+        url: URL, duration: Double, width: Int, height: Int,
+        markers: [StepMarker], sourceAppName: String?, thumbnail: CGImage?,
+        onSaveToLibrary: @escaping (URL, Int, Int, Double, CGImage?, String?) -> Void
+    ) {
+        self.sourceURL = url
+        self.duration = max(0.2, duration)
+        self.trimEnd = max(0.2, duration)
+        self.width = width
+        self.height = height
+        self.markers = markers
+        self.sourceAppName = sourceAppName
+        self.thumbnail = thumbnail
+        self.player = AVPlayer(url: url)
+        self.onSaveToLibrary = onSaveToLibrary
+
+        refreshAllMarkerFrames()
+    }
+
+    func addMarkerAtCurrentPlayback() {
+        let t = max(0, CMTimeGetSeconds(player.currentTime()))
+        let marker = StepMarker(timelineSeconds: t, title: "步骤 \(markers.count + 1)")
+        markers.append(marker)
+        markers.sort { $0.timelineSeconds < $1.timelineSeconds }
+        extractFrame(for: marker)
+    }
+
+    func updateFrameOffset(markerID: UUID, offset: Double) {
+        guard let idx = markers.firstIndex(where: { $0.id == markerID }) else { return }
+        markers[idx].frameOffsetSeconds = offset
+        extractFrame(for: markers[idx])
+    }
+
+    func removeMarker(id: UUID) {
+        markers.removeAll { $0.id == id }
+        stepImages.removeValue(forKey: id)
+    }
+
+    func refreshAllMarkerFrames() {
+        for marker in markers {
+            extractFrame(for: marker)
+        }
+    }
+
+    private func extractFrame(for marker: StepMarker) {
+        let url = sourceURL
+        let targetTime = marker.effectiveTimeSeconds
+        let id = marker.id
+        Task {
+            if let img = try? await MediaExporter.extractCrispFrame(from: url, around: targetTime) {
+                await MainActor.run { [weak self] in
+                    self?.stepImages[id] = img
+                }
+            }
+        }
+    }
+
+    func copyMP4ToClipboard() {
+        isWorking = true
+        statusMessage = "正在准备复制视频…"
+        let start = trimStart
+        let end = trimEnd
+        let src = sourceURL
+        let fileName = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: sourceAppName) + ".mp4"
+        let targetURL = FileManager.default.temporaryDirectory.appending(path: fileName)
+        Task {
+            do {
+                let needsTrim = start > 0.05 || (duration - end) > 0.05
+                let readyURL: URL
+                if needsTrim {
+                    readyURL = try await MediaExporter.trimVideo(sourceURL: src, startSeconds: start, endSeconds: end, to: targetURL)
+                } else {
+                    if FileManager.default.fileExists(atPath: targetURL.path) {
+                        try FileManager.default.removeItem(at: targetURL)
+                    }
+                    try FileManager.default.copyItem(at: src, to: targetURL)
+                    readyURL = targetURL
+                }
+                await MainActor.run {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.writeObjects([readyURL as NSURL])
+                    pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                    self.isWorking = false
+                    self.statusMessage = "已复制视频，可直接 ⌘V 发送到微信 / 飞书 / Slack"
+                }
+            } catch {
+                await MainActor.run {
+                    self.isWorking = false
+                    self.statusMessage = "复制失败：\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func exportMP4() {
+        let panel = NSSavePanel()
+        panel.title = "导出 MP4 录屏"
+        panel.allowedContentTypes = [.mpeg4Movie]
+        panel.nameFieldStringValue = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: sourceAppName) + ".mp4"
+        panel.begin { [weak self] res in
+            guard let self, res == .OK, let dest = panel.url else { return }
+            self.isWorking = true
+            self.statusMessage = "正在无损裁剪导出 MP4…"
+            let start = self.trimStart
+            let end = self.trimEnd
+            let src = self.sourceURL
+            Task {
+                do {
+                    let needsTrim = start > 0.05 || (self.duration - end) > 0.05
+                    if needsTrim {
+                        _ = try await MediaExporter.trimVideo(sourceURL: src, startSeconds: start, endSeconds: end, to: dest)
+                    } else {
+                        if FileManager.default.fileExists(atPath: dest.path) {
+                            try FileManager.default.removeItem(at: dest)
+                        }
+                        try FileManager.default.copyItem(at: src, to: dest)
+                    }
+                    await MainActor.run {
+                        self.isWorking = false
+                        self.statusMessage = "已导出：\(dest.lastPathComponent)"
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.isWorking = false
+                        self.statusMessage = "导出失败：\(error.localizedDescription)"
+                    }
+                }
+            }
+        }
+    }
+
+    func saveToLibrary() {
+        onSaveToLibrary(sourceURL, width, height, duration, thumbnail, sourceAppName)
+        statusMessage = "已存入拾屏本地资料库"
+    }
+
+    func openInRecorderApp() {
+        let candidates: [URL?] = [
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.shiyin.recorder"),
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.recorder.mac"),
+            URL(fileURLWithPath: "/Applications/拾音.app"),
+            URL(fileURLWithPath: NSHomeDirectory() + "/Applications/拾音.app")
+        ]
+        if let appURL = candidates.compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+            let cfg = NSWorkspace.OpenConfiguration()
+            NSWorkspace.shared.open([sourceURL], withApplicationAt: appURL, configuration: cfg) { [weak self] _, err in
+                Task { @MainActor in
+                    self?.statusMessage = err == nil ? "已移交给「拾音」打开" : "打开拾音失败：\(err!.localizedDescription)"
+                }
+            }
+        } else {
+            statusMessage = "未检测到已安装的「拾音」应用，可先导出 MP4 后手动导入。"
+        }
+    }
+
+    func exportStepGuideFolder() {
+        let pairs: [(StepMarker, CGImage)] = markers.compactMap { m in
+            guard let img = stepImages[m.id] else { return nil }
+            return (m, img)
+        }
+        guard !pairs.isEmpty else {
+            statusMessage = "请先至少添加一个带画面的步骤标记。"
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = "导出图文步骤稿文件夹"
+        panel.nameFieldStringValue = ImageDocument.formatFilename(template: "图文步骤-{date}-{time}")
+        panel.canCreateDirectories = true
+        panel.begin { [weak self] res in
+            guard let self, res == .OK, let dir = panel.url else { return }
+            do {
+                let mdURL = try MediaExporter.exportStepGuide(title: self.guideTitle, steps: pairs, to: dir)
+                self.statusMessage = "已导出图文步骤稿：\(mdURL.lastPathComponent)"
+            } catch {
+                self.statusMessage = "导出失败：\(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+private struct MP4StudioView: View {
+    @Bindable var model: MP4StudioModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Picker("视图", selection: $model.activeTab) {
+                    Text("预览与首尾裁剪").tag(0)
+                    Text("图文步骤稿 (\(model.markers.count))").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 280)
+
+                Spacer()
+
+                Button {
+                    model.addMarkerAtCurrentPlayback()
+                } label: {
+                    Label("在当前帧添加步骤", systemImage: "flag.badge.plus")
+                }
+
+                Button("在拾音中打开") { model.openInRecorderApp() }
+                Button("存入资料库") { model.saveToLibrary() }
+                Button("导出 MP4…") { model.exportMP4() }
+                    .disabled(model.isWorking)
+                AirPrimaryCTA(title: "复制视频", icon: "doc.on.doc", height: 28, compact: true) {
+                    model.copyMP4ToClipboard()
+                }
+                .keyboardShortcut("c", modifiers: .command)
+                .disabled(model.isWorking)
+                .opacity(model.isWorking ? 0.45 : 1)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.bar)
+
+            Divider()
+
+            if model.activeTab == 0 {
+                trimAndPreviewTab
+            } else {
+                stepGuideTab
+            }
+
+            Divider()
+
+            HStack {
+                Text("\(model.width) × \(model.height) px · 总时长 \(MediaExporter.formatShortTime(model.duration))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if let msg = model.statusMessage {
+                    Text("·  \(msg)").font(.caption)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+        }
+        .frame(minWidth: 820, minHeight: 540)
+    }
+
+    private var trimAndPreviewTab: some View {
+        VStack(spacing: 12) {
+            NativeVideoPlayerView(player: model.player)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .onDisappear { model.player.pause() }
+
+            GroupBox("首尾无损裁剪（Passthrough，不重编码）") {
+                VStack(spacing: 8) {
+                    HStack {
+                        Text("起点 \(MediaExporter.formatShortTime(model.trimStart))")
+                            .font(.caption.monospacedDigit())
+                            .frame(width: 82, alignment: .leading)
+                        Slider(value: $model.trimStart, in: 0...max(0.1, model.trimEnd - 0.1))
+                            .onChange(of: model.trimStart) { _, val in
+                                model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
+                            }
+                    }
+                    HStack {
+                        Text("终点 \(MediaExporter.formatShortTime(model.trimEnd))")
+                            .font(.caption.monospacedDigit())
+                            .frame(width: 82, alignment: .leading)
+                        Slider(value: $model.trimEnd, in: min(model.trimStart + 0.1, model.duration)...model.duration)
+                            .onChange(of: model.trimEnd) { _, val in
+                                model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
+                            }
+                    }
+                }
+                .padding(6)
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private var stepGuideTab: some View {
+        VStack(spacing: 10) {
+            HStack {
+                TextField("步骤稿标题", text: $model.guideTitle)
+                    .textFieldStyle(.roundedBorder)
+                Button("导出 Markdown 图文步骤包…") {
+                    model.exportStepGuideFolder()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.markers.isEmpty)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+
+            if model.markers.isEmpty {
+                ContentUnavailableView(
+                    "暂无步骤标记",
+                    systemImage: "flag",
+                    description: Text("录制时按 ⌥⇧M 打标，或在上方播放视频到关键画面后点「在当前帧添加步骤」。")
+                )
+            } else {
+                List {
+                    ForEach($model.markers) { $marker in
+                        HStack(alignment: .top, spacing: 12) {
+                            if let img = model.stepImages[marker.id] {
+                                Image(decorative: img, scale: 2)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 180, height: 112)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.12)))
+                            } else {
+                                ProgressView()
+                                    .frame(width: 180, height: 112)
+                            }
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    TextField("步骤标题", text: $marker.title)
+                                        .textFieldStyle(.roundedBorder)
+                                    Text(MediaExporter.formatShortTime(marker.effectiveTimeSeconds))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                    Button(role: .destructive) {
+                                        model.removeMarker(id: marker.id)
+                                    } label: { Image(systemName: "trash") }
+                                    .buttonStyle(.plain)
+                                }
+                                TextField("补充说明（可选）", text: $marker.note)
+                                    .textFieldStyle(.roundedBorder)
+                                HStack {
+                                    Text(String(format: "帧微调 %+.1fs", marker.frameOffsetSeconds))
+                                        .font(.caption2.monospacedDigit())
+                                        .frame(width: 84, alignment: .leading)
+                                    Slider(
+                                        value: Binding(
+                                            get: { marker.frameOffsetSeconds },
+                                            set: { model.updateFrameOffset(markerID: marker.id, offset: $0) }
+                                        ),
+                                        in: -2.0...2.0, step: 0.2
+                                    )
+                                }
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Native AppKit AVPlayerView (avoids _AVKit_SwiftUI runtime metadata crash)
+
+private struct NativeVideoPlayerView: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.player = player
+        view.controlsStyle = .inline
+        view.showsFullScreenToggleButton = false
+        view.allowsPictureInPicturePlayback = false
+        return view
+    }
+
+    func updateNSView(_ nsView: AVPlayerView, context: Context) {
+        if nsView.player !== player {
+            nsView.player = player
+        }
+    }
+}
+
+// MARK: - GIF Studio
+
+@MainActor
+@Observable
+final class GIFStudioModel {
+    let frames: [GIFFrame]
+    let width: Int
+    let height: Int
+
+    var startIndex: Int = 0
+    var endIndex: Int
+    var previewIndex: Int = 0
+    var maxLongEdge: Int = 960
+    var loopForever = true
+    var statusMessage: String?
+    var isExporting = false
+
+    init(frames: [GIFFrame], width: Int, height: Int) {
+        self.frames = frames
+        self.width = width
+        self.height = height
+        self.endIndex = max(0, frames.count - 1)
+    }
+
+    var selectedFrames: [GIFFrame] {
+        guard !frames.isEmpty else { return [] }
+        let lo = min(max(0, startIndex), frames.count - 1)
+        let hi = min(max(lo, endIndex), frames.count - 1)
+        return Array(frames[lo...hi])
+    }
+
+    var currentPreviewFrame: CGImage? {
+        guard !frames.isEmpty else { return nil }
+        return frames[min(max(0, previewIndex), frames.count - 1)].image
+    }
+
+    func copyGIFToClipboard() {
+        let slice = selectedFrames
+        guard !slice.isEmpty else { return }
+        isExporting = true
+        statusMessage = "正在编码 GIF 以便复制…"
+        let maxEdge = maxLongEdge
+        let loop = loopForever ? 0 : 1
+        let fileName = ImageDocument.formatFilename(template: "拾屏动图-{date}-{time}") + ".gif"
+        let tempURL = FileManager.default.temporaryDirectory.appending(path: fileName)
+        Task.detached(priority: .userInitiated) {
+            do {
+                let data = try MediaExporter.encodeGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loop)
+                try data.write(to: tempURL, options: .atomic)
+                let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
+                await MainActor.run {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.writeObjects([tempURL as NSURL])
+                    pb.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier))
+                    pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                    self.isExporting = false
+                    self.statusMessage = "已复制 GIF（\(sizeStr)），可直接 ⌘V 发送"
+                }
+            } catch {
+                await MainActor.run {
+                    self.isExporting = false
+                    self.statusMessage = "复制失败：\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func exportGIF() {
+        let slice = selectedFrames
+        guard !slice.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.title = "导出 GIF 动图"
+        panel.allowedContentTypes = [.gif]
+        panel.nameFieldStringValue = ImageDocument.formatFilename(template: "拾屏动图-{date}-{time}") + ".gif"
+        panel.begin { [weak self] res in
+            guard let self, res == .OK, let url = panel.url else { return }
+            self.isExporting = true
+            self.statusMessage = "正在用 ImageIO 编码 GIF…"
+            let maxEdge = self.maxLongEdge
+            let loop = self.loopForever ? 0 : 1
+            Task.detached(priority: .userInitiated) {
+                do {
+                    let data = try MediaExporter.encodeGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loop)
+                    try data.write(to: url, options: .atomic)
+                    let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
+                    await MainActor.run {
+                        self.isExporting = false
+                        self.statusMessage = "已导出 \(url.lastPathComponent)（\(sizeStr)）"
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.isExporting = false
+                        self.statusMessage = "导出失败：\(error.localizedDescription)"
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct GIFStudioView: View {
+    @Bindable var model: GIFStudioModel
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let img = model.currentPreviewFrame {
+                Image(decorative: img, scale: 2)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
+
+            GroupBox("GIF 范围与参数（已选 \(model.selectedFrames.count) / \(model.frames.count) 帧）") {
+                VStack(spacing: 8) {
+                    if model.frames.count > 1 {
+                        HStack {
+                            Text("起始帧 \(model.startIndex + 1)").font(.caption.monospacedDigit()).frame(width: 78, alignment: .leading)
+                            Slider(value: Binding(
+                                get: { Double(model.startIndex) },
+                                set: {
+                                    model.startIndex = min(Int($0), model.endIndex)
+                                    model.previewIndex = model.startIndex
+                                }
+                            ), in: 0...Double(model.frames.count - 1), step: 1)
+                        }
+                        HStack {
+                            Text("结束帧 \(model.endIndex + 1)").font(.caption.monospacedDigit()).frame(width: 78, alignment: .leading)
+                            Slider(value: Binding(
+                                get: { Double(model.endIndex) },
+                                set: {
+                                    model.endIndex = max(Int($0), model.startIndex)
+                                    model.previewIndex = model.endIndex
+                                }
+                            ), in: 0...Double(model.frames.count - 1), step: 1)
+                        }
+                    }
+
+                    HStack(spacing: 16) {
+                        Picker("最大长边", selection: $model.maxLongEdge) {
+                            Text("640 px").tag(640)
+                            Text("800 px").tag(800)
+                            Text("960 px").tag(960)
+                        }
+                        .frame(width: 190)
+
+                        Toggle("无限循环", isOn: $model.loopForever)
+                        Spacer()
+                    }
+                }
+                .padding(6)
+            }
+
+            HStack {
+                if let msg = model.statusMessage {
+                    Text(msg).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("导出 GIF…") { model.exportGIF() }
+                    .disabled(model.isExporting)
+                AirPrimaryCTA(title: "复制 GIF", icon: "doc.on.doc", height: 28, compact: true) {
+                    model.copyGIFToClipboard()
+                }
+                .keyboardShortcut("c", modifiers: .command)
+                .disabled(model.isExporting)
+                .opacity(model.isExporting ? 0.45 : 1)
+            }
+        }
+        .padding(16)
+        .frame(minWidth: 680, minHeight: 480)
+    }
+}
