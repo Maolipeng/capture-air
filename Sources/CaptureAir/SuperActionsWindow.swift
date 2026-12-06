@@ -2,6 +2,7 @@ import AppKit
 import CaptureAirCore
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 @Observable
@@ -73,6 +74,45 @@ final class SuperActionsViewModel {
         selectedWorkflowID = wf.id
     }
 
+    func deleteSelectedWorkflow() {
+        guard let id = selectedWorkflowID, workflows.count > 1 else { return }
+        workflows.removeAll { $0.id == id }
+        selectedWorkflowID = workflows.first?.id
+        stepResults = []
+    }
+
+    func loadImageFromFile() {
+        let panel = NSOpenPanel()
+        panel.title = "选择要处理的图片"
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.begin { [weak self] res in
+            guard let self, res == .OK, let url = panel.url,
+                  let cg = try? ImageDocument.loadNormalizedImage(from: url) else { return }
+            self.activeDocument = ImageDocument(sourceImage: cg, sourceScale: 2.0, sourceAppName: url.lastPathComponent)
+            self.stepResults = []
+        }
+    }
+
+    func loadImageFromClipboard() -> Bool {
+        let pb = NSPasteboard.general
+        if let png = pb.data(forType: .png),
+           let ns = NSImage(data: png),
+           let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            activeDocument = ImageDocument(sourceImage: cg, sourceScale: 2.0, sourceAppName: "剪贴板")
+            stepResults = []
+            return true
+        }
+        if let tiff = pb.data(forType: .tiff),
+           let ns = NSImage(data: tiff),
+           let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            activeDocument = ImageDocument(sourceImage: cg, sourceScale: 2.0, sourceAppName: "剪贴板")
+            stepResults = []
+            return true
+        }
+        return false
+    }
+
     func resetDefaults() {
         workflows = SuperActionWorkflow.builtInDefaults
         selectedWorkflowID = workflows.first?.id
@@ -128,6 +168,8 @@ private struct SuperActionsView: View {
                 Divider()
                 HStack {
                     Button("新建动作") { vm.createNewWorkflow() }
+                    Button("删除") { vm.deleteSelectedWorkflow() }
+                        .disabled(vm.workflows.count <= 1)
                     Spacer()
                     Button("恢复默认") { vm.resetDefaults() }
                 }
@@ -202,15 +244,18 @@ private struct SuperActionsView: View {
                         .padding(2)
                     }
 
-                    HStack {
+                    HStack(spacing: 8) {
                         if vm.activeDocument == nil {
-                            Text("请从图片编辑器或选区「更多 → 运行超级动作」传入当前截图。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Button("载入图片…") { vm.loadImageFromFile() }
+                                .controlSize(.small)
+                            Button("从剪贴板载入") { _ = vm.loadImageFromClipboard() }
+                                .controlSize(.small)
                         } else {
                             Label("已载入待处理截图", systemImage: "checkmark.circle.fill")
                                 .font(.caption)
                                 .foregroundStyle(.green)
+                            Button("更换图片…") { vm.loadImageFromFile() }
+                                .controlSize(.small)
                         }
                         Spacer()
                         if vm.stepResults.contains(where: { if case .failed = $0.status { return true }; return false }) {

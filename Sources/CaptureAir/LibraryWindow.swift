@@ -595,25 +595,45 @@ private struct LibraryRootView: View {
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                     HStack {
-                        Button("编辑") {
-                            if let img = vm.loadImage(for: asset) {
-                                vm.onOpenEditor?(img, 2.0, asset.sourceApp)
+                        if asset.kind == .recording {
+                            Button("播放") {
+                                NSWorkspace.shared.open(vm.store.assetURL(for: asset))
                             }
-                        }
-                        .controlSize(.small)
-                        Button("复制") {
-                            if let img = vm.loadImage(for: asset) {
-                                vm.onCopyImage?(img)
-                                vm.statusMessage = "已复制收纳图片"
+                            .controlSize(.small)
+                            Button("复制视频") {
+                                let url = vm.store.assetURL(for: asset)
+                                let pb = NSPasteboard.general
+                                pb.clearContents()
+                                pb.writeObjects([url as NSURL])
+                                pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                                vm.statusMessage = "已复制视频文件，可直接 ⌘V 发送"
                             }
-                        }
-                        .controlSize(.small)
-                        Button("置顶") {
-                            if let img = vm.loadImage(for: asset) {
-                                vm.onPinImage?(img, 2.0)
+                            .controlSize(.small)
+                            Button("Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([vm.store.assetURL(for: asset)])
                             }
+                            .controlSize(.small)
+                        } else {
+                            Button("编辑") {
+                                if let img = vm.loadImage(for: asset) {
+                                    vm.onOpenEditor?(img, 2.0, asset.sourceApp)
+                                }
+                            }
+                            .controlSize(.small)
+                            Button("复制") {
+                                if let img = vm.loadImage(for: asset) {
+                                    vm.onCopyImage?(img)
+                                    vm.statusMessage = "已复制收纳图片"
+                                }
+                            }
+                            .controlSize(.small)
+                            Button("置顶") {
+                                if let img = vm.loadImage(for: asset) {
+                                    vm.onPinImage?(img, 2.0)
+                                }
+                            }
+                            .controlSize(.small)
                         }
-                        .controlSize(.small)
                     }
                 } else {
                     Text("关联图片不可用").font(.caption).foregroundStyle(.secondary)

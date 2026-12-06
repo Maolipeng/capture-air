@@ -120,6 +120,7 @@ final class PinManager: NSObject, NSWindowDelegate {
         guard let entry = panels[id], let png = try? ImageDocument.pngData(entry.image) else { return }
         let item = NSPasteboardItem()
         item.setData(png, forType: .png)
+        item.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([item])
     }
@@ -209,6 +210,8 @@ private final class PinImageView: NSImageView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {

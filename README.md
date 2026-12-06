@@ -4,7 +4,7 @@
 基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「标注美化、OCR/脱敏、长截图、资料库管理、录屏步骤稿、实时镜像与 AI 交付」的完整桌面工作流。
 
 > **官网下载页**：https://maolipeng.github.io/capture-air/  
-> **直接下载最新安装包（macOS Apple Silicon · v0.1.2）**：[下载 DMG 安装包（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.2/CaptureAir-v0.1.2-arm64.dmg) ｜ [下载 ZIP 压缩包（1.8 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.2/CaptureAir-v0.1.2-arm64.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
+> **直接下载最新安装包（macOS Apple Silicon · v0.1.3）**：[下载 DMG 安装包（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.3/CaptureAir-v0.1.3-arm64.dmg) ｜ [下载 ZIP 压缩包（1.8 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.3/CaptureAir-v0.1.3-arm64.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -109,10 +109,10 @@
 * **字幕格式与「拾音」联动**：支持 SRT / TXT / JSON 时间轴字幕格式化，交付台提供「在拾音中打开」一键移交 MP4 到姊妹应用「拾音」做深度音频转写。
 
 ### 8. 演示画板、实时镜像、AI 面板、超级动作与快捷指令
-* **演示画板**：全屏透明叠层，提供自由笔、箭头、荧光高亮与 0.75 秒自动淡出的激光点；一键在「绘制模式」与「操作桌面（鼠标穿透）」间切换，并可一键将画板笔迹合成为截图。
+* **演示画板**：全屏透明叠层（绘制态四周冰川蓝细边框提示，鼠标穿透态切换淡橙虚线边框），提供自由笔、箭头、荧光高亮与 0.75 秒自动淡出的连续发光激光束；支持 `1–4` 快切工具、`Tab` 一键在「绘制模式」与「操作桌面（鼠标穿透）」间切换、`⌘Z` 撤销、`Esc` 退出，并可一键将画板笔迹合成为截图。
 * **实时区域 / 窗口镜像**：静音 `SCStream` 悬浮画中画小窗（自动排除自身防止递归），适合盯构建日志、会议局部共享与跨屏对照；支持冻结画面、抓取当前帧，源关闭时自动冻结最后一帧并提示。
 * **AI 助手面板**：支持任意 OpenAI 兼容 HTTPS / localhost 接口与自定义提示词模板，API Key 存于 **macOS 系统钥匙串**；发送前强制展示目标域名、模型、Token 上限与已缩放去元数据的图片缩略图（可一键切换为仅发送本机 OCR 文本），经确认后流式输出，支持取消与存入晾衣架。
-* **超级动作编排**：可视化步骤流程图编辑器，内置多套常用工作流，自动校验相邻步骤 `image / text / recording` 类型匹配，并基于 `runID` 实现失败重试幂等防重保存。
+* **超级动作编排**：可视化步骤流程图编辑器，内置多套常用工作流并支持新建/删除自定义动作，既可从编辑器或选区传入截图，也可在窗口内直接从文件或剪贴板载入图片运行；自动校验相邻步骤类型匹配，并基于 `runID` 实现失败重试幂等防重保存。
 * **macOS 快捷指令（App Intents）**：内置「开始区域截图」「识别图片文字（无头）」「用指定模板导出图片（无头）」动作定义。
 
 ---
@@ -133,6 +133,9 @@
 | | 微移选区 / 取色逐像素移动 | `↑ ↓ ← →`（按住 `⇧` 步进 10pt） |
 | | 取色切换 HEX / RGB | `Tab` |
 | | 取消当前操作 / 退出截图 | `Esc` |
+| **演示画板** | 切换 自由笔 / 箭头 / 高亮 / 激光点 | `1` / `2` / `3` / `4` |
+| | 切换 绘制模式 / 操作桌面（穿透） | `Tab` |
+| | 撤销笔迹 / 退出画板 | `⌘Z` / `Esc` |
 | **录屏进行中** | 添加图文步骤标记（停录自动释放） | `⌥⇧M` |
 | **菜单栏窗口** | 打开资料库 / 设置 / 退出 | `⌘L` / `⌘,` / `⌘Q` |
 

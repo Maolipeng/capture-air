@@ -102,6 +102,7 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
         stream = nil
         sink = nil
         isActive = false
+        state.latestFrame = nil
         panel?.delegate = nil
         panel?.orderOut(nil)
         panel = nil

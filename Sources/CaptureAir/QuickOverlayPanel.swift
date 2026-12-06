@@ -20,7 +20,7 @@ final class QuickOverlayController {
         dismissTask?.cancel()
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let cardSize = CGSize(width: 268, height: 186)
+        let cardSize = CGSize(width: 280, height: 196)
         let rect = CGRect(
             x: visible.maxX - cardSize.width - 18,
             y: visible.minY + 18,
@@ -59,7 +59,9 @@ final class QuickOverlayController {
             onOCR: { [weak self] in self?.dismiss(); onOCR() },
             onClose: { [weak self] in self?.dismiss() }
         )
-        p.contentView = NSHostingView(rootView: view)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        p.contentView = host
         p.setFrame(rect, display: true)
         p.orderFrontRegardless()
         scheduleDismiss()
@@ -115,6 +117,7 @@ private struct QuickOverlayCardView: View {
                                 .padding(.vertical, 3)
                                 .background(Color.black.opacity(0.62), in: Capsule())
                                 .padding(6)
+                                .allowsHitTesting(false)
                                 .transition(.opacity)
                         }
                     }
@@ -179,6 +182,8 @@ private final class DraggableImageNSView: NSView, NSDraggingSource {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func update(image: CGImage, fileURL: URL) {
         self.cgImage = image

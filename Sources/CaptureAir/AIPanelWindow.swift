@@ -22,6 +22,7 @@ final class AIPanelModel {
     var isSending = false
     var isExtractingOCR = false
     var showProviderSettings = false
+    var hasAPIKey = false
     var statusHint: String?
 
     @ObservationIgnored private var currentTask: Task<Void, Never>?
@@ -37,6 +38,7 @@ final class AIPanelModel {
             self.provider = AIProviderConfig()
         }
         self.selectedPresetID = presets.first?.id
+        self.hasAPIKey = !(KeychainStore.readKey(account: provider.id.uuidString) ?? "").isEmpty
     }
 
     func prepare(image: CGImage?, text: String?, presetTitle: String?) {
@@ -141,8 +143,10 @@ final class AIPanelModel {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             KeychainStore.deleteKey(account: provider.id.uuidString)
+            hasAPIKey = false
         } else {
             _ = KeychainStore.saveKey(trimmed, account: provider.id.uuidString)
+            hasAPIKey = true
         }
     }
 
@@ -296,7 +300,7 @@ private struct AIPanelView: View {
                         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.primary.opacity(0.12)))
                 }
 
-                if !model.hasSavedKey() {
+                if !model.hasAPIKey {
                     Label("尚未配置 API 密钥，点击右上角「服务与密钥…」保存到 macOS 钥匙串。", systemImage: "key.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)

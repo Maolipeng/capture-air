@@ -324,12 +324,16 @@ private struct MP4StudioView: View {
                 .onDisappear { model.player.pause() }
 
             GroupBox("首尾无损裁剪（Passthrough，不重编码）") {
+                let canTrim = model.duration >= 0.4
+                let maxStart = max(0.05, model.trimEnd - 0.1)
+                let minEnd = min(model.trimStart + 0.1, max(0.1, model.duration - 0.05))
                 VStack(spacing: 8) {
                     HStack {
                         Text("起点 \(MediaExporter.formatShortTime(model.trimStart))")
                             .font(.caption.monospacedDigit())
                             .frame(width: 82, alignment: .leading)
-                        Slider(value: $model.trimStart, in: 0...max(0.1, model.trimEnd - 0.1))
+                        Slider(value: $model.trimStart, in: 0...maxStart)
+                            .disabled(!canTrim)
                             .onChange(of: model.trimStart) { _, val in
                                 model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
                             }
@@ -338,7 +342,8 @@ private struct MP4StudioView: View {
                         Text("终点 \(MediaExporter.formatShortTime(model.trimEnd))")
                             .font(.caption.monospacedDigit())
                             .frame(width: 82, alignment: .leading)
-                        Slider(value: $model.trimEnd, in: min(model.trimStart + 0.1, model.duration)...model.duration)
+                        Slider(value: $model.trimEnd, in: minEnd...max(minEnd + 0.05, model.duration))
+                            .disabled(!canTrim)
                             .onChange(of: model.trimEnd) { _, val in
                                 model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
                             }

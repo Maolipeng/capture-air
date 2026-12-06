@@ -37,11 +37,17 @@ final class WhiteboardState {
 }
 
 @MainActor
+private final class WhiteboardOverlayPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
 final class PresentationWhiteboard {
     let state = WhiteboardState()
     private(set) var isActive = false
 
-    private var overlayPanel: NSPanel?
+    private var overlayPanel: WhiteboardOverlayPanel?
     private var overlayView: WhiteboardCanvasView?
     private var toolbarPanel: NSPanel?
     private var targetScreen: NSScreen?
@@ -56,7 +62,7 @@ final class PresentationWhiteboard {
         state.isClickThrough = false
         state.canUndo = false
 
-        let panel = NSPanel(
+        let panel = WhiteboardOverlayPanel(
             contentRect: screen.frame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false, screen: screen
@@ -64,9 +70,10 @@ final class PresentationWhiteboard {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
-        panel.level = .statusBar
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) - 1)
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.setFrame(screen.frame, display: true)
 
@@ -74,8 +81,17 @@ final class PresentationWhiteboard {
         canvas.onStrokeCountChanged = { [weak self] count in
             self?.state.canUndo = count > 0
         }
+        canvas.onToggleClickThrough = { [weak self] in
+            self?.toggleClickThrough()
+        }
+        canvas.onClose = { [weak self] in
+            self?.stop()
+        }
         panel.contentView = canvas
         panel.orderFrontRegardless()
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(canvas)
 
         overlayPanel = panel
         overlayView = canvas
@@ -113,6 +129,15 @@ final class PresentationWhiteboard {
     func toggleClickThrough() {
         state.isClickThrough.toggle()
         overlayPanel?.ignoresMouseEvents = state.isClickThrough
+        overlayView?.needsDisplay = true
+        if !state.isClickThrough, let panel = overlayPanel, let canvas = overlayView {
+            panel.orderFrontRegardless()
+            NSApp.activate()
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(canvas)
+            panel.invalidateCursorRects(for: canvas)
+            toolbarPanel?.orderFrontRegardless()
+        }
     }
 
     func stop() {
@@ -215,8 +240,12 @@ private final class WhiteboardCanvasView: NSView {
     private var laserSamples: [LaserSample] = []
     private var laserTimer: Timer?
     var onStrokeCountChanged: ((Int) -> Void)?
+    var onToggleClickThrough: (() -> Void)?
+    var onClose: (() -> Void)?
 
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     init(frame: CGRect, state: WhiteboardState) {
         self.state = state
@@ -224,6 +253,12 @@ private final class WhiteboardCanvasView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func resetCursorRects() {
+        if !state.isClickThrough {
+            addCursorRect(bounds, cursor: .crosshair)
+        }
+    }
 
     func undoLast() {
         _ = strokes.popLast()
@@ -248,26 +283,103 @@ private final class WhiteboardCanvasView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(bounds)
+
+        if !state.isClickThrough {
+            // Non-zero alpha (0.01) is required so macOS WindowServer hit-tests this
+            // transparent overlay instead of passing clicks straight through to apps below!
+            ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.01))
+            ctx.fill(bounds)
+
+            // Subtle glacial-blue screen rim so the user immediately sees Drawing Mode is active.
+            ctx.saveGState()
+            ctx.setStrokeColor(AirTheme.selectionBlue.withAlphaComponent(0.75).cgColor)
+            ctx.setLineWidth(4)
+            ctx.stroke(bounds.insetBy(dx: 2, dy: 2))
+            ctx.restoreGState()
+        } else {
+            // Subtle dashed amber rim in Click-Through Mode (completely non-interactive).
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor.systemOrange.withAlphaComponent(0.45).cgColor)
+            ctx.setLineWidth(2)
+            ctx.setLineDash(phase: 0, lengths: [8, 6])
+            ctx.stroke(bounds.insetBy(dx: 1, dy: 1))
+            ctx.restoreGState()
+        }
+
         for s in strokes { s.draw(in: ctx) }
         activeStroke?.draw(in: ctx)
 
+        // Smooth glowing laser pointer beam + bright hot tip
         if !laserSamples.isEmpty {
             let now = CFAbsoluteTimeGetCurrent()
-            for (idx, sample) in laserSamples.enumerated() {
-                let age = now - sample.time
-                let alpha = max(0, 1 - age / 0.72)
-                guard alpha > 0.02 else { continue }
-                let radius: CGFloat = idx == laserSamples.count - 1 ? 8 : 5
-                ctx.saveGState()
-                ctx.setFillColor(CGColor(srgbRed: 1, green: 0.22, blue: 0.24, alpha: alpha * 0.85))
-                ctx.fillEllipse(in: CGRect(x: sample.point.x - radius, y: sample.point.y - radius,
-                                           width: radius * 2, height: radius * 2))
-                ctx.restoreGState()
+            ctx.saveGState()
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            if laserSamples.count >= 2 {
+                for i in 1..<laserSamples.count {
+                    let prev = laserSamples[i - 1]
+                    let curr = laserSamples[i]
+                    let age = now - curr.time
+                    let life = max(0, min(1, 1.0 - age / 0.72))
+                    guard life > 0.02 else { continue }
+                    let ease = CGFloat(life * life)
+                    ctx.setStrokeColor(CGColor(srgbRed: 1, green: 0.16, blue: 0.22, alpha: ease * 0.42))
+                    ctx.setLineWidth(4 + ease * 10)
+                    ctx.move(to: prev.point)
+                    ctx.addLine(to: curr.point)
+                    ctx.strokePath()
+
+                    ctx.setStrokeColor(CGColor(srgbRed: 1, green: 0.45, blue: 0.48, alpha: ease * 0.92))
+                    ctx.setLineWidth(1.5 + ease * 4)
+                    ctx.move(to: prev.point)
+                    ctx.addLine(to: curr.point)
+                    ctx.strokePath()
+                }
             }
+            if let tip = laserSamples.last {
+                let tipLife = max(0, min(1, 1.0 - (now - tip.time) / 0.72))
+                if tipLife > 0.05 {
+                    let a = CGFloat(tipLife)
+                    let outer: CGFloat = 10
+                    ctx.setFillColor(CGColor(srgbRed: 1, green: 0.16, blue: 0.22, alpha: a * 0.45))
+                    ctx.fillEllipse(in: CGRect(x: tip.point.x - outer, y: tip.point.y - outer, width: outer * 2, height: outer * 2))
+                    let inner: CGFloat = 4.5
+                    ctx.setFillColor(CGColor(srgbRed: 1, green: 0.94, blue: 0.94, alpha: a * 0.96))
+                    ctx.fillEllipse(in: CGRect(x: tip.point.x - inner, y: tip.point.y - inner, width: inner * 2, height: inner * 2))
+                }
+            }
+            ctx.restoreGState()
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Esc
+            onClose?()
+            return
+        }
+        if event.keyCode == 48 { // Tab toggles click-through
+            onToggleClickThrough?()
+            return
+        }
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "z" {
+            undoLast()
+            return
+        }
+        switch event.charactersIgnoringModifiers {
+        case "1": state.tool = .pen
+        case "2": state.tool = .arrow
+        case "3": state.tool = .highlighter
+        case "4": state.tool = .laser
+        default: super.keyDown(with: event)
         }
     }
 
     override func mouseDown(with event: NSEvent) {
+        if window?.isKeyWindow == false {
+            window?.makeKey()
+            window?.makeFirstResponder(self)
+        }
         let pt = convert(event.locationInWindow, from: nil)
         if state.tool == .laser {
             appendLaser(pt)

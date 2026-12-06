@@ -245,7 +245,13 @@ private struct ImageEditorView: View {
             Divider()
             HSplitView {
                 ZStack(alignment: .bottom) {
-                    ScrollableEditorCanvas(model: model)
+                    ScrollableEditorCanvas(
+                        model: model,
+                        documentVersion: model.document.version,
+                        zoom: model.zoom,
+                        selectedLayerID: model.selectedLayerID,
+                        pendingSuggestionCount: model.pendingSuggestions.count
+                    )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(nsColor: .underPageBackgroundColor))
 
@@ -625,6 +631,10 @@ private struct ImageEditorView: View {
 /// AppKit scrollable & zoomable editor canvas that renders in true source-pixel space.
 private struct ScrollableEditorCanvas: NSViewRepresentable {
     let model: ImageEditorModel
+    let documentVersion: Int
+    let zoom: Double
+    let selectedLayerID: UUID?
+    let pendingSuggestionCount: Int
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -638,6 +648,7 @@ private struct ScrollableEditorCanvas: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        _ = (documentVersion, zoom, selectedLayerID, pendingSuggestionCount)
         guard let canvas = scrollView.documentView as? EditorDocumentView else { return }
         canvas.syncWithModel()
     }
@@ -657,6 +668,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     init(model: ImageEditorModel) {
         self.model = model
@@ -698,21 +710,27 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         return CGRect(x: x, y: y, width: w, height: h)
     }
 
-    /// Maps view point into cropped source-pixel space (direct editing works cleanly when unrotated & non-beautified).
+    private var beautifyPaddingPixels: CGFloat {
+        model.document.state.beautify.enabled ? model.document.state.beautify.padding : 0
+    }
+
+    /// Maps view point into cropped source-pixel space, accounting for Beautify canvas padding.
     private func toSourcePixel(_ pt: CGPoint) -> CGPoint {
         let rect = imageViewRect
         let crop = model.document.state.cropRect
-        let px = (pt.x - rect.minX) / max(0.01, scaleToView) + crop.minX
-        let py = (pt.y - rect.minY) / max(0.01, scaleToView) + crop.minY
+        let pad = beautifyPaddingPixels
+        let px = (pt.x - rect.minX) / max(0.01, scaleToView) - pad + crop.minX
+        let py = (pt.y - rect.minY) / max(0.01, scaleToView) - pad + crop.minY
         return CGPoint(x: px, y: py)
     }
 
     private func toViewRect(_ pixelRect: CGRect) -> CGRect {
         let rect = imageViewRect
         let crop = model.document.state.cropRect
+        let pad = beautifyPaddingPixels
         return CGRect(
-            x: rect.minX + (pixelRect.minX - crop.minX) * scaleToView,
-            y: rect.minY + (pixelRect.minY - crop.minY) * scaleToView,
+            x: rect.minX + (pixelRect.minX - crop.minX + pad) * scaleToView,
+            y: rect.minY + (pixelRect.minY - crop.minY + pad) * scaleToView,
             width: pixelRect.width * scaleToView,
             height: pixelRect.height * scaleToView
         )
@@ -730,9 +748,19 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         // Draw live drag preview overlay & selection outline.
         if let previewLayer {
             context.saveGState()
-            context.clip(to: drawRect)
             let crop = model.document.state.cropRect
-            context.translateBy(x: drawRect.minX - crop.minX * scaleToView, y: drawRect.minY - crop.minY * scaleToView)
+            let pad = beautifyPaddingPixels
+            let contentClip = CGRect(
+                x: drawRect.minX + pad * scaleToView,
+                y: drawRect.minY + pad * scaleToView,
+                width: crop.width * scaleToView,
+                height: crop.height * scaleToView
+            )
+            context.clip(to: contentClip)
+            context.translateBy(
+                x: drawRect.minX + (pad - crop.minX) * scaleToView,
+                y: drawRect.minY + (pad - crop.minY) * scaleToView
+            )
             context.scaleBy(x: scaleToView, y: scaleToView)
             ImageDocument.draw(layer: previewLayer, stepIndex: model.document.state.layers.count + 1,
                                in: context, sourceImage: model.document.sourceImage)
