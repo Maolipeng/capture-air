@@ -3,6 +3,18 @@
 运行在 macOS 菜单栏的**原生、零第三方依赖、本地优先**全能截图与屏幕效率工具。  
 基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「标注美化、OCR/脱敏、长截图、资料库管理、录屏步骤稿、实时镜像与 AI 交付」的完整桌面工作流。
 
+> **官网下载页**：https://maolipeng.github.io/capture-air/  
+> **直接下载最新安装包（macOS Apple Silicon · v0.1.2）**：[下载 DMG 安装包（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.2/CaptureAir-v0.1.2-arm64.dmg) ｜ [下载 ZIP 压缩包（1.8 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.2/CaptureAir-v0.1.2-arm64.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
+
+---
+
+## 典型适用场景
+
+* **研发与测试工程师**：前端还原走查用「截图对比（Diff）」和「像素测量」快速排查偏移；复现交互问题开启双音轨录屏与 60fps 鼠标轨迹，停录按 `⌘C` 直接粘贴发群；用「问题反馈包」打包复现步骤，用「子串级智能遮盖」防止 API Key / Token 泄漏。
+* **产品经理与设计师**：把设计稿置顶并开启「鼠标穿透（Ghost Mode）」隔着半透明贴图核对实现；多方案评审在资料库勾选 2–4 张图一键对比拼图，配 2× 圆形局部放大镜与 8 套渐变美化背景直出评审图。
+* **技术布道、讲师与运营**：共享屏幕时开启「演示画板」用激光点和箭头圈重点并随时切回桌面；录制教程时按 `⌥⇧M` 实时打标，停录自动提取最清晰帧生成 Markdown 图文步骤稿。
+* **高频信息整理与跨语种阅读**：遇到外文文档或不可复制文字的页面，框选即完成本机离线 OCR 与离线翻译（完全不上云）；本地 SQLite 资料库按图片内文字全文检索历史截图，右下角缩略浮窗直拖发送。
+
 ---
 
 ## 核心特性一览
@@ -212,7 +224,7 @@ CAPTURE_AIR_UNIVERSAL=1 ./scripts/build-app.sh
 ./scripts/build-dmg.sh
 ```
 
-* 自动调用 `build-app.sh` 编译签名，并输出带 `Applications` 拖放快捷方式的压缩磁盘映像 `dist/拾屏-v<版本>-<架构>.dmg` 与 `dist/拾屏-v<版本>-<架构>.zip`（适合直接分发或上传 GitHub Releases）。
+* 自动调用 `build-app.sh` 编译签名，并输出带 `Applications` 拖放快捷方式的压缩磁盘映像 `dist/CaptureAir-v<版本>-<架构>.dmg` 与 `dist/CaptureAir-v<版本>-<架构>.zip`（适合直接分发或上传 GitHub Releases）。
 * 如需构建通用架构安装包，可组合使用：`CAPTURE_AIR_UNIVERSAL=1 ./scripts/build-dmg.sh`。
 
 > **权限重置提示**：若从旧版 ad-hoc 签名包切换到正式开发证书签名包后系统仍提示无录屏权限，退出拾屏并执行一次 `tccutil reset ScreenCapture com.captureair.mac`（或在系统设置中点 `-` 删除旧记录）后重新打开授权一次即可永久稳定生效。

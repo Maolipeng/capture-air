@@ -20,8 +20,8 @@ else
     arch_label="$(uname -m)"
 fi
 
-dmg_path="$PWD/dist/拾屏-v${version}-${arch_label}.dmg"
-zip_path="$PWD/dist/拾屏-v${version}-${arch_label}.zip"
+dmg_path="$PWD/dist/CaptureAir-v${version}-${arch_label}.dmg"
+zip_path="$PWD/dist/CaptureAir-v${version}-${arch_label}.zip"
 
 staging="$(mktemp -d "$PWD/dist/.dmg-staging.XXXXXXXX")"
 trap 'rm -rf "$staging"' EXIT

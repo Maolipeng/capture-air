@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拾屏 Capture Air：原生、零依赖、本地优先的 macOS 截图与录屏工具</title>
+  <meta name="description" content="拾屏（Capture Air）是运行在 macOS 菜单栏的原生开源效率工具，集一屏截图、11 种标注、滚动长截图、本机 OCR 脱敏与离线翻译、多贴图资料库、双音轨录屏与鼠标轨迹于一体。">
+  <link rel="icon" type="image/png" href="./icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container site-nav__inner">
+      <a class="brand" href="#top">
+        <img class="brand__icon" src="./icon.png" alt="拾屏图标" width="30" height="30">
+        <span>拾屏</span>
+        <span class="brand__sub">Capture Air</span>
+      </a>
+
+      <nav aria-label="主导航">
+        <ul class="nav-links">
+          <li><a href="#capabilities">核心能力</a></li>
+          <li><a href="#scenarios">适用场景</a></li>
+          <li><a href="#specs">系统与快捷键</a></li>
+          <li><a href="#download">安装与源码</a></li>
+          <li><a href="https://github.com/Maolipeng/capture-air" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a
+          class="key key--primary key--sm"
+          data-download-dmg
+          href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.2/CaptureAir-v0.1.2-arm64.dmg"
+        >下载 macOS 版</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero: Stage with interactive Capture Mode Dock -->
+    <section class="hero">
+      <canvas class="hero__field" id="ascii-field" aria-hidden="true"></canvas>
+      <div class="container hero__inner">
+        <div class="hero__copy">
+          <h1 class="hero__title">一屏完成截图、长截图与录屏</h1>
+          <p class="lead hero__lead">专为 macOS 打造的零依赖本地菜单栏工具，一屏直达标注、长截图、离线翻译与双音轨录屏。</p>
+
+          <div class="hero__actions">
+            <a
+              class="key key--primary"
+              data-download-dmg
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.2/CaptureAir-v0.1.2-arm64.dmg"
+            >免费下载 DMG（<span data-version>v0.1.2</span>）</a>
+            <a
+              class="key"
+              href="https://github.com/Maolipeng/capture-air"
+              target="_blank"
+              rel="noopener"
+            >GitHub 源码</a>
+          </div>
+        </div>
+
+        <figure class="cut workbench" aria-label="捕捉模式交互预览">
+          <div class="workbench__head">
+            <span class="workbench__label">按下 ⌥⇧A 呼出顶部模式切换条（支持数字键 1 至 5 实时体验）</span>
+            <kbd class="kbd">⌥⇧A</kbd>
+          </div>
+
+          <div class="dock-tray" role="tablist" aria-label="切换捕捉模式">
+            <button class="dock-key" type="button" role="tab" aria-selected="true" data-mode="region">
+              <span class="dock-key__num">1</span>
+              <span>截图</span>
+            </button>
+            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="scroll">
+              <span class="dock-key__num">2</span>
+              <span>长截图</span>
+            </button>
+            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="record">
+              <span class="dock-key__num">3</span>
+              <span>录屏</span>
+            </button>
+            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="gif">
+              <span class="dock-key__num">4</span>
+              <span>GIF</span>
+            </button>
+            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="ocr">
+              <span class="dock-key__num">5</span>
+              <span>提取文字</span>
+            </button>
+          </div>
+
+          <div class="workbench__stage" id="mode-stage" role="tabpanel">
+            <div class="stage-top">
+              <span class="stage-title" id="stage-title">区域截图与就地标注</span>
+              <span class="stage-key" id="stage-key">首击即起框 / 11 种工具 / ⌘C 复制</span>
+            </div>
+            <p class="stage-desc" id="stage-desc">定格当前屏幕，拖动直接起框。内置 2× 圆形局部放大镜、聚光灯、自动序号与实色遮盖，支持先框选再无缝切到长截图、录屏或提取文字。</p>
+            <ul class="stage-specs" id="stage-specs">
+              <li>刘海屏自动避让，状态栏固定宽度零跳动</li>
+              <li>8 套渐变美化背景、水印与 Display P3 色域</li>
+              <li>Retina 1x / 2x 一键切换，支持复制路径与 Markdown</li>
+              <li>双击选区直接复制，右下角缩略浮窗可拖进聊天软件</li>
+            </ul>
+          </div>
+
+          <div class="workbench__foot">
+            <span>更多菜单可直达窗口截图、屏幕取色、像素测量与实时画中画镜像</span>
+            <span class="mono">Esc 退出</span>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Capabilities Switcher -->
+    <section class="section" id="capabilities">
+      <div class="container">
+        <div class="section-head">
+          <h2>完整桌面视觉工作流</h2>
+          <p class="lead section-head__lead">从捕捉、标注、长图拼接、识别翻译到录屏与本地归档，所有模块均由 macOS 原生框架直写，无 Electron 内存负担。</p>
+        </div>
+
+        <div class="cap-tabs" role="tablist" aria-label="核心能力分类">
+          <button class="cap-tab" type="button" role="tab" aria-selected="true" data-cap="annotate">捕捉与 Studio 编辑</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="scroll">滚动长截图</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="record">双音轨录屏与步骤稿</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="ocr">OCR、脱敏与离线翻译</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="library">多贴图与本地资料库</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="dev">研发验收与演示工具</button>
+        </div>
+
+        <div class="cut cap-panel" id="cap-panel-annotate" role="tabpanel">
+          <div class="cap-panel__summary">
+            <h3>11 种源像素级标注与 Studio 编辑器</h3>
+            <p>所有标注保留独立源像素图层，随时重新选中拖动或撤销。支持从选区直接按 ⌘E 进入完整可滚动编辑器，处理超长截图同样流畅。</p>
+            <div class="cap-panel__meta">Core Graphics / Display P3 / PNG、JPEG、分页 PDF</div>
+          </div>
+          <ul class="cap-points">
+            <li><strong>2× 圆形局部放大镜</strong><span>在界面细节上直接拉出局部放大视野，编辑器内拖动可实时重采样新位置下方像素。</span></li>
+            <li><strong>聚光灯与自动序号</strong><span>压暗焦点外区域突出主操作，自动序号按图层顺序动态编号，制作教程一步到位。</span></li>
+            <li><strong>渐变美化与胶片质感</strong><span>8 套精选背景渐变色板、圆角留白、柔和阴影与平铺水印，让产品截图直接达到发布水准。</span></li>
+            <li><strong>开发者交付捷径</strong><span>支持免弹窗快速保存（自定义日期/应用名模板）、存临时文件复制路径与一键生成 Markdown 图片引用。</span></li>
+          </ul>
+        </div>
+
+        <div class="cut cap-panel" id="cap-panel-scroll" role="tabpanel" hidden>
+          <div class="cap-panel__summary">
+            <h3>防错且所见即所得的滚动长截图</h3>
+            <p>自动分析顶部导航栏与底部悬浮栏并剔除重复粘性区域，面对长文档、代码仓库与网页评论区依然保持平滑接缝。</p>
+            <div class="cap-panel__meta">ScreenCaptureKit / 1px 稀疏粗精对齐 / 上限 16,000 px</div>
+          </div>
+          <ul class="cap-points">
+            <li><strong>粘性栏自动剔除</strong><span>自动探测 Safari 顶栏、固定 Tab 栏与底部吸底工具条，避免拼接时出现重复横条。</span></li>
+            <li><strong>实时接缝预览条</strong><span>悬浮控制条内置接缝缩略预览，支持 ↑ / ↓ 以 4px 为步长现场微调并随时撤回上一段。</span></li>
+            <li><strong>局部动效防卡死</strong><span>容忍光标闪烁与加载动画，遇到反向滚动或重复列表歧义时安全拦截而非拼花。</span></li>
+            <li><strong>无缝进入编辑</strong><span>合成完成后直接交由可滚动 Studio 编辑器查看、局部打码、裁剪或导出分页 PDF。</span></li>
+          </ul>
+        </div>
+
+        <div class="cut cap-panel" id="cap-panel-record" role="tabpanel" hidden>
+          <div class="cap-panel__summary">
+            <h3>双音轨混音、鼠标轨迹与一键复制</h3>
+            <p>支持 MP4 与 GIF 录制，所有声音与鼠标轨迹开关均可在录屏前控制台和录屏中悬浮条实时切换，停录后直接 ⌘C 粘贴发给同事。</p>
+            <div class="cap-panel__meta">H.264 + 48kHz AAC / AVAssetExportSession 无损裁剪</div>
+          </div>
+          <ul class="cap-points">
+            <li><strong>系统声 + 麦克风自动混音</strong><span>支持选择具体麦克风设备并在录制中动态开启/静音；双音轨自动混成单轨立体声，微信、飞书与 QuickTime 均可同时听到两种声音。</span></li>
+            <li><strong>60fps 鼠标轨迹与点击波纹</strong><span>渐隐冰川蓝光标拖尾与左蓝/右橙点击波纹通过过滤白名单精准录进视频画面，红框与控制条自动隐藏。</span></li>
+            <li><strong>暂停拼接与一键复制</strong><span>暂停或恢复录制时自动无感拼接并略过暂停段；后期交付台支持首尾无损裁剪并直接按 ⌘C 复制视频与动图文件。</span></li>
+            <li><strong>⌥⇧M 图文步骤稿</strong><span>录屏期间按快捷键打标，停录自动围绕标记点提取最清晰帧，一键导出含相对图片链接的 Markdown 教程。</span></li>
+          </ul>
+        </div>
+
+        <div class="cut cap-panel" id="cap-panel-ocr" role="tabpanel" hidden>
+          <div class="cap-panel__summary">
+            <h3>零上传本机 OCR、脱敏与离线翻译</h3>
+            <p>全部文字识别、二维码解析、密钥扫描与多语种翻译均在你的 Mac 本地运行，无需联网，敏感业务截图绝不外泄。</p>
+            <div class="cap-panel__meta">Apple Vision / NSDataDetector / macOS 15+ TranslationSession</div>
+          </div>
+          <ul class="cap-points">
+            <li><strong>四种排版识别模式</strong><span>单遍扫描支持标准阅读、代码缩进保留、Markdown 表格与 TSV（可直接粘进 Excel / Numbers），长图自动分块去重。</span></li>
+            <li><strong>子串级智能遮盖</strong><span>自动定位邮箱、手机号、身份证、OpenAI Key、GitHub Token 与 JWT，勾选确认即转为不可逆实色遮盖层。</span></li>
+            <li><strong>二维码安全确认</strong><span>同步提取画面全部二维码与条码，打开网页前展示完整链接预览，非 http/https 协议显式告警。</span></li>
+            <li><strong>源语言自适应离线翻译</strong><span>支持简中、英、日、韩、法、德互译，自动识别中英混排并逐行分批翻译以完整保留段落结构。</span></li>
+          </ul>
+        </div>
+
+        <div class="cut cap-panel" id="cap-panel-library" role="tabpanel" hidden>
+          <div class="cap-panel__summary">
+            <h3>多贴图浮窗、角落直拖与 SQLite 资料库</h3>
+            <p>截图不再散落桌面。所有图片、录屏与常用资料按本地 SQLite 索引归档，支持按图片里的文字瞬间找回旧截图。</p>
+            <div class="cap-panel__meta">SQLite3 WAL / SHA-256 去重 / Finder 书签重定位</div>
+          </div>
+          <ul class="cap-points">
+            <li><strong>Retina 1:1 置顶贴图与 Ghost Mode</strong><span>多张参考图悬浮桌面，滚轮缩放与透明度调节；开启鼠标穿透后可隔着半透明设计稿直接操作底层页面。</span></li>
+            <li><strong>角落快捷拖拽浮窗</strong><span>复制或保存后右下角浮现 5.5 秒缩略卡，可直接把图片拖进飞书、Slack、浏览器或终端。</span></li>
+            <li><strong>文字全文历史检索</strong><span>默认保留 30 天（上限 1 GB）按引用计数清理，已收藏进晾衣架的素材永不误删，支持多选 2 至 4 张图一键生成横向或网格对比拼图。</span></li>
+            <li><strong>隐私感知剪贴板历史</strong><span>默认关闭按需启用，自动跳过 1Password 等密码管理器的敏感剪贴板标记与锁屏状态。</span></li>
+          </ul>
+        </div>
+
+        <div class="cut cap-panel" id="cap-panel-dev" role="tabpanel" hidden>
+          <div class="cap-panel__summary">
+            <h3>为研发、测试与线上演示打磨的专业工具</h3>
+            <p>把日常高频但零散的小工具整合进同一套原生快捷键体系，减少在五六个菜单栏应用间来回切换的干扰。</p>
+            <div class="cap-panel__meta">Keychain 密钥存储 / App Intents 快捷指令 / 幂等超级动作</div>
+          </div>
+          <ul class="cap-points">
+            <li><strong>视觉走查三件套</strong><span>11×11 像素放大取色器（HEX/RGB）、任意两点像素距离测量、可调容差的像素级截图差异高亮对比（Diff）。</span></li>
+            <li><strong>隐私精简问题反馈包</strong><span>按需勾选附带系统与应用元数据（默认全不勾选），一键打包 PNG 与 Markdown 复现文档为文件夹或 ZIP。</span></li>
+            <li><strong>演示画板与实时画中画镜像</strong><span>全屏透明画板配激光点与一键桌面穿透；静音画中画窗口可实时盯住构建日志或局部投屏共享。</span></li>
+            <li><strong>发送前预览的 AI 与超级动作</strong><span>OpenAI 兼容接口密钥存系统钥匙串，发图前强制确认域名与内容；可视化编排超级动作并支持 macOS 快捷指令。</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Use-Case Scenarios -->
+    <section class="section section--paper2" id="scenarios">
+      <div class="container">
+        <div class="section-head">
+          <h2>哪些场景最顺手</h2>
+          <p class="lead section-head__lead">不堆砌花哨概念，每个模块都对应日常 Mac 高频协作中的真实痛点。</p>
+        </div>
+
+        <div class="scenario-list">
+          <article class="scenario-row">
+            <div class="scenario-row__role">
+              <h3>提 Bug、做 UI 走查与日志留档</h3>
+              <span class="scenario-row__who">研发与测试工程师</span>
+            </div>
+            <p class="scenario-row__body">前端还原走查用「截图对比」和「像素测量」秒查偏移；复现交互问题直接录屏开启系统声与鼠标轨迹，停录按 ⌘C 粘贴发群；提单时用「问题反馈包」一键打包图文复现步骤，截取终端或配置时用「智能遮盖」防止 API Key 泄漏。</p>
+            <ul class="scenario-row__tools">
+              <li>截图 Diff 容差对比</li>
+              <li>双音轨录屏与 ⌘C 复制</li>
+              <li>子串级密钥智能遮盖</li>
+              <li>代码缩进 OCR</li>
+            </ul>
+          </article>
+
+          <article class="scenario-row">
+            <div class="scenario-row__role">
+              <h3>方案评审、设计对照与素材拼图</h3>
+              <span class="scenario-row__who">产品经理与设计师</span>
+            </div>
+            <p class="scenario-row__body">把 Figma 设计稿贴在屏幕上调至 50% 透明度并开启「鼠标穿透」，直接在底层浏览器逐像素核对；多方案评审时在资料库勾选 2 至 4 张图一键横向或网格拼图，加上 2× 局部放大镜与渐变美化背景，直接输出干净的评审图。</p>
+            <ul class="scenario-row__tools">
+              <li>Ghost Mode 穿透贴图</li>
+              <li>2× 圆形局部放大镜</li>
+              <li>2 至 4 图对比拼图</li>
+              <li>8 套渐变美化背景</li>
+            </ul>
+          </article>
+
+          <article class="scenario-row">
+            <div class="scenario-row__role">
+              <h3>会议讲解与图文教程生产</h3>
+              <span class="scenario-row__who">技术布道、讲师与运营</span>
+            </div>
+            <p class="scenario-row__body">共享屏幕讲代码或 PPT 时呼出「演示画板」，用激光点和箭头圈重点并随时切回桌面操作；录制操作教程时每到关键节点按 ⌥⇧M 打标，停录后自动抽最清晰画面生成图文并茂的 Markdown 步骤稿，省去反复截帧排版。</p>
+            <ul class="scenario-row__tools">
+              <li>演示画板与激光点</li>
+              <li>⌥⇧M 动态打标步骤稿</li>
+              <li>60fps 鼠标移动轨迹</li>
+              <li>滚动长截图导出</li>
+            </ul>
+          </article>
+
+          <article class="scenario-row">
+            <div class="scenario-row__role">
+              <h3>离线阅读、快速归档与原文秒搜</h3>
+              <span class="scenario-row__who">高频信息整理与跨语种阅读</span>
+            </div>
+            <p class="scenario-row__body">遇到外文文档、报错弹窗或无法选中文字的 PDF，框选切到「提取文字」立即完成本机 OCR 并离线翻译成中文；资料库自动索引历史截图里的全部文本，半个月前截过的报错或单号，搜关键词即可找回原图。</p>
+            <ul class="scenario-row__tools">
+              <li>本机离线翻译（macOS 15+）</li>
+              <li>SQLite OCR 全文检索</li>
+              <li>角落缩略卡直拖发送</li>
+              <li>晾衣架永久收藏</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- System Specs, Privacy & Shortcuts Ledger -->
+    <section class="section" id="specs">
+      <div class="container">
+        <div class="section-head">
+          <h2>系统要求、隐私边界与快捷键</h2>
+          <p class="lead section-head__lead">所有权限均按需申请，默认零联网、无账号、无云同步，你可以放心截取任意工作与内部系统画面。</p>
+        </div>
+
+        <dl class="spec-strip">
+          <div class="spec-strip__item">
+            <dt>运行环境</dt>
+            <dd>macOS 14.0+</dd>
+          </div>
+          <div class="spec-strip__item">
+            <dt>第三方依赖</dt>
+            <dd>0 外部库</dd>
+          </div>
+          <div class="spec-strip__item">
+            <dt>安装包体积</dt>
+            <dd data-dmg-size>2.0 MB</dd>
+          </div>
+          <div class="spec-strip__item">
+            <dt>核心单测</dt>
+            <dd>21 项通过</dd>
+          </div>
+        </dl>
+
+        <div class="ledger-grid">
+          <div class="table-wrap">
+            <table class="ledger">
+              <thead>
+                <tr>
+                  <th>项目</th>
+                  <th>规格与隐私策略</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="is-highlight">
+                  <td>最低系统要求</td>
+                  <td>macOS 14.0（Sonoma）及以上；支持 Apple Silicon，源码可构建 Universal 通用包。</td>
+                </tr>
+                <tr>
+                  <td>macOS 15+ 增强</td>
+                  <td>解锁 Apple 原生本机离线翻译（TranslationSession）与 ScreenCaptureKit 原生麦克风音轨。</td>
+                </tr>
+                <tr>
+                  <td>屏幕录制权限</td>
+                  <td>仅在首次截图、录屏或实时镜像时申请；支持本机开发证书稳定签名，重编译不掉权限。</td>
+                </tr>
+                <tr>
+                  <td>麦克风权限</td>
+                  <td>仅在你手动开启录屏「麦克风旁白」开关时按需请求，关闭状态绝不占用硬件麦克风。</td>
+                </tr>
+                <tr>
+                  <td>网络与 AI 边界</td>
+                  <td>默认完全离线运行；AI 助手面板密钥加密存于系统钥匙串，每次发送前强制预览确认域名与内容。</td>
+                </tr>
+                <tr>
+                  <td>剪贴板隐私保护</td>
+                  <td>剪贴板历史默认关闭；开启后自动跳过 1Password 等密码管理器敏感标记与锁屏状态。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="table-wrap">
+            <table class="ledger">
+              <thead>
+                <tr>
+                  <th>常用操作</th>
+                  <th>快捷键</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>区域截图（呼出切换条）</td>
+                  <td><kbd class="kbd">⌥⇧A</kbd></td>
+                </tr>
+                <tr>
+                  <td>窗口截图 / 滚动长截图</td>
+                  <td><kbd class="kbd">⌥⇧W</kbd> <kbd class="kbd">⌥⇧L</kbd></td>
+                </tr>
+                <tr>
+                  <td>切换五种核心捕捉模式</td>
+                  <td><kbd class="kbd">1</kbd> <kbd class="kbd">2</kbd> <kbd class="kbd">3</kbd> <kbd class="kbd">4</kbd> <kbd class="kbd">5</kbd></td>
+                </tr>
+                <tr>
+                  <td>复制图片、视频或 GIF</td>
+                  <td><kbd class="kbd">⌘C</kbd></td>
+                </tr>
+                <tr>
+                  <td>快速保存 / 另存为</td>
+                  <td><kbd class="kbd">⌘S</kbd> <kbd class="kbd">⇧⌘S</kbd></td>
+                </tr>
+                <tr>
+                  <td>打开 Studio 编辑器 / OCR</td>
+                  <td><kbd class="kbd">⌘E</kbd> <kbd class="kbd">⌘O</kbd></td>
+                </tr>
+                <tr>
+                  <td>录屏中添加图文步骤标记</td>
+                  <td><kbd class="kbd">⌥⇧M</kbd></td>
+                </tr>
+                <tr>
+                  <td>打开本地资料库</td>
+                  <td><kbd class="kbd">⌘L</kbd></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Graphite Closing Download Band -->
+    <section class="download-band" id="download">
+      <div class="container download-band__grid">
+        <div class="download-band__copy">
+          <h2>立即下载拾屏</h2>
+          <p class="lead">完全免费开源，直接下载 macOS 安装包拖入 Applications 即可使用，也支持一行命令从 GitHub 源码自行构建与签名。</p>
+
+          <div class="download-band__actions">
+            <a
+              class="key key--primary"
+              data-download-dmg
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.2/CaptureAir-v0.1.2-arm64.dmg"
+            >下载 DMG 安装包（<span data-version>v0.1.2</span>）</a>
+            <a
+              class="key key--graphite"
+              data-download-zip
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.2/CaptureAir-v0.1.2-arm64.zip"
+            >下载 ZIP 压缩包</a>
+            <a
+              class="key key--graphite"
+              href="https://github.com/Maolipeng/capture-air/releases"
+              target="_blank"
+              rel="noopener"
+            >查看全部 Release</a>
+          </div>
+
+          <dl class="download-meta">
+            <div>
+              <dt>当前版本</dt>
+              <dd data-version>v0.1.2</dd>
+            </div>
+            <div>
+              <dt>适配芯片</dt>
+              <dd>Apple Silicon (arm64)</dd>
+            </div>
+            <div>
+              <dt>安装方式</dt>
+              <dd>拖入 Applications</dd>
+            </div>
+            <div>
+              <dt>源码仓库</dt>
+              <dd>Maolipeng/capture-air</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="install-box">
+          <h3 class="install-box__title">安装步骤与源码构建</h3>
+          <ol class="install-list">
+            <li>下载上方 DMG 安装包并双击打开，将「拾屏.app」拖入 Applications 文件夹。</li>
+            <li>首次启动按 ⌥⇧A 时，在系统设置 → 隐私与安全性 → 屏幕录制中允许拾屏即可使用。</li>
+            <li>若使用 Intel Mac 或希望使用个人 Apple 证书签名，可通过 Swift 6 本地一键构建：</li>
+          </ol>
+
+          <div class="cmd-block">
+            <code id="build-cmd">git clone https://github.com/Maolipeng/capture-air.git &amp;&amp; cd capture-air &amp;&amp; ./scripts/build-dmg.sh</code>
+            <button class="key key--graphite key--sm" type="button" id="copy-cmd-btn">复制</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="site-footer__mast">
+        <span class="site-footer__wordmark">拾屏 Capture Air</span>
+        <ul class="site-footer__links">
+          <li><a href="https://github.com/Maolipeng/capture-air" target="_blank" rel="noopener">GitHub 仓库</a></li>
+          <li><a href="https://github.com/Maolipeng/capture-air/releases" target="_blank" rel="noopener">版本下载</a></li>
+          <li><a href="https://github.com/Maolipeng/capture-air/issues" target="_blank" rel="noopener">反馈问题</a></li>
+          <li><a href="#top">回到顶部</a></li>
+        </ul>
+      </div>
+      <div class="site-footer__colophon">
+        <span>原生 Swift 6 / SwiftUI / AppKit / ScreenCaptureKit / Vision / SQLite3</span>
+        <span>本地优先，零第三方依赖</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      // 1. Hero interactive Capture Mode Dock switcher (buttons + keyboard 1-5)
+      const modes = {
+        region: {
+          title: '区域截图与就地标注',
+          key: '首击即起框 / 11 种工具 / ⌘C 复制',
+          desc: '定格当前屏幕，拖动直接起框。内置 2× 圆形局部放大镜、聚光灯、自动序号与实色遮盖，支持先框选再无缝切到长截图、录屏或提取文字。',
+          specs: [
+            '刘海屏自动避让，状态栏固定宽度零跳动',
+            '8 套渐变美化背景、水印与 Display P3 色域',
+            'Retina 1x / 2x 一键切换，支持复制路径与 Markdown',
+            '双击选区直接复制，右下角缩略浮窗可拖进聊天软件'
+          ]
+        },
+        scroll: {
+          title: '智能滚动长截图',
+          key: '粘性栏自动剔除 / 实时接缝微调',
+          desc: '框选滚动区域后自然向下滚动，自动剔除顶部导航栏与底栏。浮窗内嵌实时接缝预览条，支持 ±4px 现场微调与单段撤回。',
+          specs: [
+            '1px 稀疏粗精双阶段对齐，精准识别长文档与代码',
+            '容忍局部光标与加载动效，防卡死安全兜底',
+            '反向滚动与重复列表歧义自动拦截不拼花',
+            '完成后直入可滚动 Studio 编辑器标注或导出分页 PDF'
+          ]
+        },
+        record: {
+          title: '双音轨录屏与鼠标轨迹',
+          key: '系统声 + 麦克风混音 / 60fps 光标拖尾',
+          desc: '支持区域或全屏 1080p/原画质 MP4 录制。系统声音、麦克风与鼠标轨迹均可在录屏中悬浮控制条随时开关，停录即支持 ⌘C 直接复制视频。',
+          specs: [
+            '系统声与麦克风自动混音为单轨通用立体声 AAC',
+            '60fps 冰川蓝渐隐鼠标轨迹与左蓝/右橙点击波纹直接入镜',
+            '暂停/恢复无感分段拼接，支持首尾无损裁剪',
+            '⌥⇧M 实时打标，停录自动抽清晰帧生成 Markdown 步骤稿'
+          ]
+        },
+        gif: {
+          title: '轻量静音 GIF 动图录制',
+          key: '10fps / 最长 20 秒 / 帧范围裁切',
+          desc: '一键框选区域录制小体积演示动图，特别适合放到 GitHub PR、需求文档或即时通讯群里展示交互细节。',
+          specs: [
+            '默认长边 960px 与 10fps，兼顾清晰度与文件体积',
+            '同样支持实时开关 60fps 鼠标移动轨迹与点击波纹',
+            '停录后可精确裁切起止帧、切换循环与缩放尺寸',
+            '一键 ⌘C 复制 GIF 文件直接粘贴发送，免去中转保存'
+          ]
+        },
+        ocr: {
+          title: '本机 OCR、脱敏与离线翻译',
+          key: 'Vision 识别 / 代码表格 / macOS 15+ 离线译文',
+          desc: '框选松手即识别文字与全部二维码。支持代码缩进保留、Markdown/TSV 表格导出，并在本机完成多语种离线翻译。',
+          specs: [
+            '中英混排自动识别源语言，支持手动指定与逐行排版保留',
+            '单遍 Vision 同步解析二维码，打开链接前预览确认',
+            '子串级精准标框遮盖邮箱、手机号、API Key 与 JWT',
+            '所有识别文本自动写入本地 SQLite 资料库供全文检索'
+          ]
+        }
+      };
+
+      const dockBtns = Array.from(document.querySelectorAll('.dock-key'));
+      const stageTitle = document.getElementById('stage-title');
+      const stageKey = document.getElementById('stage-key');
+      const stageDesc = document.getElementById('stage-desc');
+      const stageSpecs = document.getElementById('stage-specs');
+
+      function selectMode(key) {
+        const data = modes[key];
+        if (!data) return;
+        dockBtns.forEach((btn) => {
+          btn.setAttribute('aria-selected', String(btn.dataset.mode === key));
+        });
+        stageTitle.textContent = data.title;
+        stageKey.textContent = data.key;
+        stageDesc.textContent = data.desc;
+        stageSpecs.innerHTML = data.specs.map((item) => `<li>${item}</li>`).join('');
+      }
+
+      dockBtns.forEach((btn) => {
+        btn.addEventListener('click', () => selectMode(btn.dataset.mode));
+      });
+
+      const digitMap = { '1': 'region', '2': 'scroll', '3': 'record', '4': 'gif', '5': 'ocr' };
+      document.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (digitMap[e.key]) selectMode(digitMap[e.key]);
+      });
+
+      // 2. Capability section tab switcher
+      const capTabs = Array.from(document.querySelectorAll('.cap-tab'));
+      capTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const target = tab.dataset.cap;
+          capTabs.forEach((t) => {
+            const active = t.dataset.cap === target;
+            t.setAttribute('aria-selected', String(active));
+            const panel = document.getElementById(`cap-panel-${t.dataset.cap}`);
+            if (panel) panel.hidden = !active;
+          });
+        });
+      });
+
+      // 3. Copy source-build command keycap
+      const copyBtn = document.getElementById('copy-cmd-btn');
+      const cmdEl = document.getElementById('build-cmd');
+      if (copyBtn && cmdEl) {
+        copyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(cmdEl.textContent.trim());
+            copyBtn.textContent = '已复制';
+            setTimeout(() => { copyBtn.textContent = '复制'; }, 1800);
+          } catch {
+            copyBtn.textContent = '请手动复制';
+          }
+        });
+      }
+
+      // 4. Progressive enhancement: sync latest GitHub Release download URLs automatically
+      fetch('https://api.github.com/repos/Maolipeng/capture-air/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' }
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((rel) => {
+          if (!rel || !rel.tag_name || !Array.isArray(rel.assets)) return;
+          const dmg = rel.assets.find((a) => a.name && a.name.endsWith('.dmg'));
+          const zip = rel.assets.find((a) => a.name && a.name.endsWith('.zip'));
+          document.querySelectorAll('[data-version]').forEach((el) => {
+            el.textContent = rel.tag_name;
+          });
+          if (dmg && dmg.browser_download_url) {
+            document.querySelectorAll('[data-download-dmg]').forEach((a) => {
+              a.setAttribute('href', dmg.browser_download_url);
+            });
+            const sizeMB = (dmg.size / (1024 * 1024)).toFixed(1) + ' MB';
+            document.querySelectorAll('[data-dmg-size]').forEach((el) => {
+              el.textContent = sizeMB;
+            });
+          }
+          if (zip && zip.browser_download_url) {
+            document.querySelectorAll('[data-download-zip]').forEach((a) => {
+              a.setAttribute('href', zip.browser_download_url);
+            });
+          }
+        })
+        .catch(() => {});
+
+      // 5. Cobalt ASCII Field background on 8x16 cell grid (pauses off-screen & reduced motion)
+      const canvas = document.getElementById('ascii-field');
+      if (canvas && canvas.getContext) {
+        const ctx = canvas.getContext('2d');
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const styles = getComputedStyle(document.documentElement);
+        const colors = [
+          styles.getPropertyValue('--color-glyph-1').trim(),
+          styles.getPropertyValue('--color-glyph-2').trim(),
+          styles.getPropertyValue('--color-glyph-3').trim(),
+          styles.getPropertyValue('--color-glyph-4').trim()
+        ];
+        const glyphs = ['.', ':', '+', 'x', '#'];
+        const cellW = 16;
+        const cellH = 22;
+        let width = 0;
+        let height = 0;
+        let dpr = 1;
+        let visible = true;
+        let pointerX = -999;
+        let pointerY = -999;
+        let phase = 0;
+
+        function resize() {
+          const rect = canvas.getBoundingClientRect();
+          dpr = Math.min(window.devicePixelRatio || 1, 2);
+          width = rect.width;
+          height = rect.height;
+          canvas.width = Math.max(1, Math.floor(width * dpr));
+          canvas.height = Math.max(1, Math.floor(height * dpr));
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.font = '400 11px "JetBrains Mono", ui-monospace, monospace';
+          ctx.textBaseline = 'top';
+          draw(phase);
+        }
+
+        function draw(t) {
+          ctx.clearRect(0, 0, width, height);
+          const cols = Math.ceil(width / cellW);
+          const rows = Math.ceil(height / cellH);
+          for (let r = 0; r < rows; r++) {
+            const y = r * cellH;
+            for (let c = 0; c < cols; c++) {
+              const x = c * cellW;
+              // Keep the left text column calm and clean; concentrate cobalt field toward the right workbench
+              const xRatio = x / Math.max(1, width);
+              if (xRatio < 0.42) continue;
+              const wave = Math.sin(c * 0.22 + t * 0.6) * Math.cos(r * 0.28 - t * 0.4);
+              const dx = x - pointerX;
+              const dy = y - pointerY;
+              const lens = Math.exp(-(dx * dx + dy * dy) / 28000) * 0.65;
+              const intensity = (wave * 0.5 + 0.5) * (xRatio - 0.35) + lens;
+              if (intensity < 0.22) continue;
+              const level = Math.min(3, Math.floor(intensity * 3.6));
+              ctx.fillStyle = colors[level] || colors[0];
+              ctx.fillText(glyphs[Math.min(glyphs.length - 1, level)], x, y);
+            }
+          }
+        }
+
+        const hero = canvas.parentElement;
+        if (hero && 'IntersectionObserver' in window) {
+          new IntersectionObserver((entries) => {
+            visible = entries[0].isIntersecting;
+          }).observe(hero);
+          hero.addEventListener('pointermove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            pointerX = e.clientX - rect.left;
+            pointerY = e.clientY - rect.top;
+          });
+          hero.addEventListener('pointerleave', () => {
+            pointerX = -999;
+            pointerY = -999;
+          });
+        }
+
+        window.addEventListener('resize', resize, { passive: true });
+        resize();
+
+        if (!reduced) {
+          let last = 0;
+          function loop(now) {
+            if (visible && now - last > 33) {
+              last = now;
+              phase += 0.04;
+              draw(phase);
+            }
+            requestAnimationFrame(loop);
+          }
+          requestAnimationFrame(loop);
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

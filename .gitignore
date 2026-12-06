@@ -2,6 +2,7 @@
 dist/
 .DS_Store
 .vscode/
+.hallmark/
 
 # 本地设计存档和交互原型
 /DESIGN.md
