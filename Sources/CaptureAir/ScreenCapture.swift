@@ -36,6 +36,7 @@ enum ScreenCapture {
         let displayUUID: String?
         let scaleFactor: CGFloat
         let screenFrame: CGRect
+        let topSafeInset: CGFloat
         let image: CGImage
         let windows: [WindowTarget]
         let displayFilter: SCContentFilter
@@ -68,11 +69,15 @@ enum ScreenCapture {
         let image = try await capture(filter, fallbackSize: screenFrame.size)
         let targets = includeWindows ? windowTargets(content.windows, displayBounds: displayBounds, ownPID: ownPID) : []
         let scale = max(1, screen.backingScaleFactor)
+        let menuBarHeight = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
+        let hasNotch = screen.safeAreaInsets.top > 0 || screen.auxiliaryTopLeftArea != nil
+        let topSafeInset = hasNotch ? max(screen.safeAreaInsets.top, menuBarHeight) : 0
         return Snapshot(
             displayID: displayID,
             displayUUID: displayUUID(for: displayID),
             scaleFactor: scale,
             screenFrame: screenFrame,
+            topSafeInset: topSafeInset,
             image: image,
             windows: targets,
             displayFilter: filter

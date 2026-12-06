@@ -59,6 +59,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var message: String?
     private var mousePosition: CGPoint?
     private var colorFormat: ColorCopyFormat
+    private let topSafeInset: CGFloat
     private var measureStart: CGPoint?
     private var measureEnd: CGPoint?
     private var modeDockCustomOrigin: CGPoint?
@@ -72,6 +73,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
     private var scaleX: CGFloat { CGFloat(document.sourceImage.width) / max(1, sourceViewRect.width) }
     private var scaleY: CGFloat { CGFloat(document.sourceImage.height) / max(1, sourceViewRect.height) }
+    private var modeDockTopY: CGFloat { max(14, topSafeInset + 10) }
+    private var topBadgeY: CGFloat { modeDockTopY + max(42, modeDock.frame.height) + 12 }
 
     init(
         snapshot: ScreenCapture.Snapshot,
@@ -101,6 +104,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         self.selectsMirrorRegion = mode == .mirrorRegion
         self.selectsMirrorWindow = mode == .mirrorWindow
         self.colorFormat = colorFormat
+        self.topSafeInset = snapshot.topSafeInset
 
         switch mode {
         case .region:
@@ -295,7 +299,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             if stage == .editing || stage == .selecting {
                 let pixels = toPixel(outline)
                 let label = "\(Int(pixels.width)) × \(Int(pixels.height)) px"
-                drawBadge(label, x: outline.minX, y: outline.minY >= 31 ? outline.minY - 29 : outline.minY + 6)
+                let minTopY = max(6, topSafeInset + 6)
+                let aboveY = outline.minY - 29
+                let badgeY = aboveY >= minTopY ? aboveY : max(minTopY, outline.minY + 6)
+                drawBadge(label, x: outline.minX, y: badgeY)
             }
         }
 
@@ -307,13 +314,13 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         if !pendingSuggestions.isEmpty {
             let count = pendingSuggestions.filter(\.selected).count
             drawBadge("智能遮盖：发现 \(pendingSuggestions.count) 处敏感信息（已选 \(count)）· 点击框切换 · 回车应用 · Esc 取消",
-                      x: bounds.midX, y: 68, centered: true)
+                      x: bounds.midX, y: topBadgeY, centered: true)
         } else if let message {
-            drawBadge(message, x: bounds.midX, y: 68, centered: true)
+            drawBadge(message, x: bounds.midX, y: topBadgeY, centered: true)
         } else if stage == .choosingWindow {
             let hint = hoveredWindow.map { (selectsMirrorWindow ? "镜像「\($0.name)」" : "截取「\($0.name)」") + "  ·  Esc 取消" }
                 ?? (targets.isEmpty ? "此显示器上没有可截取的窗口  ·  Esc 取消" : "单击高亮窗口  ·  Esc 取消")
-            drawBadge(hint, x: bounds.midX, y: 68, centered: true)
+            drawBadge(hint, x: bounds.midX, y: topBadgeY, centered: true)
         } else if stage == .selecting && drag == nil {
             let hint: String
             if selectsScrollRegion {
@@ -327,9 +334,9 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             } else {
                 hint = "拖动框选截图区域 · 顶部可随时切换模式 · 数字键 1–5 快切"
             }
-            drawBadge(hint, x: bounds.midX, y: 68, centered: true)
+            drawBadge(hint, x: bounds.midX, y: topBadgeY, centered: true)
         } else if stage == .loadingWindow {
-            drawBadge("正在截取窗口…", x: bounds.midX, y: 68, centered: true)
+            drawBadge("正在截取窗口…", x: bounds.midX, y: topBadgeY, centered: true)
         }
     }
 
@@ -400,7 +407,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         }
         drawMagnifier(at: pt, in: context, subtitle: text, swatch: sampled?.nsColor)
         drawBadge("点击或回车复制颜色 · Tab 切换 HEX/RGB · 方向键逐像素微调 · Esc 取消",
-                  x: bounds.midX, y: 68, centered: true)
+                  x: bounds.midX, y: topBadgeY, centered: true)
     }
 
     private func drawMeasureOverlay(in context: CGContext) {
@@ -435,12 +442,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             context.restoreGState()
 
             let label = String(format: "ΔX %d px · ΔY %d px · 距离 %.1f px", dx, dy, dist)
-            drawBadge(label, x: (start.x + end.x) / 2, y: max(64, min(start.y, end.y) - 30), centered: true)
+            drawBadge(label, x: (start.x + end.x) / 2, y: max(topBadgeY, min(start.y, end.y) - 30), centered: true)
         }
         if let pt = mousePosition {
             drawMagnifier(at: pt, in: context, subtitle: nil)
         }
-        drawBadge("拖动测量像素距离 · ⌘C 复制数值 · Esc 取消", x: bounds.midX, y: 68, centered: true)
+        drawBadge("拖动测量像素距离 · ⌘C 复制数值 · Esc 取消", x: bounds.midX, y: topBadgeY, centered: true)
     }
 
     private func drawMagnifier(at point: CGPoint, in context: CGContext, subtitle: String?, swatch: NSColor? = nil) {
@@ -1122,11 +1129,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         guard stage == .editing, let selection else { return }
         let size = toolbar.frame.size
         let margin: CGFloat = 8
+        let minTop = max(margin, topSafeInset + margin)
         let x = max(margin, min(selection.maxX - size.width, bounds.maxX - size.width - margin))
         let below = selection.maxY + margin
         let above = selection.minY - size.height - 32
         let bottom = bounds.maxY - size.height - margin
-        let y = below <= bottom ? below : above >= margin ? above : bottom
+        let y = below <= bottom ? below : above >= minTop ? above : bottom
         toolbar.setFrameOrigin(CGPoint(x: x, y: y))
     }
 
@@ -1163,9 +1171,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         }
         let size = modeDock.frame.size
         let margin: CGFloat = 10
-        let rawOrigin = modeDockCustomOrigin ?? CGPoint(x: bounds.midX - size.width / 2, y: 14)
+        let minY = max(margin, topSafeInset + 8)
+        let rawOrigin = modeDockCustomOrigin ?? CGPoint(x: bounds.midX - size.width / 2, y: modeDockTopY)
         let clampedX = min(max(margin, rawOrigin.x), max(margin, bounds.maxX - size.width - margin))
-        let clampedY = min(max(margin, rawOrigin.y), max(margin, bounds.maxY - size.height - margin))
+        let clampedY = min(max(minY, rawOrigin.y), max(minY, bounds.maxY - size.height - margin))
         modeDock.setFrameOrigin(CGPoint(x: clampedX, y: clampedY))
     }
 
