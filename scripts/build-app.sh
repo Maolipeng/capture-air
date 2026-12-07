@@ -3,11 +3,27 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# Opt in to a universal binary with CAPTURE_AIR_UNIVERSAL=1.
+# Opt in to a specific architecture via CAPTURE_AIR_ARCH (arm64 | x86_64 | universal)
+# or legacy CAPTURE_AIR_UNIVERSAL=1. Default builds for the current host architecture.
 architectures=()
-if [[ "${CAPTURE_AIR_UNIVERSAL:-0}" == 1 ]]; then
-    architectures=(--arch arm64 --arch x86_64)
+target_arch="${CAPTURE_AIR_ARCH:-}"
+if [[ -z "$target_arch" && "${CAPTURE_AIR_UNIVERSAL:-0}" == 1 ]]; then
+    target_arch="universal"
 fi
+case "$target_arch" in
+    universal)
+        architectures=(--arch arm64 --arch x86_64)
+        ;;
+    arm64|x86_64)
+        architectures=(--arch "$target_arch")
+        ;;
+    "")
+        ;;
+    *)
+        echo "error: unsupported CAPTURE_AIR_ARCH='$target_arch' (expected arm64, x86_64, or universal)" >&2
+        exit 1
+        ;;
+esac
 
 # Prefer a stable non-revoked Apple Development certificate so macOS TCC
 # screen-recording and Keychain permissions survive rebuilds.

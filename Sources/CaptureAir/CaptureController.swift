@@ -692,6 +692,13 @@ final class CaptureController: NSObject {
             self.finish(restorePreviousApp: false)
             self.showSettings()
         }
+        session.canvas.resolveToolColor = { [weak self] tool in
+            self?.preferences.preferredColor(for: tool) ?? tool.defaultColor
+        }
+        session.canvas.onToolColorChanged = { [weak self] tool, color in
+            self?.preferences.setPreferredColor(color, for: tool)
+        }
+        session.canvas.toolbarState.color = preferences.preferredColor(for: session.canvas.toolbarState.tool)
     }
 
     private func startScroll(in session: CaptureSession, region: CGRect) {
@@ -1045,6 +1052,12 @@ final class CaptureController: NSObject {
             },
             getBaseline: { [weak self] in
                 self?.diffBaseline
+            },
+            resolveToolColor: { [weak self] tool in
+                self?.preferences.preferredColor(for: tool) ?? tool.defaultColor
+            },
+            onToolColorChanged: { [weak self] tool, color in
+                self?.preferences.setPreferredColor(color, for: tool)
             }
         )
         editorManager.open(model: model, title: title)

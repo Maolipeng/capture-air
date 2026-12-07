@@ -47,6 +47,8 @@ final class ImageEditorModel {
     let onOpenSuperActions: (ImageDocument) -> Void
     let onSetBaseline: (DiffBaseline) -> Void
     let getBaseline: () -> DiffBaseline?
+    let resolveToolColor: (AnnotationTool) -> AnnotationColor
+    let onToolColorChanged: (AnnotationTool, AnnotationColor) -> Void
 
     init(
         document: ImageDocument,
@@ -58,7 +60,9 @@ final class ImageEditorModel {
         onSendToAI: @escaping (CGImage) -> Void,
         onOpenSuperActions: @escaping (ImageDocument) -> Void,
         onSetBaseline: @escaping (DiffBaseline) -> Void,
-        getBaseline: @escaping () -> DiffBaseline?
+        getBaseline: @escaping () -> DiffBaseline?,
+        resolveToolColor: @escaping (AnnotationTool) -> AnnotationColor = { $0.defaultColor },
+        onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in }
     ) {
         self.document = document
         self.exportScale = defaultScale
@@ -70,6 +74,39 @@ final class ImageEditorModel {
         self.onOpenSuperActions = onOpenSuperActions
         self.onSetBaseline = onSetBaseline
         self.getBaseline = getBaseline
+        self.resolveToolColor = resolveToolColor
+        self.onToolColorChanged = onToolColorChanged
+        self.color = resolveToolColor(.arrow)
+    }
+
+    func selectTool(_ nextTool: AnnotationTool) {
+        tool = nextTool
+        if nextTool.supportsColor {
+            color = resolveToolColor(nextTool)
+        }
+    }
+
+    func selectColor(_ nextColor: AnnotationColor) {
+        color = nextColor
+        if tool.supportsColor {
+            onToolColorChanged(tool, nextColor)
+        }
+        // If an annotation is currently selected in Move mode, immediately re-color it live.
+        if let selID = selectedLayerID,
+           var layer = document.state.layers.first(where: { $0.id == selID }) {
+            layer.color = nextColor
+            document.updateLayer(layer)
+            statusMessage = "已更新所选标注颜色为「\(nextColor.title)」"
+        }
+    }
+
+    func selectStroke(_ nextStroke: StrokePreset) {
+        stroke = nextStroke
+        if let selID = selectedLayerID,
+           var layer = document.state.layers.first(where: { $0.id == selID }) {
+            layer.strokeWidth = nextStroke.points * document.sourceScale
+            document.updateLayer(layer)
+        }
     }
 
     var hasEditsToCompare: Bool {
@@ -474,7 +511,7 @@ private struct ImageEditorView: View {
                         isSelected: model.tool == tool,
                         size: CGSize(width: 28, height: 28)
                     ) {
-                        model.tool = tool
+                        model.selectTool(tool)
                     }
                 }
             }
@@ -483,46 +520,60 @@ private struct ImageEditorView: View {
 
             Divider().frame(height: 18).padding(.horizontal, 4)
 
+            // 1-click inline quick color dots (updates current tool color & any selected layer live).
+            AirColorSwatchGrid(
+                selected: model.color,
+                dotSize: 14,
+                spacing: 3.5
+            ) { chosen in
+                model.selectColor(chosen)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 28)
+            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+
             Button {
                 showColorPopover.toggle()
             } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(Color(nsColor: model.color.nsColor))
-                        .frame(width: 14, height: 14)
-                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.28), lineWidth: 1))
-                    Text("\(model.stroke.title) · \(model.fontSize.title)")
+                HStack(spacing: 4) {
+                    Image(systemName: "lineweight")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text("\(model.stroke.title)·\(model.fontSize.title)")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 8)
                 .frame(height: 28)
                 .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
             }
             .buttonStyle(AirPressButtonStyle())
-            .help("标注颜色、线宽与字号")
+            .help("调整标注线宽与文字字号")
             .popover(isPresented: $showColorPopover, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("标注颜色").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    AirColorSwatchGrid(selected: model.color) { model.color = $0 }
+                    Text("标注颜色（按工具独立记忆）").font(AirType.captionMedium).foregroundStyle(.secondary)
+                    AirColorSwatchGrid(selected: model.color) { model.selectColor($0) }
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("线宽").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            Picker("线宽", selection: $model.stroke) {
+                            Text("线宽").font(AirType.captionMedium).foregroundStyle(.secondary)
+                            Picker("线宽", selection: Binding(
+                                get: { model.stroke },
+                                set: { model.selectStroke($0) }
+                            )) {
                                 ForEach(StrokePreset.allCases) { Text($0.title).tag($0) }
                             }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 100)
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 108)
                         }
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("字号").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text("字号").font(AirType.captionMedium).foregroundStyle(.secondary)
                             Picker("字号", selection: $model.fontSize) {
                                 ForEach(FontSizePreset.allCases) { Text($0.title).tag($0) }
                             }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 100)
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 108)
                         }
                     }
                 }
-                .padding(12)
+                .padding(14)
             }
 
             AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !model.document.canUndo, size: CGSize(width: 28, height: 28)) {

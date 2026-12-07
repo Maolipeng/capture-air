@@ -42,6 +42,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     var onOpenLibrary: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onModeDockOriginRatioChanged: ((CGPoint) -> Void)?
+    var resolveToolColor: ((AnnotationTool) -> AnnotationColor)?
+    var onToolColorChanged: ((AnnotationTool, AnnotationColor) -> Void)?
+
+    private var toolbarHosting: NSHostingView<CaptureToolbar>?
 
     private var selectsScrollRegion: Bool
     private var recordRegionFormat: RecordingFormat?
@@ -1109,8 +1113,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         switch action {
         case .tool(let tool):
             toolbarState.tool = tool
+            if tool.supportsColor {
+                toolbarState.color = resolveToolColor?(tool) ?? tool.defaultColor
+            }
         case .color(let color):
             toolbarState.color = color
+            onToolColorChanged?(toolbarState.tool, color)
         case .stroke(let preset):
             toolbarState.stroke = preset
         case .fontSize(let preset):
@@ -1150,6 +1158,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         background.layer?.borderColor = NSColor.separatorColor.cgColor
 
         let content = NSHostingView(rootView: CaptureToolbar(state: toolbarState) { [weak self] in self?.perform($0) })
+        toolbarHosting = content
         let size = content.fittingSize
         background.setFrameSize(size)
         content.frame = CGRect(origin: .zero, size: size)
@@ -1160,6 +1169,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
     private func positionToolbar() {
         guard stage == .editing, let selection else { return }
+        if let hosting = toolbarHosting {
+            let fitted = hosting.fittingSize
+            if abs(fitted.width - toolbar.frame.width) > 0.5 || abs(fitted.height - toolbar.frame.height) > 0.5 {
+                toolbar.setFrameSize(fitted)
+            }
+        }
         let size = toolbar.frame.size
         let margin: CGFloat = 8
         let minTop = max(margin, topSafeInset + margin)

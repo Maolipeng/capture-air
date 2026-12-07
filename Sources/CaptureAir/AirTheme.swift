@@ -447,30 +447,53 @@ struct AirInspectorSection<Content: View>: View {
 /// Interactive visual color dot palette (replaces plain text color menus).
 struct AirColorSwatchGrid: View {
     let selected: AnnotationColor
+    var colors: [AnnotationColor] = AnnotationColor.allCases
+    var dotSize: CGFloat = 18
+    var spacing: CGFloat = 7
     let onSelect: (AnnotationColor) -> Void
 
+    @State private var hovered: AnnotationColor?
+
     var body: some View {
-        HStack(spacing: 7) {
-            ForEach(AnnotationColor.allCases) { color in
+        HStack(spacing: spacing) {
+            ForEach(colors) { color in
                 let active = selected == color
+                let isHovered = hovered == color
                 Button {
-                    onSelect(color)
+                    withAnimation(AirTheme.quickSpring) {
+                        onSelect(color)
+                    }
                 } label: {
                     ZStack {
                         Circle()
                             .fill(Color(nsColor: color.nsColor))
-                            .frame(width: 18, height: 18)
-                            .overlay(Circle().strokeBorder(Color.primary.opacity(color == .white ? 0.25 : 0.12), lineWidth: 1))
+                            .frame(width: dotSize, height: dotSize)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        Color.primary.opacity(color == .white ? 0.30 : 0.14),
+                                        lineWidth: 1
+                                    )
+                            )
+                            .scaleEffect(isHovered && !active ? 1.12 : 1.0)
                         if active {
                             Circle()
                                 .strokeBorder(AirTheme.glacialBlue, lineWidth: 2)
-                                .frame(width: 24, height: 24)
+                                .frame(width: dotSize + 6, height: dotSize + 6)
                         }
                     }
-                    .frame(width: 24, height: 24)
+                    .frame(width: dotSize + 6, height: dotSize + 6)
+                    .contentShape(Circle())
                 }
                 .buttonStyle(AirPressButtonStyle())
+                .onHover { isIn in
+                    withAnimation(AirTheme.gentleEase) {
+                        hovered = isIn ? color : (hovered == color ? nil : hovered)
+                    }
+                }
                 .help(color.title)
+                .accessibilityLabel(color.title)
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
     }

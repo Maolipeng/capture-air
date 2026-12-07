@@ -32,8 +32,24 @@ enum WhiteboardTool: String, CaseIterable, Identifiable {
 final class WhiteboardState {
     var tool: WhiteboardTool = .pen
     var color: AnnotationColor = .red
+    var toolColors: [WhiteboardTool: AnnotationColor] = [
+        .pen: .red,
+        .arrow: .red,
+        .highlighter: .yellow,
+        .laser: .red
+    ]
     var isClickThrough = false
     var canUndo = false
+
+    func selectTool(_ next: WhiteboardTool) {
+        tool = next
+        color = toolColors[next] ?? .red
+    }
+
+    func selectColor(_ next: AnnotationColor) {
+        color = next
+        toolColors[tool] = next
+    }
 }
 
 @MainActor
@@ -105,7 +121,7 @@ final class PresentationWhiteboard {
             close: { [weak self] in self?.stop() }
         ))
         toolbarView.sizingOptions = []
-        let tbSize = CGSize(width: 516, height: 50)
+        let tbSize = CGSize(width: 656, height: 52)
         let vis = screen.visibleFrame
         let tbRect = CGRect(
             x: (vis.midX - tbSize.width / 2).rounded(),
@@ -374,10 +390,10 @@ private final class WhiteboardCanvasView: NSView {
             return
         }
         switch event.charactersIgnoringModifiers {
-        case "1": state.tool = .pen
-        case "2": state.tool = .arrow
-        case "3": state.tool = .highlighter
-        case "4": state.tool = .laser
+        case "1": state.selectTool(.pen)
+        case "2": state.selectTool(.arrow)
+        case "3": state.selectTool(.highlighter)
+        case "4": state.selectTool(.laser)
         default: super.keyDown(with: event)
         }
     }
@@ -447,7 +463,6 @@ private struct WhiteboardToolbarView: View {
     let close: () -> Void
 
     @Environment(\.colorScheme) private var scheme
-    @State private var showColorPopover = false
 
     var body: some View {
         let modeAccent = state.isClickThrough ? AirTheme.adaptiveAmber : AirTheme.glacialBlue
@@ -468,44 +483,23 @@ private struct WhiteboardToolbarView: View {
                         isSelected: state.tool == tool && !state.isClickThrough,
                         size: CGSize(width: 28, height: 28)
                     ) {
-                        state.tool = tool
+                        state.selectTool(tool)
                         if state.isClickThrough { toggleClickThrough() }
                     }
                 }
 
-                Button {
-                    showColorPopover.toggle()
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(Color(nsColor: state.color.nsColor))
-                            .frame(width: 15, height: 15)
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(
-                                        scheme == .dark ? Color.white.opacity(0.75) : Color.black.opacity(0.24),
-                                        lineWidth: 1.2
-                                    )
-                            )
-                    }
-                    .frame(width: 28, height: 28)
-                    .background(
-                        showColorPopover ? Color.primary.opacity(0.10) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    )
+                // 1-click inline quick color dots for whiteboard arrows, pens, highlighter & laser.
+                AirColorSwatchGrid(
+                    selected: state.color,
+                    colors: [.red, .orange, .yellow, .green, .blue, .white],
+                    dotSize: 14,
+                    spacing: 4
+                ) { chosen in
+                    state.selectColor(chosen)
                 }
-                .buttonStyle(AirPressButtonStyle())
-                .help("画笔颜色 · \(state.color.title)")
-                .popover(isPresented: $showColorPopover, arrowEdge: .top) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("画笔颜色").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        AirColorSwatchGrid(selected: state.color) { chosen in
-                            state.color = chosen
-                            showColorPopover = false
-                        }
-                    }
-                    .padding(12)
-                }
+                .padding(.horizontal, 6)
+                .frame(height: 28)
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 Divider().frame(height: 16)
 
@@ -546,7 +540,7 @@ private struct WhiteboardToolbarView: View {
                 .help("退出演示画板 (Esc)")
                 .padding(.leading, 2)
             }
-            .frame(width: 500, height: 34)
+            .frame(width: 640, height: 36)
         }
         .fixedSize()
     }

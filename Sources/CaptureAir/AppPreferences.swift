@@ -183,6 +183,10 @@ final class AppPreferences {
 
     var loginItemError: String?
 
+    var toolColors: [String: String] {
+        didSet { defaults.set(toolColors, forKey: "annotationToolColorsV1") }
+    }
+
     @ObservationIgnored private var lastSelections: [String: CGRect] = [:]
 
     init() {
@@ -217,6 +221,7 @@ final class AppPreferences {
         recordShowClickRipple = defaults.bool(forKey: "recordShowClickRipple")
         recordShowMouseTrail = defaults.bool(forKey: "recordShowMouseTrail")
         recordCountdownSeconds = defaults.object(forKey: "recordCountdownSeconds") as? Int ?? 3
+        toolColors = defaults.dictionary(forKey: "annotationToolColorsV1") as? [String: String] ?? [:]
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
@@ -262,6 +267,18 @@ final class AppPreferences {
 
     func resetCaptureModeDockCustomPosition() {
         captureModeDockCustomOriginRatio = nil
+    }
+
+    func preferredColor(for tool: AnnotationTool) -> AnnotationColor {
+        if let raw = toolColors[tool.rawValue], let saved = AnnotationColor(rawValue: raw) {
+            return saved
+        }
+        return tool.defaultColor
+    }
+
+    func setPreferredColor(_ color: AnnotationColor, for tool: AnnotationTool) {
+        guard tool.supportsColor else { return }
+        toolColors[tool.rawValue] = color.rawValue
     }
 
     private func updateLoginItem(enabled: Bool) {

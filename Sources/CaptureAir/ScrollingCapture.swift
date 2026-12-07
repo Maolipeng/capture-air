@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import ScreenCaptureKit
 import SwiftUI
 
@@ -7,6 +8,9 @@ import SwiftUI
 final class ScrollControlsState {
     var progress = ScrollProgress()
     var isFinishing = false
+    var isAutoScrolling = false
+    var needsAccessibilityPrompt = false
+    var autoScrollNotice: String? = nil
 }
 
 @MainActor
@@ -14,6 +18,7 @@ final class ScrollingCapture {
     let state = ScrollControlsState()
     let displayID: CGDirectDisplayID
     let scaleFactor: CGFloat
+    private let desktopRegion: CGRect
     private let collector: ScrollFrameCollector
     private let config: SCStreamConfiguration
     private var stream: SCStream?
@@ -21,6 +26,8 @@ final class ScrollingCapture {
     private let controls: NSPanel
     private var started = false
     private var cancelled = false
+    private var autoScrollTask: Task<Void, Never>?
+    private var autoScrollInterruptMonitor: Any?
 
     init(
         displayID: CGDirectDisplayID, scaleFactor: CGFloat, region: CGRect, screenFrame: CGRect,
@@ -29,6 +36,13 @@ final class ScrollingCapture {
     ) throws {
         self.displayID = displayID
         self.scaleFactor = scaleFactor
+        let desktopRegion = CGRect(
+            x: screenFrame.minX + region.minX,
+            y: screenFrame.maxY - region.maxY,
+            width: region.width, height: region.height
+        )
+        self.desktopRegion = desktopRegion
+
         let status = state
         collector = try ScrollFrameCollector { [weak status] progress in
             Task { @MainActor in status?.progress = progress }
@@ -44,26 +58,33 @@ final class ScrollingCapture {
         config.showsCursor = false
         self.config = config
 
-        let desktopRegion = CGRect(
-            x: screenFrame.minX + region.minX,
-            y: screenFrame.maxY - region.maxY,
-            width: region.width, height: region.height
-        )
         border = Self.panel(at: desktopRegion.insetBy(dx: -2, dy: -2))
         border.ignoresMouseEvents = true
         border.contentView = ScrollCaptureBorder(frame: CGRect(origin: .zero, size: border.frame.size))
 
-        let view = NSHostingView(rootView: ScrollControls(
-            state: state, finish: onFinish, cancel: onCancel,
-            undo: { [weak collector] in collector?.undo() },
-            moveSeam: { [weak collector] in collector?.adjustSeam($0) }
-        ))
-        view.sizingOptions = []
-        let initialSize = CGSize(width: 356, height: 176)
+        let initialSize = CGSize(width: 404, height: 204)
         controls = Self.panel(at: Self.controlsFrame(size: initialSize, around: desktopRegion, visible: visibleFrame))
-        controls.contentView = view
         controls.isMovableByWindowBackground = true
         controls.hasShadow = true
+
+        let view = NSHostingView(rootView: ScrollControls(
+            state: state,
+            finish: { [weak self] in
+                self?.stopAutoScroll(notice: nil)
+                onFinish()
+            },
+            cancel: onCancel,
+            undo: { [weak self, weak collector] in
+                self?.stopAutoScroll(notice: nil)
+                collector?.undo()
+            },
+            moveSeam: { [weak collector] in collector?.adjustSeam($0) },
+            toggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
+            requestAccessibility: { [weak self] in self?.requestAccessibilityPermission() }
+        ))
+        view.sizingOptions = []
+        view.frame = CGRect(origin: .zero, size: initialSize)
+        controls.contentView = view
     }
 
     func start() async throws {
@@ -86,7 +107,133 @@ final class ScrollingCapture {
         started = true
     }
 
+    func toggleAutoScroll() {
+        if state.isAutoScrolling {
+            stopAutoScroll(notice: "已停止自动滚动，可继续手动滚动或点「完成」")
+        } else {
+            startAutoScroll()
+        }
+    }
+
+    private func startAutoScroll() {
+        guard !cancelled, !state.isFinishing else { return }
+        guard AXIsProcessTrusted() else {
+            state.needsAccessibilityPrompt = true
+            state.autoScrollNotice = "开启「辅助功能」权限后即可自动滚动，当前仍可手动滚轮拼接"
+            return
+        }
+
+        state.needsAccessibilityPrompt = false
+        state.isAutoScrolling = true
+        state.autoScrollNotice = "自动滚动中 · 随时点「停止」或按 Esc 暂停"
+
+        installAutoScrollInterruptMonitor()
+
+        let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
+            ?? NSScreen.main?.frame.height ?? 900
+        let targetCGPoint = CGPoint(
+            x: desktopRegion.midX,
+            y: primaryHeight - desktopRegion.midY
+        )
+        let stepPixels = Int32(min(max(desktopRegion.height * 0.42, 160), 420))
+
+        autoScrollTask?.cancel()
+        autoScrollTask = Task { @MainActor [weak self] in
+            // Move cursor once into the captured region so wheel events target the right scroll view.
+            CGWarpMouseCursorPosition(targetCGPoint)
+            try? await Task.sleep(for: .milliseconds(140))
+
+            // Wait briefly for the initial frame to be captured before sending scroll pulses.
+            var waitCount = 0
+            while let self, !Task.isCancelled, !self.cancelled, self.state.isAutoScrolling,
+                  self.state.progress.frames == 0, waitCount < 20 {
+                try? await Task.sleep(for: .milliseconds(100))
+                waitCount += 1
+            }
+
+            var stagnantRounds = 0
+            while let self, !Task.isCancelled, !self.cancelled,
+                  self.state.isAutoScrolling, !self.state.isFinishing {
+                let beforeFrames = self.state.progress.frames
+                let beforeHeight = self.state.progress.height
+
+                // Break each scroll step into 4 smooth sub-pulses so momentum pages don't overshoot.
+                let pulses = 4
+                let perPulse = max(Int32(28), stepPixels / Int32(pulses))
+                for _ in 0..<pulses {
+                    guard !Task.isCancelled, !self.cancelled, self.state.isAutoScrolling else { break }
+                    Self.postPixelScroll(deltaY: -perPulse)
+                    try? await Task.sleep(for: .milliseconds(42))
+                }
+
+                // Wait for page scroll animation + ScrollFrameCollector 300ms settle window.
+                try? await Task.sleep(for: .milliseconds(580))
+                guard !Task.isCancelled, !self.cancelled, self.state.isAutoScrolling else { break }
+
+                if self.state.progress.frames > beforeFrames || self.state.progress.height > beforeHeight {
+                    stagnantRounds = 0
+                } else {
+                    stagnantRounds += 1
+                    if stagnantRounds >= 2 {
+                        self.stopAutoScroll(notice: "已自动滚至页面底部，点击「完成」即可合成")
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private func stopAutoScroll(notice: String?) {
+        autoScrollTask?.cancel()
+        autoScrollTask = nil
+        removeAutoScrollInterruptMonitor()
+        state.isAutoScrolling = false
+        if let notice {
+            state.autoScrollNotice = notice
+        }
+    }
+
+    private func installAutoScrollInterruptMonitor() {
+        removeAutoScrollInterruptMonitor()
+        autoScrollInterruptMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.state.isAutoScrolling else { return }
+                self.stopAutoScroll(notice: "检测到手动操作，已自动暂停滚动")
+            }
+        }
+    }
+
+    private func removeAutoScrollInterruptMonitor() {
+        if let autoScrollInterruptMonitor {
+            NSEvent.removeMonitor(autoScrollInterruptMonitor)
+        }
+        autoScrollInterruptMonitor = nil
+    }
+
+    private static func postPixelScroll(deltaY: Int32) {
+        guard let src = CGEventSource(stateID: .hidSystemState),
+              let event = CGEvent(
+                scrollWheelEvent2Source: src,
+                units: .pixel,
+                wheelCount: 1,
+                wheel1: deltaY,
+                wheel2: 0,
+                wheel3: 0
+              ) else { return }
+        event.post(tap: .cghidEventTap)
+    }
+
+    private func requestAccessibilityPermission() {
+        let key = "AXTrustedCheckOptionPrompt" as CFString
+        let opts = [key: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     func result() async throws -> CGImage {
+        stopAutoScroll(notice: nil)
         state.isFinishing = true
         do {
             let image = try await collector.image()
@@ -102,6 +249,7 @@ final class ScrollingCapture {
     func cancel() {
         guard !cancelled else { return }
         cancelled = true
+        stopAutoScroll(notice: nil)
         border.orderOut(nil)
         controls.orderOut(nil)
         collector.stopAccepting()
@@ -159,51 +307,88 @@ private struct ScrollControls: View {
     let cancel: () -> Void
     let undo: () -> Void
     let moveSeam: (Int) -> Void
+    let toggleAutoScroll: () -> Void
+    let requestAccessibility: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         AirFloatingChrome(cornerRadius: 14, padding: 13) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 7) {
-                    AirLiveDot(color: AirTheme.glacialBlue, pulsing: !state.isFinishing)
-                    Text("滚动长截图").font(.system(size: 13, weight: .semibold))
+                    AirLiveDot(
+                        color: state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue,
+                        pulsing: !state.isFinishing
+                    )
+                    Text("滚动长截图").font(AirType.panelTitle)
                     Spacer()
                     if state.progress.frames > 0 {
                         Text("\(state.progress.frames) 段 · \(state.progress.height) px")
-                            .font(.caption.monospacedDigit())
+                            .font(AirType.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
+                            .background(AirTheme.trayFill(scheme), in: Capsule())
+                    }
+                    Button(action: toggleAutoScroll) {
+                        Label(
+                            state.isAutoScrolling ? "停止自动" : "自动滚动",
+                            systemImage: state.isAutoScrolling ? "stop.circle.fill" : "play.circle.fill"
+                        )
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue)
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                        .background(
+                            (state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue)
+                                .opacity(scheme == .dark ? 0.22 : 0.13),
+                            in: Capsule()
+                        )
+                    }
+                    .buttonStyle(AirPressButtonStyle())
+                    .disabled(state.isFinishing)
+                    .help(state.isAutoScrolling ? "停止自动滚动" : "自动向下滚动并拼接，滚到底部自动停止")
+                }
+                .frame(height: 24)
+
+                HStack(spacing: 6) {
+                    let statusText = state.isFinishing
+                        ? "正在合成长图…"
+                        : (state.autoScrollNotice ?? state.progress.status)
+                    Text(statusText)
+                        .font(AirType.caption)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(state.needsAccessibilityPrompt ? AirTheme.adaptiveAmber : .secondary)
+                    Spacer(minLength: 4)
+                    if state.needsAccessibilityPrompt {
+                        Button("去授权") {
+                            requestAccessibility()
+                        }
+                        .controlSize(.mini)
                     }
                 }
-                .frame(height: 22)
-                Text(state.isFinishing ? "正在合成长图…" : state.progress.status)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: 15)
+                .frame(height: 18)
 
                 ZStack {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color.primary.opacity(0.05))
                     if let preview = state.progress.seamPreview {
                         Image(decorative: preview, scale: 2)
                             .resizable()
                             .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: 56)
-                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .frame(maxWidth: .infinity, maxHeight: 58)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     } else {
                         Text("滚动拼接 2 段后在此显示实时接缝预览")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary.opacity(0.75))
+                            .font(AirType.caption)
+                            .foregroundStyle(.secondary.opacity(0.80))
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 56)
+                .frame(height: 58)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(
                             state.progress.seamPreview != nil ? AirTheme.glacialBlue.opacity(0.35) : Color.primary.opacity(0.08),
                             lineWidth: 1
@@ -223,13 +408,13 @@ private struct ScrollControls: View {
                     Spacer()
                     Button("取消", action: cancel)
                         .controlSize(.small)
-                    AirPrimaryCTA(title: "完成", height: 26, compact: true, action: finish)
+                    AirPrimaryCTA(title: "完成", height: 28, compact: true, action: finish)
                         .disabled(state.progress.frames == 0)
                         .opacity(state.progress.frames == 0 ? 0.45 : 1)
                 }
                 .disabled(state.isFinishing)
             }
-            .frame(width: 326)
+            .frame(width: 378)
         }
     }
 

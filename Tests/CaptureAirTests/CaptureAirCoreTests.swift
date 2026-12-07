@@ -876,6 +876,19 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertGreaterThan(orderDiff.changedPixels, 20, "Reordering watermark and beautify must produce distinct rendered outputs")
     }
 
+    func testAnnotationToolDefaultColorsAndCapabilities() {
+        XCTAssertEqual(AnnotationTool.arrow.defaultColor, .red)
+        XCTAssertEqual(AnnotationTool.highlighter.defaultColor, .yellow)
+        XCTAssertEqual(AnnotationTool.solidRedact.defaultColor, .black)
+        XCTAssertEqual(AnnotationTool.brush.defaultColor, .blue)
+        XCTAssertTrue(AnnotationTool.arrow.supportsColor)
+        XCTAssertTrue(AnnotationTool.arrow.supportsStroke)
+        XCTAssertTrue(AnnotationTool.text.supportsColor)
+        XCTAssertTrue(AnnotationTool.text.supportsFontSize)
+        XCTAssertFalse(AnnotationTool.mosaic.supportsColor)
+        XCTAssertFalse(AnnotationTool.loupe.supportsColor)
+    }
+
     private func makeSolidImage(width: Int, height: Int, r: CGFloat, g: CGFloat, b: CGFloat) throws -> CGImage {
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(

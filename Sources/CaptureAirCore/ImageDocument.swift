@@ -58,6 +58,34 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiabl
 
     public static let primaryTools: [AnnotationTool] = [.move, .arrow, .rectangle, .brush, .text, .mosaic]
     public static let secondaryTools: [AnnotationTool] = [.loupe, .spotlight, .highlighter, .stepNumber, .solidRedact]
+
+    /// Semantic default color per tool (e.g. yellow highlighter, black solid redaction, blue brush, red arrow).
+    public var defaultColor: AnnotationColor {
+        switch self {
+        case .highlighter: .yellow
+        case .solidRedact: .black
+        case .brush: .blue
+        default: .red
+        }
+    }
+
+    public var supportsColor: Bool {
+        switch self {
+        case .arrow, .rectangle, .brush, .highlighter, .stepNumber, .solidRedact, .text: true
+        case .move, .spotlight, .loupe, .mosaic: false
+        }
+    }
+
+    public var supportsStroke: Bool {
+        switch self {
+        case .arrow, .rectangle, .brush, .highlighter, .stepNumber: true
+        default: false
+        }
+    }
+
+    public var supportsFontSize: Bool {
+        self == .text
+    }
 }
 
 public enum AnnotationColor: String, CaseIterable, Codable, Sendable, Identifiable {

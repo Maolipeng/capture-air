@@ -33,8 +33,7 @@
       <div class="nav-actions">
         <a
           class="key key--primary key--sm"
-          data-download-dmg
-          href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.7/CaptureAir-v0.1.7-arm64.dmg"
+          href="#download"
         >下载 macOS 版</a>
       </div>
     </div>
@@ -49,18 +48,31 @@
           <h1 class="hero__title">一屏完成截图、长截图与录屏</h1>
           <p class="lead hero__lead">专为 macOS 打造的零依赖本地菜单栏工具，一屏直达标注、长截图、离线翻译与双音轨录屏。</p>
 
-          <div class="hero__actions">
-            <a
-              class="key key--primary"
-              data-download-dmg
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.7/CaptureAir-v0.1.7-arm64.dmg"
-            >免费下载 DMG（<span data-version>v0.1.7</span>）</a>
-            <a
-              class="key"
-              href="https://github.com/Maolipeng/capture-air"
-              target="_blank"
-              rel="noopener"
-            >GitHub 源码</a>
+          <div class="hero__download">
+            <div class="arch-switch" role="group" aria-label="选择 Mac 芯片架构">
+              <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
+                <span>Apple Silicon (M 系列)</span>
+                <span class="arch-switch__tag" data-arch-size="arm64">1.8 MB</span>
+              </button>
+              <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
+                <span>通用版 (M 系列 + Intel)</span>
+                <span class="arch-switch__tag" data-arch-size="universal">3.2 MB</span>
+              </button>
+            </div>
+
+            <div class="hero__actions">
+              <a
+                class="key key--primary"
+                data-download-dmg
+                href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg"
+              >免费下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.8</span>）</a>
+              <a
+                class="key"
+                href="https://github.com/Maolipeng/capture-air"
+                target="_blank"
+                rel="noopener"
+              >GitHub 源码</a>
+            </div>
           </div>
         </div>
 
@@ -139,8 +151,8 @@
             <div class="cap-panel__meta">Core Graphics / Display P3 / PNG、JPEG、PSD 导入、分页 PDF</div>
           </div>
           <ul class="cap-points">
-            <li><strong>2× 圆形局部放大镜</strong><span>在界面细节上直接拉出局部放大视野，编辑器内拖动可实时重采样新位置下方像素。</span></li>
-            <li><strong>聚光灯与自动序号</strong><span>压暗焦点外区域突出主操作，自动序号按图层顺序动态编号，制作教程一步到位。</span></li>
+            <li><strong>一键内联选色与工具独立配色记忆</strong><span>选区悬浮条、Studio 编辑器与演示画板均支持直接点击色点切换颜色；箭头、画笔、荧光高亮与实色遮盖各自独立记忆配色，切换工具无需反复重选。</span></li>
+            <li><strong>2× 圆形局部放大镜与聚光灯</strong><span>拉出实时重采样放大视野，配合聚光灯、自动序号与实色遮盖，制作教程与标注细节一步到位。</span></li>
             <li><strong>渐变美化与智能对比水印</strong><span>8 套精选渐变色板、圆角阴影与自动亮暗对比水印（浅底深字、深底白字），支持不透明度、字号与斜向平铺。</span></li>
             <li><strong>开发者交付捷径</strong><span>支持免弹窗快速保存（自定义日期/应用名模板）、存临时文件复制路径与一键生成 Markdown 图片引用。</span></li>
           </ul>
@@ -153,8 +165,8 @@
             <div class="cap-panel__meta">ScreenCaptureKit / 1px 稀疏粗精对齐 / 上限 16,000 px</div>
           </div>
           <ul class="cap-points">
-            <li><strong>粘性栏自动剔除</strong><span>自动探测 Safari 顶栏、固定 Tab 栏与底部吸底工具条，避免拼接时出现重复横条。</span></li>
-            <li><strong>实时接缝预览条</strong><span>悬浮控制条内置接缝缩略预览，支持 ↑ / ↓ 以 4px 为步长现场微调并随时撤回上一段。</span></li>
+            <li><strong>一键自动滚动截屏</strong><span>点击控制条「自动滚动」自动平滑翻页拼接，滚到底部自动停止，随时手动滚动或点击即可接管，省去手动反复滚轮。</span></li>
+            <li><strong>粘性栏自动剔除与接缝微调</strong><span>自动探测 Safari 顶栏、固定 Tab 栏与吸底工具条避免重复横条，并支持实时接缝预览条 ±4px 现场微调与单段撤回。</span></li>
             <li><strong>局部动效防卡死</strong><span>容忍光标闪烁与加载动画，遇到反向滚动或重复列表歧义时安全拦截而非拼花。</span></li>
             <li><strong>无缝进入编辑</strong><span>合成完成后直接交由可滚动 Studio 编辑器查看、局部打码、裁剪或导出分页 PDF。</span></li>
           </ul>
@@ -305,11 +317,11 @@
           </div>
           <div class="spec-strip__item">
             <dt>安装包体积</dt>
-            <dd data-dmg-size>1.7 MB</dd>
+            <dd data-dmg-size>1.8 MB</dd>
           </div>
           <div class="spec-strip__item">
             <dt>核心单测</dt>
-            <dd>26 项通过</dd>
+            <dd>27 项通过</dd>
           </div>
         </dl>
 
@@ -325,7 +337,7 @@
               <tbody>
                 <tr class="is-highlight">
                   <td>最低系统要求</td>
-                  <td>macOS 14.0（Sonoma）及以上；支持 Apple Silicon，源码可构建 Universal 通用包。</td>
+                  <td>macOS 14.0（Sonoma）及以上；提供 Apple Silicon（M 系列专用）与 Universal（M 系列 + Intel 通用）双版本安装包。</td>
                 </tr>
                 <tr>
                   <td>macOS 15+ 增强</td>
@@ -414,17 +426,28 @@
           <h2>立即下载拾屏</h2>
           <p class="lead">完全免费开源，直接下载 macOS 安装包拖入 Applications 即可使用，也支持一行命令从 GitHub 源码自行构建与签名。</p>
 
+          <div class="arch-switch arch-switch--graphite" role="group" aria-label="选择安装包芯片版本">
+            <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
+              <span>Apple Silicon · M 系列专用</span>
+              <span class="arch-switch__tag" data-arch-size="arm64">1.8 MB</span>
+            </button>
+            <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
+              <span>通用版 · M 系列 + Intel</span>
+              <span class="arch-switch__tag" data-arch-size="universal">3.2 MB</span>
+            </button>
+          </div>
+
           <div class="download-band__actions">
             <a
               class="key key--primary"
               data-download-dmg
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.7/CaptureAir-v0.1.7-arm64.dmg"
-            >下载 DMG 安装包（<span data-version>v0.1.7</span>）</a>
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg"
+            >下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.8</span>）</a>
             <a
               class="key key--graphite"
               data-download-zip
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.7/CaptureAir-v0.1.7-arm64.zip"
-            >下载 ZIP 压缩包</a>
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.zip"
+            >下载 <span data-arch-short>M 系列</span> ZIP</a>
             <a
               class="key key--graphite"
               href="https://github.com/Maolipeng/capture-air/releases"
@@ -436,15 +459,15 @@
           <dl class="download-meta">
             <div>
               <dt>当前版本</dt>
-              <dd data-version>v0.1.7</dd>
+              <dd data-version>v0.1.8</dd>
             </div>
             <div>
-              <dt>适配芯片</dt>
-              <dd>Apple Silicon (arm64)</dd>
+              <dt>已选芯片版本</dt>
+              <dd data-arch-full>Apple Silicon (M 系列 · arm64)</dd>
             </div>
             <div>
-              <dt>安装方式</dt>
-              <dd>拖入 Applications</dd>
+              <dt>安装包体积</dt>
+              <dd data-dmg-size>1.8 MB</dd>
             </div>
             <div>
               <dt>源码仓库</dt>
@@ -456,9 +479,9 @@
         <div class="install-box">
           <h3 class="install-box__title">安装步骤与源码构建</h3>
           <ol class="install-list">
-            <li>下载上方 DMG 安装包并双击打开，将「拾屏.app」拖入 Applications 文件夹。</li>
+            <li>按 Mac 芯片选择 <strong>Apple Silicon（M 系列专用）</strong>或 <strong>通用版（M 系列 + Intel）</strong>DMG 下载并双击打开，将「拾屏.app」拖入 Applications 文件夹。</li>
             <li>首次启动按 ⌥⇧A 时，在系统设置 → 隐私与安全性 → 屏幕录制中允许拾屏即可使用。</li>
-            <li>若使用 Intel Mac 或希望使用个人 Apple 证书签名，可通过 Swift 6 本地一键构建：</li>
+            <li>若希望使用个人 Apple 证书稳定签名，可通过 Swift 6 本地一键构建双架构安装包：</li>
           </ol>
 
           <div class="cmd-block">
@@ -504,14 +527,14 @@
           ]
         },
         scroll: {
-          title: '智能滚动长截图',
-          key: '粘性栏自动剔除 / 实时接缝微调',
-          desc: '框选滚动区域后自然向下滚动，自动剔除顶部导航栏与底栏。浮窗内嵌实时接缝预览条，支持 ±4px 现场微调与单段撤回。',
+          title: '智能自动滚动长截图',
+          key: '一键自动滚动 / 粘性栏剔除 / 接缝微调',
+          desc: '框选滚动区域后可点「自动滚动」自动平滑翻页拼接（触底自动停止、手动操作随时接管），或自然向下滚动，自动剔除顶部导航栏与底栏。',
           specs: [
+            '一键自动滚动截屏，滚到底部自动停止且支持手动接管',
             '1px 稀疏粗精双阶段对齐，精准识别长文档与代码',
-            '容忍局部光标与加载动效，防卡死安全兜底',
-            '反向滚动与重复列表歧义自动拦截不拼花',
-            '完成后直入可滚动 Studio 编辑器标注或导出分页 PDF'
+            '实时接缝预览条 ±4px 微调，反向滚动自动拦截不拼花',
+            '完成后直入智能适宽 Studio 编辑器标注或导出分页 PDF'
           ]
         },
         record: {
@@ -608,32 +631,96 @@
         });
       }
 
-      // 4. Progressive enhancement: sync latest GitHub Release download URLs automatically
+      // 4. Architecture switcher (Apple Silicon arm64 vs Universal) + GitHub Release auto-sync
+      const packages = {
+        arm64: {
+          shortLabel: 'M 系列',
+          fullLabel: 'Apple Silicon (M 系列 · arm64)',
+          dmgUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg',
+          zipUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.zip',
+          dmgSize: '1.8 MB'
+        },
+        universal: {
+          shortLabel: '通用版',
+          fullLabel: 'Universal (Apple Silicon + Intel)',
+          dmgUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-universal.dmg',
+          zipUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-universal.zip',
+          dmgSize: '3.2 MB'
+        }
+      };
+
+      let activeArch = 'arm64';
+      const archButtons = Array.from(document.querySelectorAll('[data-arch-choice]'));
+
+      function applyArch(arch) {
+        const pkg = packages[arch] || packages.arm64;
+        activeArch = arch in packages ? arch : 'arm64';
+        archButtons.forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.archChoice === activeArch));
+        });
+        document.querySelectorAll('[data-download-dmg]').forEach((a) => {
+          a.setAttribute('href', pkg.dmgUrl);
+        });
+        document.querySelectorAll('[data-download-zip]').forEach((a) => {
+          a.setAttribute('href', pkg.zipUrl);
+        });
+        document.querySelectorAll('[data-arch-short]').forEach((el) => {
+          el.textContent = pkg.shortLabel;
+        });
+        document.querySelectorAll('[data-arch-full]').forEach((el) => {
+          el.textContent = pkg.fullLabel;
+        });
+        document.querySelectorAll('[data-dmg-size]').forEach((el) => {
+          el.textContent = pkg.dmgSize;
+        });
+        Object.keys(packages).forEach((key) => {
+          document.querySelectorAll(`[data-arch-size="${key}"]`).forEach((el) => {
+            el.textContent = packages[key].dmgSize;
+          });
+        });
+      }
+
+      archButtons.forEach((btn) => {
+        btn.addEventListener('click', () => applyArch(btn.dataset.archChoice));
+      });
+      applyArch(activeArch);
+
       fetch('https://api.github.com/repos/Maolipeng/capture-air/releases/latest', {
         headers: { Accept: 'application/vnd.github+json' }
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((rel) => {
           if (!rel || !rel.tag_name || !Array.isArray(rel.assets)) return;
-          const dmg = rel.assets.find((a) => a.name && a.name.endsWith('.dmg'));
-          const zip = rel.assets.find((a) => a.name && a.name.endsWith('.zip'));
+          const fmtMB = (bytes) => (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+          const arm64Dmg = rel.assets.find((a) => a.name && a.name.includes('arm64') && a.name.endsWith('.dmg'))
+            || rel.assets.find((a) => a.name && a.name.endsWith('.dmg'));
+          const arm64Zip = rel.assets.find((a) => a.name && a.name.includes('arm64') && a.name.endsWith('.zip'))
+            || rel.assets.find((a) => a.name && a.name.endsWith('.zip'));
+          const uniDmg = rel.assets.find((a) => a.name && a.name.includes('universal') && a.name.endsWith('.dmg'));
+          const uniZip = rel.assets.find((a) => a.name && a.name.includes('universal') && a.name.endsWith('.zip'));
+
           document.querySelectorAll('[data-version]').forEach((el) => {
             el.textContent = rel.tag_name;
           });
-          if (dmg && dmg.browser_download_url) {
-            document.querySelectorAll('[data-download-dmg]').forEach((a) => {
-              a.setAttribute('href', dmg.browser_download_url);
-            });
-            const sizeMB = (dmg.size / (1024 * 1024)).toFixed(1) + ' MB';
-            document.querySelectorAll('[data-dmg-size]').forEach((el) => {
-              el.textContent = sizeMB;
-            });
+          if (arm64Dmg && arm64Dmg.browser_download_url) {
+            packages.arm64.dmgUrl = arm64Dmg.browser_download_url;
+            packages.arm64.dmgSize = fmtMB(arm64Dmg.size);
           }
-          if (zip && zip.browser_download_url) {
-            document.querySelectorAll('[data-download-zip]').forEach((a) => {
-              a.setAttribute('href', zip.browser_download_url);
-            });
+          if (arm64Zip && arm64Zip.browser_download_url) {
+            packages.arm64.zipUrl = arm64Zip.browser_download_url;
           }
+          if (uniDmg && uniDmg.browser_download_url) {
+            packages.universal.dmgUrl = uniDmg.browser_download_url;
+            packages.universal.dmgSize = fmtMB(uniDmg.size);
+          } else if (rel.html_url) {
+            packages.universal.dmgUrl = rel.html_url;
+          }
+          if (uniZip && uniZip.browser_download_url) {
+            packages.universal.zipUrl = uniZip.browser_download_url;
+          } else if (rel.html_url) {
+            packages.universal.zipUrl = rel.html_url;
+          }
+          applyArch(activeArch);
         })
         .catch(() => {});
 

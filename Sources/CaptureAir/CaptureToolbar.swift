@@ -43,9 +43,25 @@ final class ToolbarState {
 struct CaptureToolbar: View {
     let state: ToolbarState
     let perform: (ToolbarAction) -> Void
-    @State private var showStylePopover = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            primaryRow
+            if state.tool.supportsColor {
+                Divider()
+                    .opacity(0.65)
+                quickStyleRow
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("截图标注")
+    }
+
+    private var primaryRow: some View {
         HStack(spacing: 3) {
             ForEach(AnnotationTool.primaryTools) { tool in
                 AirIconButton(
@@ -139,57 +155,6 @@ struct CaptureToolbar: View {
 
             separator
 
-            Button {
-                showStylePopover.toggle()
-            } label: {
-                ZStack {
-                    Circle()
-                        .fill(Color(nsColor: state.color.nsColor))
-                        .frame(width: 15, height: 15)
-                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.28), lineWidth: 1.2))
-                        .shadow(color: .black.opacity(0.20), radius: 2, y: 1)
-                }
-                .frame(width: 30, height: 30)
-                .background(showStylePopover ? Color.primary.opacity(0.08) : .clear,
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            }
-            .buttonStyle(AirPressButtonStyle())
-            .help("颜色、线宽与字号 · \(state.color.title)")
-            .popover(isPresented: $showStylePopover, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("颜色").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    AirColorSwatchGrid(selected: state.color) { perform(.color($0)) }
-
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("线宽").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            Picker("线宽", selection: Binding(
-                                get: { state.stroke },
-                                set: { perform(.stroke($0)) }
-                            )) {
-                                ForEach(StrokePreset.allCases) { Text($0.title).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .frame(width: 102)
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("字号").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            Picker("字号", selection: Binding(
-                                get: { state.fontSize },
-                                set: { perform(.fontSize($0)) }
-                            )) {
-                                ForEach(FontSizePreset.allCases) { Text($0.title).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .frame(width: 102)
-                        }
-                    }
-                }
-                .padding(12)
-            }
-
             AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !state.canUndo) {
                 perform(.undo)
             }
@@ -227,11 +192,73 @@ struct CaptureToolbar: View {
                 perform(.cancel)
             }
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 6)
-        .fixedSize()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("截图标注")
+    }
+
+    private var quickStyleRow: some View {
+        HStack(spacing: 8) {
+            AirColorSwatchGrid(
+                selected: state.color,
+                dotSize: 15,
+                spacing: 5
+            ) { color in
+                perform(.color(color))
+            }
+
+            if state.tool.supportsStroke {
+                separator
+                HStack(spacing: 2) {
+                    ForEach(StrokePreset.allCases) { preset in
+                        let active = state.stroke == preset
+                        Button {
+                            perform(.stroke(preset))
+                        } label: {
+                            Text(preset.title)
+                                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
+                                .frame(width: 26, height: 22)
+                                .background(
+                                    active ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.24 : 0.14) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help("线宽：\(preset.title)")
+                    }
+                }
+                .padding(2)
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+
+            if state.tool.supportsFontSize {
+                separator
+                HStack(spacing: 2) {
+                    ForEach(FontSizePreset.allCases) { preset in
+                        let active = state.fontSize == preset
+                        Button {
+                            perform(.fontSize(preset))
+                        } label: {
+                            Text(preset.title)
+                                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
+                                .frame(width: 26, height: 22)
+                                .background(
+                                    active ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.24 : 0.14) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help("字号：\(preset.title)")
+                    }
+                }
+                .padding(2)
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+
+            Spacer(minLength: 4)
+            Text(state.tool.title)
+                .font(AirType.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var separator: some View {

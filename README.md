@@ -3,8 +3,9 @@
 运行在 macOS 菜单栏的**原生、零第三方依赖、本地优先**全能截图与屏幕效率工具。  
 基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「标注美化、OCR/脱敏、长截图、资料库管理、录屏步骤稿、实时镜像与 AI 交付」的完整桌面工作流。
 
-> **官网下载页**：https://maolipeng.github.io/capture-air/  
-> **直接下载最新安装包（macOS Apple Silicon · v0.1.7）**：[下载 DMG 安装包（1.7 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.7/CaptureAir-v0.1.7-arm64.dmg) ｜ [下载 ZIP 压缩包（1.5 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.7/CaptureAir-v0.1.7-arm64.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
+> **官网下载页（可选 M 系列专用 / 通用版）**：https://maolipeng.github.io/capture-air/  
+> **Apple Silicon（M 系列专用 · v0.1.8）**：[下载 DMG（1.8 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg) ｜ [下载 ZIP（1.5 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.zip)  
+> **Universal（Apple Silicon + Intel 通用版 · v0.1.8）**：[下载通用 DMG（3.2 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-universal.dmg) ｜ [下载通用 ZIP（3.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-universal.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -22,8 +23,8 @@
 | 维度 | 核心能力 |
 | --- | --- |
 | **一屏直达体验** | 按 `⌥⇧A` 唤起**可拖动、可自定义位置与按钮的模式切换条**（支持数字键 `1–5` 快切），首击即起框零延迟，同一张定格画面内无缝切换截图、长截图、录屏、GIF、提取文字、窗口、取色、测量、演示画板与镜像；支持**先框选再切模式**；全量深浅双模式高对比度磨砂视觉，状态栏与悬浮条固定尺寸零抖动 |
-| **原生图像标注与 Studio 预览** | 11 种标注工具（含 **2× 圆形局部放大镜**、聚光灯、自动序号、实色遮盖、马赛克、画笔、荧光高亮）、撤销/重做、**智能自适应缩放预览**（常规图完整居中 / 超长图自动适宽、触控板捏合与 `⌘+滚轮` 锚点缩放、空格拖动画布、原图对比、可折叠右侧栏）、8 种渐变美化背景、**自动亮暗对比水印**、胶片质感、Display P3 色域保留 |
-| **滚动长截图** | 自动探测并剔除 Safari 导航栏/固定底栏等粘性元素、局部动效防卡死、浮窗内置**实时接缝预览条**与 ±4px 微调、完成后直入智能适宽 Studio 编辑器 |
+| **原生图像标注与 Studio 预览** | 11 种标注工具（含 **2× 圆形局部放大镜**、聚光灯、自动序号、实色遮盖、马赛克、画笔、荧光高亮）、**一键内联快选色板与工具独立配色记忆**（箭头/画笔/高亮/遮盖各自记住常用色，选中图层实时换色）、撤销/重做、**智能自适应缩放预览**（常规图完整居中 / 超长图自动适宽、触控板捏合与 `⌘+滚轮` 锚点缩放、空格拖动画布、原图对比、可折叠右侧栏）、8 种渐变美化背景、**自动亮暗对比水印**、胶片质感、Display P3 色域保留 |
+| **滚动长截图** | 支持**一键自动滚动截屏**（平滑翻页拼接、触底自动停止、手动操作随时接管）与自然手动滚动；自动探测并剔除 Safari 导航栏/固定底栏等粘性元素、局部动效防卡死、浮窗内置**实时接缝预览条**与 ±4px 微调、完成后直入智能适宽 Studio 编辑器 |
 | **本机 OCR / 脱敏 / 翻译** | 单遍 Vision 同时识别文字与二维码；支持 **`⌥⇧O` 静默框选 OCR 直拷**、**代码缩进保留**与 **Markdown / TSV 表格导出**；**子串级智能遮盖**邮箱/手机号/API Key/JWT；macOS 15+ 本机离线 `TranslationSession` 翻译（支持源语言自动检测/手动指定与逐行排版保留） |
 | **研发与验收利器** | 屏幕取色（11×11 像素放大镜 + 方向键微调）、像素距离测量、**截图差异对比**（**直导 PNG / JPG / PSD 基准图与拖放对比**、按基准图尺寸缩放对齐、**差异高亮 / 叠加透明 / 卷帘滑块 / 并排四模式**）、**问题反馈包**（隐私精简 Markdown + PNG 文件夹 / ZIP）、复制临时路径与 Markdown 引用 |
 | **多贴图、剪贴板浮窗与资料库** | 多张 Retina 1:1 置顶贴图（**`⌥⇧P` 剪贴板图片一键贴图**、**悬停微工具栏**、滚轮缩放、透明度、**鼠标穿透 Ghost Mode**）、**`⌥⇧V` 可拖动可调大小剪贴板悬浮窗**（窗口 Pin 钉住、**一键/双击收起成桌面小图标**、四边四角缩放、单击复制、双击直粘、右键编辑/单条置顶/断行合并/JSON 格式化/网址直达、零读秒省电静态时间）、**角落快捷拖拽浮窗**、SQLite 全文检索资料库、晾衣架与 **2–4 图对比拼图** |
@@ -62,7 +63,7 @@
 * **延时截图 & 重用上次选区**：菜单栏支持 3 秒 / 5 秒倒计时延时截图（方便捕获悬停提示与右键菜单），并按显示器记忆上次选区一键复用。
 
 ### 2. 滚动长截图
-* 选定区域后解除屏幕冻结，浮窗保留细蓝边框与控制条，用户可在原应用自然向下滚动。
+* 选定区域后解除屏幕冻结，浮窗保留细蓝边框与控制条，支持**手动自然滚动**或点击**「自动滚动」一键自动平滑翻页拼接**（按需使用辅助功能权限，滚到底部自动停止；期间任意鼠标/键盘交互都会立即安全暂停并交还控制权）。
 * **智能拼接与防错**：
   * 自动检测并剔除顶部/底部静止的导航栏、Tab 栏与固定底栏（Sticky Chrome）；
   * 内置局部小动效（光标/加载圈）容忍与 1.1 秒防卡死兜底；
@@ -72,7 +73,7 @@
 
 ### 3. 标注工具与 Studio 图片编辑器
 * **11 种源像素级标注工具**：移动/选择、箭头、矩形、画笔、文字（所见即所得）、马赛克（声明式区域渲染）、**2× 圆形局部放大镜（Loupe）**、聚光灯（压暗焦点外区域）、荧光高亮、自动序号（按图层顺序动态重排）、实色遮盖。
-* **可视化样式浮窗**：8 色圆点色板 + 细/中/粗线宽 + 小/中/大字号，完整支持撤销（`⌘Z`）与重做（`⇧⌘Z`）。
+* **一键内联选色与工具级配色记忆**：选区标注工具栏、Studio 编辑器顶栏与演示画板均内置直接可点的多色圆点条，选中支持颜色的工具即刻显示色板 + 细/中/粗线宽 + 小/中/大字号；箭头、矩形、画笔、文字、荧光高亮、自动序号与实色遮盖**各自独立记忆上次配色**（默认高亮为黄色、画笔为蓝色、实色遮盖为黑色），在编辑器中选中已有标注点击色点或线宽可实时修改，完整支持撤销（`⌘Z`）与重做（`⇧⌘Z`）。
 * **完整 Studio 图片编辑器（`⌘E` 或从 Finder「打开图片编辑…」支持 PNG / JPG / PSD）**：
   * **智能最佳缩放与丝滑导航**：常规截图自动「适应窗口 (`⌘0`)」居中呈现且不拉伸小图，超长滚动截图自动「适应宽度 (`⌘9`)」并滚到顶部无横向裁切；支持 `1:1 (⌘1)`、**触控板双指捏合 / `⌘+滚轮` 锚定光标缩放（10%–400%）**、**空格键+拖动 / 中键抓手平移**、**一键对比未标注原图**与 **`⌥⌘I` 折叠右侧栏**；
   * 可在画布上重新选中、拖动或按 `Delete` 删除任意已有标注（拖动局部放大镜会实时放大新位置下方内容）；
@@ -207,7 +208,7 @@ capture-air/
 │       └── Shortcuts.swift              # Carbon 全局热键原子注册与冲突检测
 └── Tests/
     └── CaptureAirTests/
-        └── CaptureAirCoreTests.swift    # 26 项核心单元测试覆盖全部算法、水印、预览缩放、超级动作与剪贴板契约
+        └── CaptureAirCoreTests.swift    # 27 项核心单元测试覆盖全部算法、工具默认色、水印、预览缩放、超级动作与剪贴板契约
 ```
 
 ---
@@ -243,7 +244,9 @@ CAPTURE_AIR_UNIVERSAL=1 ./scripts/build-app.sh
 ./scripts/build-dmg.sh
 ```
 
-* 自动调用 `build-app.sh` 编译签名，并输出带 `Applications` 拖放快捷方式的压缩磁盘映像 `dist/CaptureAir-v<版本>-<架构>.dmg` 与 `dist/CaptureAir-v<版本>-<架构>.zip`（适合直接分发或上传 GitHub Releases）。
-* 如需构建通用架构安装包，可组合使用：`CAPTURE_AIR_UNIVERSAL=1 ./scripts/build-dmg.sh`。
+* 默认**同时构建两套安装包**并输出到 `dist/`（适合直接分发或上传 GitHub Releases）：
+  * **Apple Silicon（M 系列专用）**：`CaptureAir-v<版本>-arm64.dmg` 与 `CaptureAir-v<版本>-arm64.zip`
+  * **Universal（M 系列 + Intel 通用版）**：`CaptureAir-v<版本>-universal.dmg` 与 `CaptureAir-v<版本>-universal.zip`
+* 如只需单独构建其中一种，可指定目标：`CAPTURE_AIR_PACKAGE_TARGETS=arm64 ./scripts/build-dmg.sh` 或 `CAPTURE_AIR_PACKAGE_TARGETS=universal ./scripts/build-dmg.sh`。
 
 > **权限重置提示**：若从旧版 ad-hoc 签名包切换到正式开发证书签名包后系统仍提示无录屏权限，退出拾屏并执行一次 `tccutil reset ScreenCapture com.captureair.mac`（或在系统设置中点 `-` 删除旧记录）后重新打开授权一次即可永久稳定生效。
