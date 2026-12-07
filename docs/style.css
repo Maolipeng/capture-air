@@ -394,8 +394,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 32px;
-  padding: 0 16px;
+  padding: 8px 16px;
   background: var(--stage-bar-bg);
   border-bottom: 1px solid var(--stage-glass-border);
   font-size: 0.76rem;
@@ -463,10 +462,9 @@ body {
   gap: 10px 18px;
   width: 100%;
   max-width: 780px;
-  padding: 8px 14px;
+  padding: 10px 16px;
   border-radius: var(--radius-pill);
   background: var(--stage-glass-bg);
-  box-shadow: var(--shadow-float);
 }
 
 .beautify-controls__label {
@@ -499,31 +497,29 @@ body {
   transform: scale(1.12);
 }
 
-.swatch-btn--glacial { background: linear-gradient(135deg, #2563eb, #38bdf8); }
-.swatch-btn--sunset  { background: linear-gradient(135deg, #f97316, #ec4899); }
-.swatch-btn--mint    { background: linear-gradient(135deg, #0d9488, #34d399); }
-.swatch-btn--aurora  { background: linear-gradient(135deg, #6366f1, #a855f7); }
+.swatch-btn--glacial { background: linear-gradient(135deg, #0b5fff, #38bdf8); }
+.swatch-btn--sunset  { background: linear-gradient(135deg, #ea580c, #f43f5e); }
+.swatch-btn--mint    { background: linear-gradient(135deg, #0f766e, #10b981); }
+.swatch-btn--amber   { background: linear-gradient(135deg, #b45309, #f59e0b); }
 .swatch-btn--slate   { background: linear-gradient(135deg, #1e293b, #475569); }
 
 .beautify-canvas {
   width: 100%;
   max-width: 780px;
-  padding: clamp(16px, 3vw, 28px);
-  border-radius: 16px;
-  background: linear-gradient(135deg, #2563eb 0%, #38bdf8 100%);
-  box-shadow: var(--shadow-float);
+  padding: clamp(16px, 3vw, 26px);
+  border-radius: 14px;
+  background: linear-gradient(135deg, #0b5fff 0%, #38bdf8 100%);
   transition: background 260ms ease;
 }
 
-.beautify-canvas[data-bg="sunset"] { background: linear-gradient(135deg, #f97316 0%, #ec4899 100%); }
-.beautify-canvas[data-bg="mint"]   { background: linear-gradient(135deg, #0d9488 0%, #34d399 100%); }
-.beautify-canvas[data-bg="aurora"] { background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%); }
+.beautify-canvas[data-bg="sunset"] { background: linear-gradient(135deg, #ea580c 0%, #f43f5e 100%); }
+.beautify-canvas[data-bg="mint"]   { background: linear-gradient(135deg, #0f766e 0%, #10b981 100%); }
+.beautify-canvas[data-bg="amber"]  { background: linear-gradient(135deg, #b45309 0%, #f59e0b 100%); }
 .beautify-canvas[data-bg="slate"]  { background: linear-gradient(135deg, #1e293b 0%, #475569 100%); }
 
 .mock-app {
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--stage-window-bg);
-  box-shadow: 0 18px 40px rgb(0 0 0 / 0.24);
   overflow: hidden;
   position: relative;
 }
@@ -570,17 +566,19 @@ body {
 .mock-metric-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
 
 .mock-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--color-surface-subtle);
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--stage-window-line);
   font-size: 0.84rem;
+}
+
+.mock-row:last-child {
+  border-bottom: 0;
 }
 
 .mock-row strong {
@@ -602,9 +600,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: var(--color-surface-subtle);
+  padding: 12px 16px;
+  border-left: 2px solid var(--color-accent);
 }
 
 .annot-chip-row {
@@ -637,9 +634,9 @@ body {
   color: #ffffff;
 }
 
-.annot-stamp--ok { background: #16a34a; }
-.annot-stamp--step { background: #ef4444; }
-.annot-stamp--star { background: #f59e0b; }
+.annot-stamp--ok { background: #15803d; }
+.annot-stamp--step { background: #c81e1e; }
+.annot-stamp--star { background: #b45309; }
 
 .annot-active-note {
   font-size: 0.8rem;
@@ -651,10 +648,9 @@ body {
 .tool-dock-wrap {
   width: 100%;
   max-width: 780px;
-  padding: 10px 12px;
-  border-radius: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
   background: var(--stage-glass-bg);
-  box-shadow: var(--shadow-float);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -721,9 +717,8 @@ body {
 }
 
 .stage-panel__visual {
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--stage-window-bg);
-  box-shadow: var(--shadow-float);
   padding: 18px;
 }
 
@@ -781,17 +776,14 @@ body {
 .dual-monitors {
   display: grid;
   grid-template-columns: 1.15fr 1fr;
-  gap: 8px;
+  gap: 12px;
   position: relative;
-  padding: 14px;
-  border-radius: 12px;
-  background: var(--color-surface-subtle);
+  padding: 10px 4px;
 }
 
 .monitor-box {
   padding: 14px 12px;
-  border-radius: 8px;
-  background: var(--stage-window-bg);
+  border-top: 2px solid var(--color-rule-2);
   min-height: 132px;
   display: flex;
   flex-direction: column;
@@ -845,17 +837,19 @@ body {
 .scroll-strip {
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
 .scroll-frame {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--color-surface-subtle);
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--stage-window-line);
   font-size: 0.82rem;
+}
+
+.scroll-frame:last-child {
+  border-bottom: 0;
 }
 
 .scroll-frame__idx {
@@ -895,7 +889,8 @@ body {
 
 /* ---------- Sections & Typography ---------- */
 .section {
-  padding-block: clamp(56px, 7vw, 96px);
+  padding-top: clamp(56px, 7vw, 96px);
+  padding-bottom: clamp(56px, 7vw, 96px);
 }
 
 .section--tint {
@@ -963,20 +958,17 @@ body {
   grid-column: span 2;
 }
 
-.feature-card__icon {
-  display: inline-flex;
+.feature-card__title {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-}
-
-.feature-card h3 {
+  gap: 10px;
   font-size: 1.125rem;
   color: var(--color-ink);
+}
+
+.feature-card__svg {
+  color: var(--color-accent);
+  flex-shrink: 0;
 }
 
 .feature-card p {
@@ -1081,14 +1073,14 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 0;
-  border-top: 1px solid var(--color-rule);
+  padding-top: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-rule);
   font-size: 0.92rem;
 }
 
-.spec-row:first-child {
-  border-top: 0;
-  padding-top: 0;
+.spec-row:last-child {
+  border-bottom: 0;
 }
 
 .spec-row__label {
@@ -1277,7 +1269,7 @@ body {
   }
 
   .macos-menubar {
-    padding: 0 12px;
+    padding: 8px 12px;
     font-size: 0.7rem;
   }
 

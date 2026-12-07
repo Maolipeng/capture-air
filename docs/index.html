@@ -113,6 +113,7 @@
 
         <!-- Flagship Interactive macOS Desktop Showcase -->
         <div class="showcase" id="showcase">
+          <h2 class="visually-hidden">核心功能交互预览</h2>
           <div class="showcase__modes" role="tablist" aria-label="切换核心功能预览">
             <button class="mode-pill" type="button" role="tab" aria-selected="true" data-mode="annotate">
               <span class="mode-pill__num">1</span>
@@ -163,9 +164,9 @@
                   <span class="beautify-controls__label">点击实时预览渐变美化背景：</span>
                   <div class="swatch-row" role="group" aria-label="切换渐变背景">
                     <button class="swatch-btn swatch-btn--glacial" type="button" data-bg-choice="glacial" aria-pressed="true" title="冰川蓝"></button>
-                    <button class="swatch-btn swatch-btn--sunset" type="button" data-bg-choice="sunset" aria-pressed="false" title="日落橘粉"></button>
-                    <button class="swatch-btn swatch-btn--mint" type="button" data-bg-choice="mint" aria-pressed="false" title="青柠薄荷"></button>
-                    <button class="swatch-btn swatch-btn--aurora" type="button" data-bg-choice="aurora" aria-pressed="false" title="极光紫蓝"></button>
+                    <button class="swatch-btn swatch-btn--sunset" type="button" data-bg-choice="sunset" aria-pressed="false" title="暖橙日落"></button>
+                    <button class="swatch-btn swatch-btn--mint" type="button" data-bg-choice="mint" aria-pressed="false" title="松青薄荷"></button>
+                    <button class="swatch-btn swatch-btn--amber" type="button" data-bg-choice="amber" aria-pressed="false" title="琥珀暖金"></button>
                     <button class="swatch-btn swatch-btn--slate" type="button" data-bg-choice="slate" aria-pressed="false" title="深空石墨"></button>
                   </div>
                 </div>
@@ -393,19 +394,18 @@
     <section class="section section--tint" id="features">
       <div class="container">
         <div class="section-head">
-          <span class="eyebrow">All-in-One Suite</span>
           <h2>把高频视觉效率，浓缩进 2 MB 原生应用</h2>
           <p>每个工具都按 macOS 原生质感从底层打磨，响应快如系统自带，没有任何冗重弹窗与订阅套路。</p>
         </div>
 
         <div class="feature-grid">
           <article class="feature-card feature-card--wide">
-            <div class="feature-card__icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <h3 class="feature-card__title">
+              <svg class="feature-card__svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
               </svg>
-            </div>
-            <h3>16 种全能标注与美化，预览阶段直接精修</h3>
+              <span>16 种全能标注与美化，预览阶段直接精修</span>
+            </h3>
             <p>全部 16 种标注工具在截屏预览栏直接平铺，固定双行零抖动。支持按工具独立记忆颜色、预览内点击拖动单个标注、实时换色与 Delete 删除，并可一键套用渐变留白、圆角与自适应水印。</p>
             <ul class="feature-card__list">
               <li>直线 / 椭圆 / 批注标签 / 评审印章</li>
@@ -415,12 +415,12 @@
           </article>
 
           <article class="feature-card">
-            <div class="feature-card__icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <h3 class="feature-card__title">
+              <svg class="feature-card__svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="2" y="4" width="9" height="12" rx="2"/><rect x="13" y="4" width="9" height="12" rx="2"/><path d="M6 20h12"/>
               </svg>
-            </div>
-            <h3>多屏冻结与跨屏拼接</h3>
+              <span>多屏冻结与跨屏拼接</span>
+            </h3>
             <p>外接显示器也能顺滑操作：所有屏幕同步冻结，任意屏幕即拖即截，跨屏拖拽自动对齐 2× Retina 与 1× 外接屏分辨率无缝合图。</p>
             <ul class="feature-card__list">
               <li>任意副屏直截</li>
@@ -429,12 +429,12 @@
           </article>
 
           <article class="feature-card">
-            <div class="feature-card__icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <h3 class="feature-card__title">
+              <svg class="feature-card__svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 7v10"/><path d="m9 14 3 3 3-3"/>
               </svg>
-            </div>
-            <h3>一键自动滚动长截图</h3>
+              <span>一键自动滚动长截图</span>
+            </h3>
             <p>框选区域后一键自动滚动拼接，智能过滤吸顶/吸底栏；可随时接管微调、撤回尾帧，折叠小胶囊不挡内容。</p>
             <ul class="feature-card__list">
               <li>自动触底停止</li>
@@ -443,12 +443,12 @@
           </article>
 
           <article class="feature-card">
-            <div class="feature-card__icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <h3 class="feature-card__title">
+              <svg class="feature-card__svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/>
               </svg>
-            </div>
-            <h3>双音轨录屏与轻量 GIF</h3>
+              <span>双音轨录屏与轻量 GIF</span>
+            </h3>
             <p>支持系统声音 + 麦克风旁白单轨混音、鼠标点击波纹与拖尾轨迹、录制中步骤打点导出教程，录制完即刻剪辑导出。</p>
             <ul class="feature-card__list">
               <li>微信/飞书通用立体声</li>
@@ -457,12 +457,12 @@
           </article>
 
           <article class="feature-card">
-            <div class="feature-card__icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <h3 class="feature-card__title">
+              <svg class="feature-card__svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>
               </svg>
-            </div>
-            <h3>离线 OCR 识字与本机翻译</h3>
+              <span>离线 OCR 识字与本机翻译</span>
+            </h3>
             <p>划区即可静默识字入剪贴板，支持普通文本、代码缩进与 Markdown 表格；无需联网调用苹果本机翻译即时对照。</p>
             <ul class="feature-card__list">
               <li>二维码自动识别</li>
@@ -471,12 +471,12 @@
           </article>
 
           <article class="feature-card">
-            <div class="feature-card__icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <h3 class="feature-card__title">
+              <svg class="feature-card__svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
               </svg>
-            </div>
-            <h3>剪贴板悬浮窗与桌面贴图</h3>
+              <span>剪贴板悬浮窗与桌面贴图</span>
+            </h3>
             <p>按下 ⌥⇧V 在光标旁呼出历史剪贴板，双击即粘；截图与剪贴板图片一键置顶贴在桌面，滚轮调透明、支持鼠标穿透。</p>
             <ul class="feature-card__list">
               <li>密码条目自动忽略</li>
@@ -485,12 +485,12 @@
           </article>
 
           <article class="feature-card feature-card--wide">
-            <div class="feature-card__icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <h3 class="feature-card__title">
+              <svg class="feature-card__svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
               </svg>
-            </div>
-            <h3>项目物料集：从随手截到整套文档一键交付</h3>
+              <span>项目物料集：从随手截到整套文档一键交付</span>
+            </h3>
             <p>做一个汇报、写一篇教程或整理一期需求？开启对应项目物料集，期间全部截图、长图与录屏自动归类（编辑器定稿自动替换草稿），拖拽排序与行内备注后一键导出规范编号文件夹、ZIP 与 Markdown 清单。</p>
             <ul class="feature-card__list">
               <li>4 种命名规范预设</li>
@@ -506,7 +506,6 @@
     <section class="section" id="scenarios">
       <div class="container">
         <div class="section-head">
-          <span class="eyebrow">Everyday Workflows</span>
           <h2>无论你是日常办公、写作还是研发设计，上手即顺手</h2>
           <p>通用高频需求优先，每条路径都尽量缩短到两三步，不打断当下思路。</p>
         </div>
@@ -547,7 +546,6 @@
     <section class="section section--tint" id="specs">
       <div class="container">
         <div class="section-head">
-          <span class="eyebrow">Privacy &amp; Speed</span>
           <h2>本地离线优先，快捷键肌肉记忆零负担</h2>
           <p>全栈 Swift + AppKit / ScreenCaptureKit / Vision 原生编写，无 Electron 内存开销，所有数据只留在你的 Mac 上。</p>
         </div>
@@ -616,7 +614,6 @@
     <section class="section" id="download">
       <div class="container">
         <div class="download-box">
-          <span class="eyebrow">Free &amp; Open Source</span>
           <h2>即刻下载拾屏，让每次截屏都顺手</h2>
           <p>下载 DMG 拖入「应用程序」即可使用，无需登录注册。首次打开若遇 macOS 提示，右键选择「打开」或在「隐私与安全性」中点击仍要打开即可。</p>
 
