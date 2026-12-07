@@ -8,7 +8,9 @@
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./tokens.css">
+  <link rel="stylesheet" href="./base.css">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -40,22 +42,20 @@
   </header>
 
   <main id="top">
-    <!-- Hero: Stage with interactive Capture Mode Dock -->
     <section class="hero">
-      <canvas class="hero__field" id="ascii-field" aria-hidden="true"></canvas>
       <div class="container hero__inner">
         <div class="hero__copy">
-          <h1 class="hero__title">一屏完成截图、长截图与录屏</h1>
+          <h1 class="hero__title">一屏完成截图、<br><span>长截图与录屏</span></h1>
           <p class="lead hero__lead">专为 macOS 打造的零依赖本地菜单栏工具，一屏直达标注、长截图、离线翻译与双音轨录屏。</p>
 
           <div class="hero__download">
             <div class="arch-switch" role="group" aria-label="选择 Mac 芯片架构">
               <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
-                <span>Apple Silicon (M 系列)</span>
+                <span>Apple Silicon</span>
                 <span class="arch-switch__tag" data-arch-size="arm64">1.8 MB</span>
               </button>
               <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
-                <span>通用版 (M 系列 + Intel)</span>
+                <span>通用版 · M + Intel</span>
                 <span class="arch-switch__tag" data-arch-size="universal">3.2 MB</span>
               </button>
             </div>
@@ -65,7 +65,10 @@
                 class="key key--primary"
                 data-download-dmg
                 href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg"
-              >免费下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.8</span>）</a>
+              >
+                <span>免费下载 <span data-arch-short>M 系列</span> DMG</span>
+                <span class="download-arrow" aria-hidden="true"></span>
+              </a>
               <a
                 class="key"
                 href="https://github.com/Maolipeng/capture-air"
@@ -73,61 +76,77 @@
                 rel="noopener"
               >GitHub 源码</a>
             </div>
+            <p class="hero__compat"><span data-version>v0.1.8</span> · macOS 14.0+ · 免费开源</p>
           </div>
         </div>
 
-        <figure class="cut workbench" aria-label="捕捉模式交互预览">
+        <figure class="workbench" aria-label="捕捉模式交互预览">
           <div class="workbench__head">
-            <span class="workbench__label">按下 ⌥⇧A 呼出顶部模式切换条（支持数字键 1 至 5 实时体验）</span>
-            <kbd class="kbd">⌥⇧A</kbd>
+            <span class="workbench__label">拾屏 · 模式预览</span>
+            <span class="workbench__shortcut">应用内唤起 <kbd class="kbd">⌥⇧A</kbd></span>
           </div>
 
           <div class="dock-tray" role="tablist" aria-label="切换捕捉模式">
-            <button class="dock-key" type="button" role="tab" aria-selected="true" data-mode="region">
+            <button class="dock-key" type="button" role="tab" aria-selected="true" id="mode-tab-region" aria-controls="mode-stage" data-mode="region">
               <span class="dock-key__num">1</span>
               <span>截图</span>
             </button>
-            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="scroll">
+            <button class="dock-key" type="button" role="tab" aria-selected="false" id="mode-tab-scroll" aria-controls="mode-stage" data-mode="scroll">
               <span class="dock-key__num">2</span>
               <span>长截图</span>
             </button>
-            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="record">
+            <button class="dock-key" type="button" role="tab" aria-selected="false" id="mode-tab-record" aria-controls="mode-stage" data-mode="record">
               <span class="dock-key__num">3</span>
               <span>录屏</span>
             </button>
-            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="gif">
+            <button class="dock-key" type="button" role="tab" aria-selected="false" id="mode-tab-gif" aria-controls="mode-stage" data-mode="gif">
               <span class="dock-key__num">4</span>
               <span>GIF</span>
             </button>
-            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="ocr">
+            <button class="dock-key" type="button" role="tab" aria-selected="false" id="mode-tab-ocr" aria-controls="mode-stage" data-mode="ocr">
               <span class="dock-key__num">5</span>
               <span>提取文字</span>
             </button>
           </div>
 
-          <div class="workbench__stage" id="mode-stage" role="tabpanel">
+          <div class="workbench__stage" id="mode-stage" role="tabpanel" aria-labelledby="mode-tab-region" tabindex="0">
+            <div class="capture-preview" id="capture-preview" data-mode="region" aria-hidden="true">
+              <img class="capture-preview__image" src="./capture-preview.webp" alt="" width="1280" height="720" fetchpriority="high">
+              <div class="capture-preview__document">
+                <img src="./capture-preview.webp" alt="" width="1280" height="720">
+                <strong>冰川湖观测记录</strong>
+                <span>湖面平静，能见度良好。</span>
+                <span>Glacial Lake Field Notes</span>
+                <span>Clear skies over the glacial lake.</span>
+              </div>
+              <div class="capture-preview__selection">
+                <span class="capture-preview__corner"></span>
+                <span class="capture-preview__corner"></span>
+                <span class="capture-preview__corner"></span>
+                <span class="capture-preview__corner"></span>
+                <span class="capture-preview__label" id="preview-label">区域选取</span>
+              </div>
+            </div>
             <div class="stage-top">
               <span class="stage-title" id="stage-title">区域截图与就地标注</span>
               <span class="stage-key" id="stage-key">首击即起框 / 11 种工具 / ⌘C 复制</span>
             </div>
             <p class="stage-desc" id="stage-desc">定格当前屏幕，拖动直接起框。内置 2× 圆形局部放大镜、聚光灯、自动序号与实色遮盖，支持先框选再无缝切到长截图、录屏或提取文字。</p>
-            <ul class="stage-specs" id="stage-specs">
-              <li>刘海屏自动避让，状态栏固定宽度零跳动</li>
-              <li>8 套渐变美化背景、水印与 Display P3 色域</li>
-              <li>Retina 1x / 2x 一键切换，支持复制路径与 Markdown</li>
-              <li>双击选区直接复制，右下角缩略浮窗可拖进聊天软件</li>
-            </ul>
-          </div>
-
-          <div class="workbench__foot">
-            <span>更多菜单可直达窗口截图、全屏录屏、演示画板、屏幕取色、像素测量与实时画中画镜像，位置与按钮均可定制</span>
-            <span class="mono">Esc 退出</span>
+            <details class="stage-details">
+              <summary>查看模式细节</summary>
+              <ul class="stage-specs" id="stage-specs">
+                <li>刘海屏自动避让，状态栏固定宽度零跳动</li>
+                <li>8 套渐变美化背景、水印与 Display P3 色域</li>
+                <li>Retina 1x / 2x 一键切换，支持复制路径与 Markdown</li>
+                <li>双击选区直接复制，右下角缩略浮窗可拖进聊天软件</li>
+              </ul>
+            </details>
           </div>
         </figure>
       </div>
     </section>
 
-    <!-- Capabilities Switcher -->
+
     <section class="section" id="capabilities">
       <div class="container">
         <div class="section-head">
@@ -136,15 +155,15 @@
         </div>
 
         <div class="cap-tabs" role="tablist" aria-label="核心能力分类">
-          <button class="cap-tab" type="button" role="tab" aria-selected="true" data-cap="annotate">捕捉与 Studio 编辑</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="scroll">滚动长截图</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="record">双音轨录屏与步骤稿</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="ocr">OCR、脱敏与离线翻译</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="library">多贴图与本地资料库</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" data-cap="dev">研发验收与演示工具</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="true" id="cap-tab-annotate" aria-controls="cap-panel-annotate" data-cap="annotate">捕捉与 Studio 编辑</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-scroll" aria-controls="cap-panel-scroll" data-cap="scroll">滚动长截图</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-record" aria-controls="cap-panel-record" data-cap="record">双音轨录屏与步骤稿</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-ocr" aria-controls="cap-panel-ocr" data-cap="ocr">OCR、脱敏与离线翻译</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-library" aria-controls="cap-panel-library" data-cap="library">多贴图与本地资料库</button>
+          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-dev" aria-controls="cap-panel-dev" data-cap="dev">研发验收与演示工具</button>
         </div>
 
-        <div class="cut cap-panel" id="cap-panel-annotate" role="tabpanel">
+        <div class="cut cap-panel" id="cap-panel-annotate" role="tabpanel" aria-labelledby="cap-tab-annotate" tabindex="0">
           <div class="cap-panel__summary">
             <h3>11 种源像素级标注与智能缩放 Studio 编辑器</h3>
             <p>打开自动匹配最佳缩放（常规图完整居中、超长图自动适宽），支持捏合缩放、空格平移、一键对比原图与折叠侧栏，所有标注保留独立源像素图层。</p>
@@ -158,7 +177,7 @@
           </ul>
         </div>
 
-        <div class="cut cap-panel" id="cap-panel-scroll" role="tabpanel" hidden>
+        <div class="cut cap-panel" id="cap-panel-scroll" role="tabpanel" aria-labelledby="cap-tab-scroll" tabindex="0" hidden>
           <div class="cap-panel__summary">
             <h3>防错且所见即所得的滚动长截图</h3>
             <p>自动分析顶部导航栏与底部悬浮栏并剔除重复粘性区域，面对长文档、代码仓库与网页评论区依然保持平滑接缝。</p>
@@ -172,7 +191,7 @@
           </ul>
         </div>
 
-        <div class="cut cap-panel" id="cap-panel-record" role="tabpanel" hidden>
+        <div class="cut cap-panel" id="cap-panel-record" role="tabpanel" aria-labelledby="cap-tab-record" tabindex="0" hidden>
           <div class="cap-panel__summary">
             <h3>双音轨混音、鼠标轨迹与一键复制</h3>
             <p>支持 MP4 与 GIF 录制，所有声音与鼠标轨迹开关均可在录屏前控制台和录屏中悬浮条实时切换，停录后直接 ⌘C 粘贴发给同事。</p>
@@ -186,7 +205,7 @@
           </ul>
         </div>
 
-        <div class="cut cap-panel" id="cap-panel-ocr" role="tabpanel" hidden>
+        <div class="cut cap-panel" id="cap-panel-ocr" role="tabpanel" aria-labelledby="cap-tab-ocr" tabindex="0" hidden>
           <div class="cap-panel__summary">
             <h3>零上传本机 OCR、脱敏与离线翻译</h3>
             <p>全部文字识别、二维码解析、密钥扫描与多语种翻译均在你的 Mac 本地运行，无需联网，敏感业务截图绝不外泄。</p>
@@ -200,7 +219,7 @@
           </ul>
         </div>
 
-        <div class="cut cap-panel" id="cap-panel-library" role="tabpanel" hidden>
+        <div class="cut cap-panel" id="cap-panel-library" role="tabpanel" aria-labelledby="cap-tab-library" tabindex="0" hidden>
           <div class="cap-panel__summary">
             <h3>多贴图、剪贴板悬浮窗与 SQLite 资料库</h3>
             <p>截图与复制过的片段不再散落桌面。按 ⌥⇧V 呼出可拖动剪贴板悬浮窗，配合本地 SQLite 资料库按图片文字瞬间找回旧截图。</p>
@@ -214,7 +233,7 @@
           </ul>
         </div>
 
-        <div class="cut cap-panel" id="cap-panel-dev" role="tabpanel" hidden>
+        <div class="cut cap-panel" id="cap-panel-dev" role="tabpanel" aria-labelledby="cap-tab-dev" tabindex="0" hidden>
           <div class="cap-panel__summary">
             <h3>为研发、测试与线上演示打磨的专业工具</h3>
             <p>把日常高频但零散的小工具整合进同一套原生快捷键体系，减少在五六个菜单栏应用间来回切换的干扰。</p>
@@ -302,7 +321,7 @@
     <section class="section" id="specs">
       <div class="container">
         <div class="section-head">
-          <h2>系统要求、隐私边界与快捷键</h2>
+          <h2><span>系统要求、</span><span>隐私边界</span><span>与快捷键</span></h2>
           <p class="lead section-head__lead">所有权限均按需申请，默认零联网、无账号、无云同步，你可以放心截取任意工作与内部系统画面。</p>
         </div>
 
@@ -419,7 +438,7 @@
       </div>
     </section>
 
-    <!-- Graphite Closing Download Band -->
+
     <section class="download-band" id="download">
       <div class="container download-band__grid">
         <div class="download-band__copy">
@@ -442,12 +461,12 @@
               class="key key--primary"
               data-download-dmg
               href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg"
-            >下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.8</span>）</a>
+            ><span>下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.8</span>）</span></a>
             <a
               class="key key--graphite"
               data-download-zip
               href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.zip"
-            >下载 <span data-arch-short>M 系列</span> ZIP</a>
+            ><span>下载 <span data-arch-short>M 系列</span> ZIP</span></a>
             <a
               class="key key--graphite"
               href="https://github.com/Maolipeng/capture-air/releases"
@@ -573,6 +592,16 @@
       };
 
       const dockBtns = Array.from(document.querySelectorAll('.dock-key'));
+      const modeStage = document.getElementById('mode-stage');
+      const preview = document.getElementById('capture-preview');
+      const previewLabel = document.getElementById('preview-label');
+      const previewLabels = {
+        region: '区域选取',
+        scroll: '滚动捕捉',
+        record: '录制区域',
+        gif: 'GIF 录制',
+        ocr: '选取文字'
+      };
       const stageTitle = document.getElementById('stage-title');
       const stageKey = document.getElementById('stage-key');
       const stageDesc = document.getElementById('stage-desc');
@@ -582,37 +611,61 @@
         const data = modes[key];
         if (!data) return;
         dockBtns.forEach((btn) => {
-          btn.setAttribute('aria-selected', String(btn.dataset.mode === key));
+          const active = btn.dataset.mode === key;
+          btn.setAttribute('aria-selected', String(active));
+          btn.tabIndex = active ? 0 : -1;
         });
+        modeStage.setAttribute('aria-labelledby', `mode-tab-${key}`);
+        preview.dataset.mode = key;
+        previewLabel.textContent = previewLabels[key];
         stageTitle.textContent = data.title;
         stageKey.textContent = data.key;
         stageDesc.textContent = data.desc;
         stageSpecs.innerHTML = data.specs.map((item) => `<li>${item}</li>`).join('');
       }
 
-      dockBtns.forEach((btn) => {
-        btn.addEventListener('click', () => selectMode(btn.dataset.mode));
-      });
+      function bindTabs(tabs, activate) {
+        tabs.forEach((tab, index) => {
+          tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
+          tab.addEventListener('click', () => activate(tab));
+          tab.addEventListener('keydown', (event) => {
+            const positions = {
+              ArrowLeft: (index + tabs.length - 1) % tabs.length,
+              ArrowRight: (index + 1) % tabs.length,
+              Home: 0,
+              End: tabs.length - 1
+            };
+            const next = tabs[positions[event.key]];
+            if (!next) return;
+            event.preventDefault();
+            activate(next);
+            next.focus();
+          });
+        });
+      }
+
+      bindTabs(dockBtns, (btn) => selectMode(btn.dataset.mode));
 
       const digitMap = { '1': 'region', '2': 'scroll', '3': 'record', '4': 'gif', '5': 'ocr' };
       document.addEventListener('keydown', (e) => {
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        const tag = document.activeElement?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-        if (digitMap[e.key]) selectMode(digitMap[e.key]);
+        const focused = document.activeElement;
+        if (focused?.matches('input, textarea, select, [contenteditable]')) return;
+        if (!digitMap[e.key]) return;
+        selectMode(digitMap[e.key]);
+        if (dockBtns.includes(focused)) {
+          dockBtns.find((btn) => btn.dataset.mode === digitMap[e.key]).focus();
+        }
       });
 
       // 2. Capability section tab switcher
       const capTabs = Array.from(document.querySelectorAll('.cap-tab'));
-      capTabs.forEach((tab) => {
-        tab.addEventListener('click', () => {
-          const target = tab.dataset.cap;
-          capTabs.forEach((t) => {
-            const active = t.dataset.cap === target;
-            t.setAttribute('aria-selected', String(active));
-            const panel = document.getElementById(`cap-panel-${t.dataset.cap}`);
-            if (panel) panel.hidden = !active;
-          });
+      bindTabs(capTabs, (selected) => {
+        capTabs.forEach((tab) => {
+          const active = tab === selected;
+          tab.setAttribute('aria-selected', String(active));
+          tab.tabIndex = active ? 0 : -1;
+          document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
         });
       });
 
@@ -724,98 +777,6 @@
         })
         .catch(() => {});
 
-      // 5. Cobalt ASCII Field background on 8x16 cell grid (pauses off-screen & reduced motion)
-      const canvas = document.getElementById('ascii-field');
-      if (canvas && canvas.getContext) {
-        const ctx = canvas.getContext('2d');
-        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const styles = getComputedStyle(document.documentElement);
-        const colors = [
-          styles.getPropertyValue('--color-glyph-1').trim(),
-          styles.getPropertyValue('--color-glyph-2').trim(),
-          styles.getPropertyValue('--color-glyph-3').trim(),
-          styles.getPropertyValue('--color-glyph-4').trim()
-        ];
-        const glyphs = ['.', ':', '+', 'x', '#'];
-        const cellW = 16;
-        const cellH = 22;
-        let width = 0;
-        let height = 0;
-        let dpr = 1;
-        let visible = true;
-        let pointerX = -999;
-        let pointerY = -999;
-        let phase = 0;
-
-        function resize() {
-          const rect = canvas.getBoundingClientRect();
-          dpr = Math.min(window.devicePixelRatio || 1, 2);
-          width = rect.width;
-          height = rect.height;
-          canvas.width = Math.max(1, Math.floor(width * dpr));
-          canvas.height = Math.max(1, Math.floor(height * dpr));
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.font = '400 11px "JetBrains Mono", ui-monospace, monospace';
-          ctx.textBaseline = 'top';
-          draw(phase);
-        }
-
-        function draw(t) {
-          ctx.clearRect(0, 0, width, height);
-          const cols = Math.ceil(width / cellW);
-          const rows = Math.ceil(height / cellH);
-          for (let r = 0; r < rows; r++) {
-            const y = r * cellH;
-            for (let c = 0; c < cols; c++) {
-              const x = c * cellW;
-              // Keep the left text column calm and clean; concentrate cobalt field toward the right workbench
-              const xRatio = x / Math.max(1, width);
-              if (xRatio < 0.42) continue;
-              const wave = Math.sin(c * 0.22 + t * 0.6) * Math.cos(r * 0.28 - t * 0.4);
-              const dx = x - pointerX;
-              const dy = y - pointerY;
-              const lens = Math.exp(-(dx * dx + dy * dy) / 28000) * 0.65;
-              const intensity = (wave * 0.5 + 0.5) * (xRatio - 0.35) + lens;
-              if (intensity < 0.22) continue;
-              const level = Math.min(3, Math.floor(intensity * 3.6));
-              ctx.fillStyle = colors[level] || colors[0];
-              ctx.fillText(glyphs[Math.min(glyphs.length - 1, level)], x, y);
-            }
-          }
-        }
-
-        const hero = canvas.parentElement;
-        if (hero && 'IntersectionObserver' in window) {
-          new IntersectionObserver((entries) => {
-            visible = entries[0].isIntersecting;
-          }).observe(hero);
-          hero.addEventListener('pointermove', (e) => {
-            const rect = canvas.getBoundingClientRect();
-            pointerX = e.clientX - rect.left;
-            pointerY = e.clientY - rect.top;
-          });
-          hero.addEventListener('pointerleave', () => {
-            pointerX = -999;
-            pointerY = -999;
-          });
-        }
-
-        window.addEventListener('resize', resize, { passive: true });
-        resize();
-
-        if (!reduced) {
-          let last = 0;
-          function loop(now) {
-            if (visible && now - last > 33) {
-              last = now;
-              phase += 0.04;
-              draw(phase);
-            }
-            requestAnimationFrame(loop);
-          }
-          requestAnimationFrame(loop);
-        }
-      }
     })();
   </script>
 </body>
