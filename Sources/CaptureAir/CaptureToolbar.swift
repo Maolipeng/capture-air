@@ -146,8 +146,8 @@ struct CaptureToolbar: View {
                     Circle()
                         .fill(Color(nsColor: state.color.nsColor))
                         .frame(width: 15, height: 15)
-                        .overlay(Circle().strokeBorder(.white.opacity(0.82), lineWidth: 1.2))
-                        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.28), lineWidth: 1.2))
+                        .shadow(color: .black.opacity(0.20), radius: 2, y: 1)
                 }
                 .frame(width: 30, height: 30)
                 .background(showStylePopover ? Color.primary.opacity(0.08) : .clear,

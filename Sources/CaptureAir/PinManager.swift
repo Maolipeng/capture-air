@@ -50,8 +50,9 @@ final class PinManager: NSObject, NSWindowDelegate {
         let panel = NSPanel(
             contentRect: rect,
             styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
-            backing: .buffered, defer: false, screen: screen
+            backing: .buffered, defer: false
         )
+        panel.setFrame(rect, display: true)
         panel.title = "置顶贴图"
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
@@ -68,6 +69,7 @@ final class PinManager: NSObject, NSWindowDelegate {
         contentView.onOpenEditor = { [weak self] in self?.openEditor(id: id) }
         contentView.onRecognize = { [weak self] in self?.recognize(id: id) }
         contentView.onSetOpacity = { [weak self] alpha in self?.setOpacity(id: id, alpha: alpha) }
+        contentView.onCycleOpacity = { [weak self] in self?.cycleOpacity(id: id) }
         contentView.onToggleGhost = { [weak self] in self?.toggleGhost(id: id) }
         contentView.onToggleCollapse = { [weak self] in self?.toggleCollapse(id: id) }
         contentView.onClose = { [weak self] in self?.closePin(id: id) }
@@ -140,6 +142,13 @@ final class PinManager: NSObject, NSWindowDelegate {
         entry.panel.alphaValue = min(max(alpha, 0.25), 1.0)
     }
 
+    private func cycleOpacity(id: UUID) {
+        guard let entry = panels[id] else { return }
+        let current = entry.panel.alphaValue
+        let next: CGFloat = current > 0.85 ? 0.72 : (current > 0.6 ? 0.45 : 1.0)
+        entry.panel.alphaValue = next
+    }
+
     private func toggleGhost(id: UUID) {
         guard let entry = panels[id] else { return }
         entry.isGhost.toggle()
@@ -197,21 +206,118 @@ private final class PinImageView: NSImageView {
     var onOpenEditor: (() -> Void)?
     var onRecognize: (() -> Void)?
     var onSetOpacity: ((CGFloat) -> Void)?
+    var onCycleOpacity: (() -> Void)?
     var onToggleGhost: (() -> Void)?
     var onToggleCollapse: (() -> Void)?
     var onClose: (() -> Void)?
     var onZoom: ((CGFloat) -> Void)?
+
+    private var hoverBar: NSVisualEffectView?
+    private var tracking: NSTrackingArea?
 
     init(image: CGImage, logicalSize: CGSize) {
         super.init(frame: CGRect(origin: .zero, size: logicalSize))
         self.image = NSImage(cgImage: image, size: logicalSize)
         self.imageScaling = .scaleProportionallyUpOrDown
         setAccessibilityLabel("置顶截图")
+        setupHoverBar()
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeAlways, .mouseEnteredAndExited], owner: self)
+        addTrackingArea(area)
+        tracking = area
+        super.updateTrackingAreas()
+    }
+
+    override func layout() {
+        super.layout()
+        guard let hoverBar else { return }
+        let barSize = CGSize(width: 126, height: 28)
+        let show = bounds.width >= 134 && bounds.height >= 54
+        hoverBar.isHidden = !show
+        hoverBar.frame = CGRect(
+            x: ((bounds.width - barSize.width) / 2).rounded(),
+            y: 8,
+            width: barSize.width,
+            height: barSize.height
+        )
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.14
+            hoverBar?.animator().alphaValue = 1
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.18
+            hoverBar?.animator().alphaValue = 0
+        }
+    }
+
+    private func setupHoverBar() {
+        let bar = NSVisualEffectView()
+        bar.material = .hudWindow
+        bar.blendingMode = .withinWindow
+        bar.state = .active
+        bar.appearance = NSAppearance(named: .darkAqua)
+        bar.wantsLayer = true
+        bar.layer?.cornerRadius = 14
+        bar.layer?.masksToBounds = true
+        bar.layer?.borderWidth = 0.75
+        bar.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        bar.alphaValue = 0
+
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 4
+        stack.edgeInsets = NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let specs: [(String, String, Selector)] = [
+            ("doc.on.doc", "复制图片", #selector(handleCopy)),
+            ("circle.lefthalf.filled", "切换透明度 (100% / 72% / 45%)", #selector(handleCycleOpacity)),
+            ("hand.raised.slash", "开启鼠标穿透（走查模式）", #selector(handleGhost)),
+            ("xmark", "关闭贴图", #selector(handleClose))
+        ]
+        for (symbol, tip, action) in specs {
+            let btn = NSButton()
+            btn.isBordered = false
+            btn.bezelStyle = .inline
+            btn.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
+                .withSymbolConfiguration(.init(pointSize: 11.5, weight: .semibold))
+            btn.contentTintColor = .white
+            btn.toolTip = tip
+            btn.target = self
+            btn.action = action
+            btn.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                btn.widthAnchor.constraint(equalToConstant: 24),
+                btn.heightAnchor.constraint(equalToConstant: 24)
+            ])
+            stack.addArrangedSubview(btn)
+        }
+
+        bar.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: bar.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bar.bottomAnchor)
+        ])
+        addSubview(bar)
+        self.hoverBar = bar
+    }
+
+    @objc private func handleCycleOpacity() { onCycleOpacity?() }
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {

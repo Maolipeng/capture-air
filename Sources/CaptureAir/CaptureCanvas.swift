@@ -36,12 +36,19 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     var onMirrorWindow: ((WindowTarget) -> Void)?
     var onColorPicked: ((SampledColor, ColorCopyFormat) -> Void)?
     var onMeasureCopied: ((String) -> Void)?
+    var onStartWhiteboard: (() -> Void)?
+    var onStartDelayRegion3s: (() -> Void)?
+    var onSilentOCRRegion: ((ImageDocument) -> Void)?
+    var onOpenLibrary: (() -> Void)?
+    var onOpenSettings: (() -> Void)?
+    var onModeDockOriginRatioChanged: ((CGPoint) -> Void)?
 
     private var selectsScrollRegion: Bool
     private var recordRegionFormat: RecordingFormat?
     private var selectsMirrorRegion: Bool
     private var selectsMirrorWindow: Bool
     private var selectsOCRRegion = false
+    private var selectsSilentOCRRegion = false
     private let desktopImage: NSImage
     private let targets: [WindowTarget]
     private var stage: Stage
@@ -60,6 +67,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var mousePosition: CGPoint?
     private var colorFormat: ColorCopyFormat
     private let topSafeInset: CGFloat
+    private let showModeDock: Bool
+    private let modeDockPosition: CaptureModeDockPosition
     private var measureStart: CGPoint?
     private var measureEnd: CGPoint?
     private var modeDockCustomOrigin: CGPoint?
@@ -74,7 +83,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var scaleX: CGFloat { CGFloat(document.sourceImage.width) / max(1, sourceViewRect.width) }
     private var scaleY: CGFloat { CGFloat(document.sourceImage.height) / max(1, sourceViewRect.height) }
     private var modeDockTopY: CGFloat { max(14, topSafeInset + 10) }
-    private var topBadgeY: CGFloat { modeDockTopY + max(42, modeDock.frame.height) + 12 }
+    private var topBadgeY: CGFloat {
+        if showModeDock && !modeDock.isHidden && modeDock.frame.minY < max(120, topSafeInset + 90) {
+            return modeDock.frame.maxY + 12
+        }
+        return max(16, topSafeInset + 12)
+    }
 
     init(
         snapshot: ScreenCapture.Snapshot,
@@ -83,7 +97,11 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         sourceAppVersion: String?,
         defaultScale: ExportScale,
         colorFormat: ColorCopyFormat,
-        initialSelection: CGRect? = nil
+        initialSelection: CGRect? = nil,
+        showModeDock: Bool = true,
+        modeDockPosition: CaptureModeDockPosition = .topCenter,
+        visibleModeDockTabs: [QuickCaptureTab] = QuickCaptureTab.allCases,
+        initialModeDockOriginRatio: CGPoint? = nil
     ) {
         let frame = CGRect(origin: .zero, size: snapshot.screenFrame.size)
         self.desktopImage = NSImage(cgImage: snapshot.image, size: frame.size)
@@ -103,8 +121,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         }
         self.selectsMirrorRegion = mode == .mirrorRegion
         self.selectsMirrorWindow = mode == .mirrorWindow
+        self.selectsSilentOCRRegion = mode == .silentOCR
         self.colorFormat = colorFormat
         self.topSafeInset = snapshot.topSafeInset
+        self.showModeDock = showModeDock
+        self.modeDockPosition = modeDockPosition
+        if let ratio = initialModeDockOriginRatio {
+            self.modeDockCustomOrigin = CGPoint(x: ratio.x * frame.width, y: ratio.y * frame.height)
+        }
 
         switch mode {
         case .region:
@@ -114,7 +138,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             } else {
                 stage = .selecting
             }
-        case .scrolling, .recordRegion, .recordGIF, .mirrorRegion:
+        case .scrolling, .silentOCR, .recordRegion, .recordGIF, .mirrorRegion:
             stage = .selecting
         case .window, .mirrorWindow:
             stage = .choosingWindow
@@ -129,10 +153,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
         super.init(frame: frame)
         toolbarState.exportScale = defaultScale
+        modeDockState.visibleTabs = visibleModeDockTabs
         syncModeDockState(for: mode)
         setAccessibilityLabel("截图选区")
         addSubview(toolbar)
         addSubview(modeDock)
+        modeDock.isHidden = !showModeDock
         refresh()
     }
 
@@ -325,6 +351,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             let hint: String
             if selectsScrollRegion {
                 hint = "框选可滚动的内容区域  ·  Esc 取消"
+            } else if selectsSilentOCRRegion {
+                hint = "框选文字区域，松手直接静默识别并复制  ·  Esc 取消"
             } else if selectsOCRRegion {
                 hint = "框选要提取文字 / 二维码的区域，松手即识别  ·  Esc 取消"
             } else if selectsMirrorRegion {
@@ -649,6 +677,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     } else {
                         show("请选择至少 48 × 64 点的滚动区域。")
                     }
+                } else if selectsSilentOCRRegion {
+                    var exportDoc = document
+                    exportDoc.setCropRect(toPixel(selection))
+                    onSilentOCRRegion?(exportDoc)
                 } else if selectsOCRRegion {
                     var exportDoc = document
                     exportDoc.setCropRect(toPixel(selection))
@@ -1107,14 +1139,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
     private func makeToolbar() -> NSVisualEffectView {
         let background = NSVisualEffectView()
-        background.material = .hudWindow
+        background.material = .popover
         background.blendingMode = .withinWindow
         background.state = .active
         background.wantsLayer = true
         background.layer?.cornerRadius = 12
         background.layer?.masksToBounds = true
         background.layer?.borderWidth = 1
-        background.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        background.layer?.borderColor = NSColor.separatorColor.cgColor
 
         let content = NSHostingView(rootView: CaptureToolbar(state: toolbarState) { [weak self] in self?.perform($0) })
         let size = content.fittingSize
@@ -1140,14 +1172,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
     private func makeModeDock() -> NSVisualEffectView {
         let background = NSVisualEffectView()
-        background.material = .hudWindow
+        background.material = .popover
         background.blendingMode = .withinWindow
         background.state = .active
         background.wantsLayer = true
         background.layer?.cornerRadius = 13
         background.layer?.masksToBounds = true
         background.layer?.borderWidth = 1
-        background.layer?.borderColor = NSColor.white.withAlphaComponent(0.20).cgColor
+        background.layer?.borderColor = NSColor.separatorColor.cgColor
 
         let content = NSHostingView(rootView: CaptureModeDock(
             state: modeDockState,
@@ -1172,7 +1204,17 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         let size = modeDock.frame.size
         let margin: CGFloat = 10
         let minY = max(margin, topSafeInset + 8)
-        let rawOrigin = modeDockCustomOrigin ?? CGPoint(x: bounds.midX - size.width / 2, y: modeDockTopY)
+        let defaultOrigin: CGPoint = switch modeDockPosition {
+        case .topCenter:
+            CGPoint(x: bounds.midX - size.width / 2, y: modeDockTopY)
+        case .topLeft:
+            CGPoint(x: margin + 8, y: modeDockTopY)
+        case .topRight:
+            CGPoint(x: bounds.maxX - size.width - margin - 8, y: modeDockTopY)
+        case .bottomCenter:
+            CGPoint(x: bounds.midX - size.width / 2, y: bounds.maxY - size.height - 28)
+        }
+        let rawOrigin = modeDockCustomOrigin ?? defaultOrigin
         let clampedX = min(max(margin, rawOrigin.x), max(margin, bounds.maxX - size.width - margin))
         let clampedY = min(max(minY, rawOrigin.y), max(minY, bounds.maxY - size.height - margin))
         modeDock.setFrameOrigin(CGPoint(x: clampedX, y: clampedY))
@@ -1182,18 +1224,35 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         let current = modeDockCustomOrigin ?? modeDock.frame.origin
         modeDockCustomOrigin = CGPoint(x: current.x + delta.width, y: current.y + delta.height)
         positionModeDock()
+        if bounds.width > 0 && bounds.height > 0 {
+            let origin = modeDock.frame.origin
+            onModeDockOriginRatioChanged?(CGPoint(x: origin.x / bounds.width, y: origin.y / bounds.height))
+        }
+        needsDisplay = true
+    }
+
+    private func activatePrimaryDockTab(_ tab: QuickCaptureTab) {
+        if modeDockState.visibleTabs.contains(tab) {
+            modeDockState.activeTab = tab
+            modeDockState.secondaryLabel = nil
+        } else {
+            modeDockState.activeTab = nil
+            modeDockState.secondaryLabel = tab.title
+        }
     }
 
     private func syncModeDockState(for mode: CaptureMode) {
         switch mode {
         case .region:
-            modeDockState.activeTab = .region; modeDockState.secondaryLabel = nil
+            activatePrimaryDockTab(.region)
         case .scrolling:
-            modeDockState.activeTab = .scrolling; modeDockState.secondaryLabel = nil
+            activatePrimaryDockTab(.scrolling)
+        case .silentOCR:
+            activatePrimaryDockTab(.ocr)
         case .recordRegion, .recordFullScreen:
-            modeDockState.activeTab = .recordMP4; modeDockState.secondaryLabel = nil
+            activatePrimaryDockTab(.recordMP4)
         case .recordGIF:
-            modeDockState.activeTab = .recordGIF; modeDockState.secondaryLabel = nil
+            activatePrimaryDockTab(.recordGIF)
         case .window:
             modeDockState.activeTab = nil; modeDockState.secondaryLabel = "窗口截图"
         case .fullScreen:
@@ -1215,6 +1274,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         selectsMirrorRegion = false
         selectsMirrorWindow = false
         selectsOCRRegion = false
+        selectsSilentOCRRegion = false
     }
 
     private func switchMode(_ action: QuickCaptureSwitchAction) {
@@ -1236,15 +1296,13 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         resetModeFlags()
         switch action {
         case .tab(.region):
-            modeDockState.activeTab = .region
-            modeDockState.secondaryLabel = nil
+            activatePrimaryDockTab(.region)
             if existingSelection == nil {
                 selection = nil
                 stage = .selecting
             }
         case .tab(.scrolling):
-            modeDockState.activeTab = .scrolling
-            modeDockState.secondaryLabel = nil
+            activatePrimaryDockTab(.scrolling)
             if let rect = existingSelection, rect.width >= 48, rect.height >= 64 {
                 onScrollRegion?(rect)
                 return
@@ -1253,8 +1311,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection = nil
             stage = .selecting
         case .tab(.recordMP4):
-            modeDockState.activeTab = .recordMP4
-            modeDockState.secondaryLabel = nil
+            activatePrimaryDockTab(.recordMP4)
             if let rect = existingSelection, rect.width >= 64, rect.height >= 64 {
                 onRecordRegion?(rect, .mp4)
                 return
@@ -1263,8 +1320,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection = nil
             stage = .selecting
         case .tab(.recordGIF):
-            modeDockState.activeTab = .recordGIF
-            modeDockState.secondaryLabel = nil
+            activatePrimaryDockTab(.recordGIF)
             if let rect = existingSelection, rect.width >= 64, rect.height >= 64 {
                 onRecordRegion?(rect, .gif)
                 return
@@ -1273,8 +1329,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection = nil
             stage = .selecting
         case .tab(.ocr):
-            modeDockState.activeTab = .ocr
-            modeDockState.secondaryLabel = nil
+            activatePrimaryDockTab(.ocr)
             if let rect = existingSelection {
                 var exportDoc = document
                 exportDoc.setCropRect(toPixel(rect))
@@ -1296,6 +1351,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             capturedWindowImage = nil
             selection = bounds
             stage = .editing
+        case .recordFullScreen:
+            onRecordRegion?(bounds, .mp4)
+            return
+        case .delayRegion3s:
+            onStartDelayRegion3s?()
+            return
         case .colorPicker:
             modeDockState.activeTab = nil
             modeDockState.secondaryLabel = "屏幕取色"
@@ -1306,6 +1367,9 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             modeDockState.secondaryLabel = "像素测量"
             selection = nil
             stage = .measuring
+        case .whiteboard:
+            onStartWhiteboard?()
+            return
         case .mirrorRegion:
             modeDockState.activeTab = nil
             modeDockState.secondaryLabel = "区域镜像"
@@ -1323,6 +1387,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection = nil
             stage = .choosingWindow
             if let pt = mousePosition { updateHoveredWindow(at: pt) }
+        case .openLibrary:
+            onOpenLibrary?()
+            return
+        case .openSettings:
+            onOpenSettings?()
+            return
         case .cancel:
             break
         }
@@ -1331,6 +1401,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
     private func refresh() {
         toolbar.isHidden = stage != .editing
+        modeDock.isHidden = !showModeDock
         toolbarState.canUndo = document.canUndo
         toolbarState.canRedo = document.canRedo
         modeDockState.isDimmed = drag != nil

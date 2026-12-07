@@ -46,10 +46,15 @@ enum QuickCaptureSwitchAction {
     case tab(QuickCaptureTab)
     case window
     case fullScreen
+    case recordFullScreen
+    case delayRegion3s
     case colorPicker
     case measure
+    case whiteboard
     case mirrorRegion
     case mirrorWindow
+    case openLibrary
+    case openSettings
     case cancel
 }
 
@@ -58,6 +63,7 @@ enum QuickCaptureSwitchAction {
 final class CaptureModeDockState {
     var activeTab: QuickCaptureTab? = .region
     var secondaryLabel: String? = nil
+    var visibleTabs: [QuickCaptureTab] = QuickCaptureTab.allCases
     var isDimmed = false
 }
 
@@ -75,7 +81,7 @@ struct CaptureModeDock: View {
             DragGripHandle(onDragDelta: onDragDelta)
                 .help("拖动移动模式切换条")
 
-            ForEach(QuickCaptureTab.allCases) { tab in
+            ForEach(state.visibleTabs) { tab in
                 tabButton(tab)
             }
 
@@ -84,12 +90,29 @@ struct CaptureModeDock: View {
                 .padding(.horizontal, 3)
 
             Menu {
+                let hiddenPrimary = QuickCaptureTab.allCases.filter { !state.visibleTabs.contains($0) }
+                if !hiddenPrimary.isEmpty {
+                    Section("已折叠的常用模式") {
+                        ForEach(hiddenPrimary) { tab in
+                            Button { onAction(.tab(tab)) } label: {
+                                Label("\(tab.title) (\(tab.shortcutDigit))", systemImage: tab.icon)
+                            }
+                        }
+                    }
+                    Divider()
+                }
                 Section("更多捕捉模式") {
                     Button { onAction(.window) } label: {
                         Label("窗口截图", systemImage: "macwindow")
                     }
                     Button { onAction(.fullScreen) } label: {
                         Label("全屏截图", systemImage: "rectangle.dashed")
+                    }
+                    Button { onAction(.recordFullScreen) } label: {
+                        Label("全屏录屏", systemImage: "record.circle.fill")
+                    }
+                    Button { onAction(.delayRegion3s) } label: {
+                        Label("延时 3 秒 · 区域截图", systemImage: "timer")
                     }
                 }
                 Divider()
@@ -102,12 +125,24 @@ struct CaptureModeDock: View {
                     }
                 }
                 Divider()
-                Section("实时镜像（画中画）") {
+                Section("演示与实时镜像") {
+                    Button { onAction(.whiteboard) } label: {
+                        Label("开启演示画板", systemImage: "scribble.variable")
+                    }
                     Button { onAction(.mirrorRegion) } label: {
                         Label("区域实时镜像", systemImage: "rectangle.on.rectangle")
                     }
                     Button { onAction(.mirrorWindow) } label: {
                         Label("窗口实时镜像", systemImage: "macwindow.on.rectangle")
+                    }
+                }
+                Divider()
+                Section("窗口与设置") {
+                    Button { onAction(.openLibrary) } label: {
+                        Label("资料库与历史 (⌘L)", systemImage: "tray.full")
+                    }
+                    Button { onAction(.openSettings) } label: {
+                        Label("切换条与偏好设置…", systemImage: "gearshape")
                     }
                 }
             } label: {

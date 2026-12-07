@@ -1132,7 +1132,7 @@ private struct RecordingHUDView: View {
     var body: some View {
         AirFloatingChrome(cornerRadius: 14, padding: 10) {
             HStack(spacing: 7) {
-                AirLiveDot(color: state.isPaused ? .orange : .red, pulsing: !state.isPaused && !state.isFinalizing)
+                AirLiveDot(color: state.isPaused ? AirTheme.adaptiveAmber : .red, pulsing: !state.isPaused && !state.isFinalizing)
                 Text(MediaExporter.formatShortTime(state.elapsedSeconds))
                     .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
                     .frame(width: 46, alignment: .leading)

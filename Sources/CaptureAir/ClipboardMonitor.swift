@@ -6,8 +6,10 @@ import Observation
 @Observable
 final class ClipboardMonitor {
     private(set) var isRunning = false
+    private(set) var isTemporarilyPaused = false
     private(set) var isScreenLocked = false
     private(set) var pausedBySystemPolicy = false
+    var skipSensitiveTypes = true
 
     @ObservationIgnored private let store: LibraryStore
     @ObservationIgnored private var timer: Timer?
@@ -52,15 +54,25 @@ final class ClipboardMonitor {
         pausedBySystemPolicy = false
         lastChangeCount = NSPasteboard.general.changeCount
         isRunning = true
-        timer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
+        let t = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
+        t.tolerance = 0.25
+        timer = t
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
         isRunning = false
+        isTemporarilyPaused = false
+    }
+
+    func toggleTemporaryPause() {
+        isTemporarilyPaused.toggle()
+        if !isTemporarilyPaused {
+            lastChangeCount = NSPasteboard.general.changeCount
+        }
     }
 
     /// Marks the current pasteboard write as coming from Capture Air so it won't loop back into clipboard history.
@@ -75,7 +87,7 @@ final class ClipboardMonitor {
     }
 
     private func poll() {
-        guard isRunning, !isScreenLocked else { return }
+        guard isRunning, !isTemporarilyPaused, !isScreenLocked else { return }
         let pb = NSPasteboard.general
         let current = pb.changeCount
         guard current != lastChangeCount else { return }
@@ -100,7 +112,7 @@ final class ClipboardMonitor {
 
         if !ignorePolicy {
             if types.contains(Self.internalMarkerType) { return false }
-            if !types.isDisjoint(with: Self.sensitiveTypes) { return false }
+            if skipSensitiveTypes && !types.isDisjoint(with: Self.sensitiveTypes) { return false }
         }
 
         // Prefer image data when an image is on the clipboard; otherwise capture plain text.

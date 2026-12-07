@@ -675,4 +675,46 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertFalse(LanguageDetector.containsTranslatableText("12345 - 67890"))
         XCTAssertTrue(LanguageDetector.containsTranslatableText("Hello 123"))
     }
+
+    func testClipboardPinningEditingProtectionAndSmartTextTransforms() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "capture-air-clip-pin-test-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = try LibraryStore(rootDirectory: dir)
+        let first = try store.recordClipboardText("older pinned snippet")
+        let second = try store.recordClipboardText("newer transient snippet")
+
+        // Pin the older snippet: it must float above the newer snippet.
+        try store.setClipboardPinned(id: first.id, pinned: true)
+        var fetched = try store.fetchClipboardEntries()
+        XCTAssertEqual(fetched.count, 2)
+        XCTAssertEqual(fetched[0].id, first.id)
+        XCTAssertTrue(fetched[0].isPinned)
+        XCTAssertEqual(fetched[1].id, second.id)
+
+        // Edit the pinned snippet text in place.
+        try store.updateClipboardText(id: first.id, text: "edited pinned snippet")
+        fetched = try store.fetchClipboardEntries()
+        XCTAssertEqual(fetched[0].textContent, "edited pinned snippet")
+        XCTAssertTrue(fetched[0].isPinned)
+
+        // Clearing unpinned clipboard history MUST preserve pinned entries.
+        try store.clearClipboard(includePinned: false)
+        fetched = try store.fetchClipboardEntries()
+        XCTAssertEqual(fetched.count, 1)
+        XCTAssertEqual(fetched[0].id, first.id)
+
+        // Smart text transforms
+        XCTAssertEqual(
+            ClipboardTextTransform.collapseLineBreaks("line one\n  line two  \n\nline three"),
+            "line one line two line three"
+        )
+        let pretty = ClipboardTextTransform.prettyPrintedJSON(#"{"b":2,"a":1}"#)
+        XCTAssertNotNil(pretty)
+        XCTAssertTrue(pretty?.contains("\n") == true)
+        XCTAssertNil(ClipboardTextTransform.prettyPrintedJSON("plain text"))
+        XCTAssertEqual(ClipboardTextTransform.detectedWebURL("https://github.com/Maolipeng/capture-air")?.host, "github.com")
+        XCTAssertNil(ClipboardTextTransform.detectedWebURL("not a url https://example.com"))
+    }
 }

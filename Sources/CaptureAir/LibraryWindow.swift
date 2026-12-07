@@ -50,6 +50,7 @@ final class LibraryViewModel {
     var onPinImage: ((CGImage, CGFloat) -> Void)?
     var onRecognizeImage: ((CGImage, UUID?) -> Void)?
     var onSaveCollage: ((CGImage) -> Void)?
+    var onOpenFloatingClipboard: (() -> Void)?
 
     init(store: LibraryStore, preferences: AppPreferences, clipboardMonitor: ClipboardMonitor) {
         self.store = store
@@ -355,6 +356,11 @@ private struct LibraryRootView: View {
                 Button("清空历史") { vm.clearHistory() }
                     .disabled(vm.assets.isEmpty)
             } else if vm.activeTab == .clipboard {
+                AirPrimaryCTA(title: "悬浮窗模式", icon: "macwindow.on.rectangle", height: 28, compact: true) {
+                    vm.onOpenFloatingClipboard?()
+                }
+                .help("呼出可 Pin 置顶的剪贴板悬浮窗 (⌥⇧V)")
+
                 Button {
                     if vm.clipboardMonitor.manualImportCurrentClipboard() {
                         vm.statusMessage = "已导入当前剪贴板内容"
@@ -365,7 +371,7 @@ private struct LibraryRootView: View {
                 } label: {
                     Label("导入当前剪贴板", systemImage: "square.and.arrow.down")
                 }
-                Button("清空") { vm.clearClipboard() }
+                Button("清空未置顶") { vm.clearClipboard() }
                     .disabled(vm.clipboardItems.isEmpty)
             } else if vm.activeTab == .stash {
                 Button {
@@ -446,19 +452,26 @@ private struct LibraryRootView: View {
 
     private var clipboardView: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Toggle("启用剪贴板历史（自动跳过密码管理器与锁屏状态）", isOn: Binding(
+            HStack(spacing: 12) {
+                Toggle("启用剪贴板历史", isOn: Binding(
                     get: { vm.preferences.clipboardHistoryEnabled },
                     set: { enabled in
                         vm.preferences.clipboardHistoryEnabled = enabled
                         vm.clipboardMonitor.setEnabled(enabled)
                     }
                 ))
+                Toggle("跳过密码管理器敏感标记", isOn: Binding(
+                    get: { vm.preferences.skipSensitiveClipboard },
+                    set: { enabled in
+                        vm.preferences.skipSensitiveClipboard = enabled
+                        vm.clipboardMonitor.skipSensitiveTypes = enabled
+                    }
+                ))
                 Spacer()
                 if vm.clipboardMonitor.pausedBySystemPolicy {
                     Label("系统已拒绝自动读取，可改用手动导入", systemImage: "hand.raised.fill")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(AirTheme.adaptiveAmber)
                 }
             }
             .padding(.horizontal, 14)
@@ -487,20 +500,36 @@ private struct LibraryRootView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 3) {
-                            if entry.kind == .text {
-                                Text(entry.textContent ?? "")
-                                    .lineLimit(2)
-                                    .font(.callout)
-                            } else {
-                                Text("剪贴板图片（\(vm.formatBytes(entry.byteSize))）")
-                                    .font(.callout.weight(.medium))
+                            HStack(spacing: 5) {
+                                if entry.isPinned {
+                                    Image(systemName: "pin.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(AirTheme.glacialBlue)
+                                }
+                                if entry.kind == .text {
+                                    Text(entry.textContent ?? "")
+                                        .lineLimit(2)
+                                        .font(.callout)
+                                } else {
+                                    Text("剪贴板图片（\(vm.formatBytes(entry.byteSize))）")
+                                        .font(.callout.weight(.medium))
+                                }
                             }
-                            Text(entry.createdAt, style: .relative)
-                                .font(.caption2)
+                            Text(AirTheme.compactTimestamp(entry.createdAt))
+                                .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
 
                         Spacer()
+
+                        Button {
+                            try? vm.store.setClipboardPinned(id: entry.id, pinned: !entry.isPinned)
+                            vm.reloadAll()
+                        } label: {
+                            Image(systemName: entry.isPinned ? "pin.fill" : "pin")
+                        }
+                        .controlSize(.small)
+                        .help(entry.isPinned ? "取消置顶" : "置顶常用条目")
 
                         Button("复制回剪贴板") {
                             if entry.kind == .text, let txt = entry.textContent {
@@ -803,7 +832,7 @@ private struct HistoryAssetCard: View {
                         Text("· \(app)")
                     }
                     Spacer()
-                    Text(asset.createdAt, style: .relative)
+                    Text(AirTheme.compactTimestamp(asset.createdAt))
                 }
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)

@@ -104,14 +104,19 @@ final class PresentationWhiteboard {
             snapshot: { [weak self] in self?.captureCompositeSnapshot() },
             close: { [weak self] in self?.stop() }
         ))
-        let tbSize = toolbarView.fittingSize
         toolbarView.sizingOptions = []
+        let tbSize = CGSize(width: 516, height: 50)
         let vis = screen.visibleFrame
-        let tbRect = CGRect(x: vis.midX - tbSize.width / 2, y: vis.minY + 24, width: tbSize.width, height: tbSize.height)
+        let tbRect = CGRect(
+            x: (vis.midX - tbSize.width / 2).rounded(),
+            y: (vis.minY + 28).rounded(),
+            width: tbSize.width,
+            height: tbSize.height
+        )
         let tbPanel = NSPanel(
             contentRect: tbRect,
             styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered, defer: false, screen: screen
+            backing: .buffered, defer: false
         )
         tbPanel.backgroundColor = .clear
         tbPanel.isOpaque = false
@@ -121,7 +126,9 @@ final class PresentationWhiteboard {
         tbPanel.isReleasedWhenClosed = false
         tbPanel.hidesOnDeactivate = false
         tbPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        toolbarView.frame = CGRect(origin: .zero, size: tbSize)
         tbPanel.contentView = toolbarView
+        tbPanel.setFrame(tbRect, display: true)
         tbPanel.orderFrontRegardless()
         toolbarPanel = tbPanel
     }
@@ -439,12 +446,17 @@ private struct WhiteboardToolbarView: View {
     let snapshot: () -> Void
     let close: () -> Void
 
+    @Environment(\.colorScheme) private var scheme
+    @State private var showColorPopover = false
+
     var body: some View {
+        let modeAccent = state.isClickThrough ? AirTheme.adaptiveAmber : AirTheme.glacialBlue
         AirFloatingChrome(cornerRadius: 22, padding: 8) {
             HStack(spacing: 5) {
-                AirLiveDot(color: state.isClickThrough ? .orange : AirTheme.glacialBlue, pulsing: !state.isClickThrough)
+                AirLiveDot(color: modeAccent, pulsing: !state.isClickThrough)
                 Text("画板")
                     .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
                     .padding(.trailing, 2)
 
                 Divider().frame(height: 16)
@@ -461,43 +473,81 @@ private struct WhiteboardToolbarView: View {
                     }
                 }
 
-                Menu {
-                    ForEach(AnnotationColor.allCases) { c in
-                        Button(c.title) { state.color = c }
-                    }
+                Button {
+                    showColorPopover.toggle()
                 } label: {
-                    Circle()
-                        .fill(Color(nsColor: state.color.nsColor))
-                        .overlay(Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1.2))
-                        .frame(width: 15, height: 15)
-                        .frame(width: 28, height: 28)
+                    ZStack {
+                        Circle()
+                            .fill(Color(nsColor: state.color.nsColor))
+                            .frame(width: 15, height: 15)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        scheme == .dark ? Color.white.opacity(0.75) : Color.black.opacity(0.24),
+                                        lineWidth: 1.2
+                                    )
+                            )
+                    }
+                    .frame(width: 28, height: 28)
+                    .background(
+                        showColorPopover ? Color.primary.opacity(0.10) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    )
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
+                .buttonStyle(AirPressButtonStyle())
+                .help("画笔颜色 · \(state.color.title)")
+                .popover(isPresented: $showColorPopover, arrowEdge: .top) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("画笔颜色").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        AirColorSwatchGrid(selected: state.color) { chosen in
+                            state.color = chosen
+                            showColorPopover = false
+                        }
+                    }
+                    .padding(12)
+                }
 
                 Divider().frame(height: 16)
 
                 Button(action: toggleClickThrough) {
                     Label(state.isClickThrough ? "恢复绘制" : "操作桌面", systemImage: state.isClickThrough ? "hand.draw" : "cursorarrow.click")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .frame(width: 84, height: 26)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .frame(width: 88, height: 26)
                         .background(
-                            (state.isClickThrough ? Color.orange : AirTheme.glacialBlue).opacity(0.18),
+                            modeAccent.opacity(scheme == .dark ? 0.24 : 0.14),
                             in: Capsule()
                         )
-                        .foregroundStyle(state.isClickThrough ? Color.orange : AirTheme.glacialBlue)
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(modeAccent.opacity(scheme == .dark ? 0.50 : 0.36), lineWidth: 1)
+                        )
+                        .foregroundStyle(modeAccent)
                 }
                 .buttonStyle(AirPressButtonStyle())
+                .help("切换绘制与桌面操作（Tab）")
 
-                AirIconButton(icon: "arrow.uturn.backward", title: "撤销", isDisabled: !state.canUndo, size: CGSize(width: 26, height: 26), action: undo)
+                AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !state.canUndo, size: CGSize(width: 26, height: 26), action: undo)
                 AirIconButton(icon: "trash", title: "清屏", isDisabled: !state.canUndo, size: CGSize(width: 26, height: 26), action: clear)
                 AirIconButton(icon: "camera", title: "把画板合成为截图", size: CGSize(width: 26, height: 26), action: snapshot)
-                Button("退出", action: close)
-                    .controlSize(.small)
-                    .padding(.leading, 2)
+
+                Button(action: close) {
+                    Text("退出")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.88))
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(Color.primary.opacity(scheme == .dark ? 0.14 : 0.08), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.18 : 0.14), lineWidth: 0.75)
+                        )
+                }
+                .buttonStyle(AirPressButtonStyle())
+                .help("退出演示画板 (Esc)")
+                .padding(.leading, 2)
             }
-            .padding(.horizontal, 4)
+            .frame(width: 500, height: 34)
         }
+        .fixedSize()
     }
 }

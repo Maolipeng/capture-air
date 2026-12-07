@@ -9,7 +9,7 @@ final class CaptureAirDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller.preferences.applyAppearance()
         installStandardEditMenu()
-        controller.shortcuts.start { [weak controller] in controller?.start($0) }
+        controller.shortcuts.start { [weak controller] in controller?.handleShortcut($0) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -144,11 +144,11 @@ private struct CaptureMenu: View {
         }
 
         Group {
-            ForEach(ShortcutAction.allCases, id: \.self) { action in
+            ForEach([ShortcutAction.region, .window, .scrolling, .silentOCR], id: \.self) { action in
                 Button(controller.shortcuts.unavailable.contains(action) ? action.title :
                     "\(action.title)    \(controller.shortcuts.hint(for: action))"
                 ) {
-                    controller.start(action.mode)
+                    controller.handleShortcut(action)
                 }
             }
             Button("全屏截图") { controller.start(.fullScreen) }
@@ -184,7 +184,9 @@ private struct CaptureMenu: View {
         .disabled(controller.isCapturing || controller.isRecording)
 
         Menu("演示与镜像") {
-            Button(controller.isWhiteboardActive ? "退出演示画板" : "开启屏幕画板") { controller.toggleWhiteboard() }
+            Button(controller.isWhiteboardActive ? "退出演示画板" : "开启屏幕画板    \(controller.shortcuts.hint(for: .whiteboard))") {
+                controller.toggleWhiteboard()
+            }
             Divider()
             Button("实时区域镜像…") { controller.start(.mirrorRegion) }
                 .disabled(controller.isCapturing || controller.isRecording || controller.isMirrorActive)
@@ -201,6 +203,15 @@ private struct CaptureMenu: View {
 
         Button("打开图片编辑…") { controller.openImageFile() }
         Button("快捷翻译…") { controller.openQuickTranslate() }
+
+        Divider()
+
+        Button("剪贴板悬浮窗    \(controller.shortcuts.hint(for: .clipboardPanel))") {
+            controller.toggleClipboardFloatingPanel()
+        }
+        Button("剪贴板图片一键贴图    \(controller.shortcuts.hint(for: .pinClipboard))") {
+            controller.pinImageFromClipboard()
+        }
 
         Divider()
 
@@ -242,6 +253,8 @@ struct CaptureSettings: View {
         TabView {
             generalTab
                 .tabItem { Label("通用", systemImage: "gearshape") }
+            captureTab
+                .tabItem { Label("捕捉与录屏", systemImage: "viewfinder") }
             shortcutsTab
                 .tabItem { Label("快捷键", systemImage: "command") }
             exportTab
@@ -249,7 +262,7 @@ struct CaptureSettings: View {
             libraryTab
                 .tabItem { Label("资料库与权限", systemImage: "tray.full") }
         }
-        .frame(width: 500, height: 430)
+        .frame(width: 540, height: 470)
     }
 
     private var generalTab: some View {
@@ -262,7 +275,7 @@ struct CaptureSettings: View {
 
                 Toggle("登录 macOS 时自动启动拾屏", isOn: $preferences.launchAtLogin)
                 if let err = preferences.loginItemError {
-                    Text(err).font(.caption).foregroundStyle(.orange)
+                    Text(err).font(.caption).foregroundStyle(AirTheme.adaptiveAmber)
                 }
                 Toggle("截图完成后显示角落快捷拖拽浮窗", isOn: $preferences.quickOverlayEnabled)
             }
@@ -272,6 +285,49 @@ struct CaptureSettings: View {
                 }
                 .pickerStyle(.segmented)
             }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var captureTab: some View {
+        Form {
+            Section("截图模式切换条") {
+                Toggle("截图时显示快捷模式切换条", isOn: $preferences.showCaptureModeDock)
+
+                if preferences.showCaptureModeDock {
+                    Picker("默认停靠位置", selection: $preferences.captureModeDockPosition) {
+                        ForEach(CaptureModeDockPosition.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+
+                    HStack {
+                        Toggle("记住手动拖动后的位置", isOn: $preferences.captureModeDockRememberDrag)
+                        Spacer()
+                        if preferences.hasCustomModeDockOrigin {
+                            Button("恢复默认位置") {
+                                preferences.resetCaptureModeDockCustomPosition()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("主菜单栏显示的模式（取消勾选后自动收纳进「更多 ▾」）")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            ForEach(QuickCaptureTab.allCases) { tab in
+                                Toggle(tab.title, isOn: Binding(
+                                    get: { preferences.isDockTabVisible(tab) },
+                                    set: { preferences.setDockTab(tab, visible: $0) }
+                                ))
+                                .toggleStyle(.checkbox)
+                            }
+                        }
+                    }
+                }
+            }
+
             Section("屏幕录制默认项") {
                 Toggle("默认录制系统声音", isOn: $preferences.recordSystemAudio)
                 if #available(macOS 15.0, *) {
@@ -378,17 +434,36 @@ struct CaptureSettings: View {
         Form {
             Section("本地历史与隐私") {
                 Toggle("记录截图与录屏历史（默认保留 30 天 / 1 GB）", isOn: $preferences.historyEnabled)
-                Toggle("启用剪贴板历史（自动跳过密码管理器与锁屏）", isOn: Binding(
+                Toggle("启用剪贴板历史（默认保留 7 天 / 200 条）", isOn: Binding(
                     get: { preferences.clipboardHistoryEnabled },
                     set: { enabled in
                         preferences.clipboardHistoryEnabled = enabled
                         onClipboardToggle()
                     }
                 ))
+                Toggle("自动跳过密码管理器敏感 / 临时剪贴板标记", isOn: Binding(
+                    get: { preferences.skipSensitiveClipboard },
+                    set: { enabled in
+                        preferences.skipSensitiveClipboard = enabled
+                        onClipboardToggle()
+                    }
+                ))
+                if !preferences.skipSensitiveClipboard {
+                    Text("已关闭敏感过滤：密码管理器或一次性验证码可能会被记录到本地剪贴板历史，请按需使用。")
+                        .font(.caption)
+                        .foregroundStyle(AirTheme.adaptiveAmber)
+                }
             }
             Section("系统权限") {
                 LabeledContent("屏幕录制与系统录音") {
                     Button("打开系统设置…", action: openPermissions)
+                }
+                LabeledContent("辅助功能（剪贴板双击直粘光标处）") {
+                    Button("打开系统设置…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
                 }
             }
         }

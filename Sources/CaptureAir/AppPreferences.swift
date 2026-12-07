@@ -32,6 +32,24 @@ enum ColorCopyFormat: String, CaseIterable, Identifiable {
     var title: String { self == .hex ? "HEX (#RRGGBB)" : "RGB" }
 }
 
+enum CaptureModeDockPosition: String, CaseIterable, Identifiable {
+    case topCenter
+    case topLeft
+    case topRight
+    case bottomCenter
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .topCenter: "顶部居中"
+        case .topLeft: "顶部左侧"
+        case .topRight: "顶部右侧"
+        case .bottomCenter: "底部居中"
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppPreferences {
@@ -72,12 +90,59 @@ final class AppPreferences {
         didSet { defaults.set(clipboardHistoryEnabled, forKey: "clipboardHistoryEnabled") }
     }
 
+    var skipSensitiveClipboard: Bool {
+        didSet { defaults.set(skipSensitiveClipboard, forKey: "skipSensitiveClipboard") }
+    }
+
     var quickOverlayEnabled: Bool {
         didSet { defaults.set(quickOverlayEnabled, forKey: "quickOverlayEnabled") }
     }
 
     var colorFormat: ColorCopyFormat {
         didSet { defaults.set(colorFormat.rawValue, forKey: "colorCopyFormat") }
+    }
+
+    // Capture Mode Dock Settings
+    var showCaptureModeDock: Bool {
+        didSet { defaults.set(showCaptureModeDock, forKey: "showCaptureModeDock") }
+    }
+
+    var captureModeDockPosition: CaptureModeDockPosition {
+        didSet {
+            defaults.set(captureModeDockPosition.rawValue, forKey: "captureModeDockPosition")
+            if oldValue != captureModeDockPosition {
+                resetCaptureModeDockCustomPosition()
+            }
+        }
+    }
+
+    var captureModeDockRememberDrag: Bool {
+        didSet {
+            defaults.set(captureModeDockRememberDrag, forKey: "captureModeDockRememberDrag")
+            if !captureModeDockRememberDrag {
+                resetCaptureModeDockCustomPosition()
+            }
+        }
+    }
+
+    var captureModeDockHiddenTabs: Set<String> {
+        didSet { defaults.set(Array(captureModeDockHiddenTabs), forKey: "captureModeDockHiddenTabs") }
+    }
+
+    var hasCustomModeDockOrigin: Bool {
+        captureModeDockCustomOriginRatio != nil
+    }
+
+    var captureModeDockCustomOriginRatio: CGPoint? {
+        didSet {
+            if let pt = captureModeDockCustomOriginRatio {
+                defaults.set(Double(pt.x), forKey: "captureModeDockCustomX")
+                defaults.set(Double(pt.y), forKey: "captureModeDockCustomY")
+            } else {
+                defaults.removeObject(forKey: "captureModeDockCustomX")
+                defaults.removeObject(forKey: "captureModeDockCustomY")
+            }
+        }
     }
 
     // Screen Recording Defaults (persisted across sessions)
@@ -132,8 +197,19 @@ final class AppPreferences {
         copyAlsoSaves = defaults.bool(forKey: "copyAlsoSaves")
         historyEnabled = defaults.object(forKey: "historyEnabled") as? Bool ?? true
         clipboardHistoryEnabled = defaults.bool(forKey: "clipboardHistoryEnabled")
+        skipSensitiveClipboard = defaults.object(forKey: "skipSensitiveClipboard") as? Bool ?? true
         quickOverlayEnabled = defaults.object(forKey: "quickOverlayEnabled") as? Bool ?? true
         colorFormat = ColorCopyFormat(rawValue: defaults.string(forKey: "colorCopyFormat") ?? "") ?? .hex
+        showCaptureModeDock = defaults.object(forKey: "showCaptureModeDock") as? Bool ?? true
+        captureModeDockPosition = CaptureModeDockPosition(rawValue: defaults.string(forKey: "captureModeDockPosition") ?? "") ?? .topCenter
+        captureModeDockRememberDrag = defaults.object(forKey: "captureModeDockRememberDrag") as? Bool ?? true
+        captureModeDockHiddenTabs = Set(defaults.stringArray(forKey: "captureModeDockHiddenTabs") ?? [])
+        if let cx = defaults.object(forKey: "captureModeDockCustomX") as? Double,
+           let cy = defaults.object(forKey: "captureModeDockCustomY") as? Double {
+            captureModeDockCustomOriginRatio = CGPoint(x: cx, y: cy)
+        } else {
+            captureModeDockCustomOriginRatio = nil
+        }
         recordQualityRaw = defaults.string(forKey: "recordQualityRaw") ?? "hd1080p"
         recordSystemAudio = defaults.bool(forKey: "recordSystemAudio")
         recordMicrophone = defaults.bool(forKey: "recordMicrophone")
@@ -162,6 +238,30 @@ final class AppPreferences {
 
     func hasLastSelection(for displayKey: String) -> Bool {
         lastSelections[displayKey] != nil
+    }
+
+    var visibleCaptureModeTabs: [QuickCaptureTab] {
+        let filtered = QuickCaptureTab.allCases.filter { !captureModeDockHiddenTabs.contains($0.rawValue) }
+        return filtered.isEmpty ? [.region] : filtered
+    }
+
+    func isDockTabVisible(_ tab: QuickCaptureTab) -> Bool {
+        !captureModeDockHiddenTabs.contains(tab.rawValue)
+    }
+
+    func setDockTab(_ tab: QuickCaptureTab, visible: Bool) {
+        if visible {
+            captureModeDockHiddenTabs.remove(tab.rawValue)
+        } else {
+            // Keep at least one primary tab visible on the dock.
+            let remaining = QuickCaptureTab.allCases.filter { $0 != tab && !captureModeDockHiddenTabs.contains($0.rawValue) }
+            guard !remaining.isEmpty else { return }
+            captureModeDockHiddenTabs.insert(tab.rawValue)
+        }
+    }
+
+    func resetCaptureModeDockCustomPosition() {
+        captureModeDockCustomOriginRatio = nil
     }
 
     private func updateLoginItem(enabled: Bool) {

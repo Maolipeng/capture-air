@@ -29,7 +29,11 @@ private final class CaptureSession {
         previousApp: NSRunningApplication?,
         defaultScale: ExportScale,
         colorFormat: ColorCopyFormat,
-        initialSelection: CGRect?
+        initialSelection: CGRect?,
+        showModeDock: Bool,
+        modeDockPosition: CaptureModeDockPosition,
+        visibleModeDockTabs: [QuickCaptureTab],
+        initialModeDockOriginRatio: CGPoint?
     ) {
         self.snapshot = snapshot
         self.previousApp = previousApp
@@ -43,7 +47,11 @@ private final class CaptureSession {
             sourceAppVersion: appVersion,
             defaultScale: defaultScale,
             colorFormat: colorFormat,
-            initialSelection: initialSelection
+            initialSelection: initialSelection,
+            showModeDock: showModeDock,
+            modeDockPosition: modeDockPosition,
+            visibleModeDockTabs: visibleModeDockTabs,
+            initialModeDockOriginRatio: initialModeDockOriginRatio
         )
         panel = CapturePanel(
             contentRect: snapshot.screenFrame,
@@ -86,6 +94,7 @@ final class CaptureController: NSObject {
     @ObservationIgnored let libraryStore: LibraryStore?
     @ObservationIgnored let clipboardMonitor: ClipboardMonitor?
     @ObservationIgnored private var libraryWindow: LibraryWindowController?
+    @ObservationIgnored private var clipboardFloating: ClipboardFloatingController?
 
     private(set) var isCapturing = false
     private(set) var isScrolling = false
@@ -119,6 +128,7 @@ final class CaptureController: NSObject {
         super.init()
 
         if let store, let monitor = clipboardMonitor {
+            monitor.skipSensitiveTypes = preferences.skipSensitiveClipboard
             let vm = LibraryViewModel(store: store, preferences: preferences, clipboardMonitor: monitor)
             vm.onCopyImage = { [weak self] img in try? self?.copyImageToClipboard(img) }
             vm.onCopyText = { [weak self] text in self?.copyTextToClipboard(text) }
@@ -142,9 +152,35 @@ final class CaptureController: NSObject {
                 self.libraryWindow?.viewModel.reloadAll()
                 self.showToast("已生成并复制多图拼图")
             }
+            vm.onOpenFloatingClipboard = { [weak self] in
+                self?.toggleClipboardFloatingPanel()
+            }
             libraryWindow = LibraryWindowController(viewModel: vm)
+
+            let floating = ClipboardFloatingController(store: store, preferences: preferences, monitor: monitor)
+            floating.model.onCopyImage = { [weak self] img in try? self?.copyImageToClipboard(img) }
+            floating.model.onCopyText = { [weak self] text in self?.copyTextToClipboard(text) }
+            floating.model.onOpenEditor = { [weak self] img, scale, app in
+                self?.openEditor(document: ImageDocument(sourceImage: img, sourceScale: scale, sourceAppName: app))
+            }
+            floating.model.onPinImage = { [weak self] img, scale in
+                self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
+            }
+            floating.model.onRecognizeImage = { [weak self] img in
+                self?.ocrPanel.presentForImage(img)
+            }
+            floating.model.onStashNote = { [weak self] title, text in
+                _ = try? store.stashNote(title: title, text: text)
+                self?.libraryWindow?.viewModel.reloadAll()
+            }
+            floating.model.onDataChanged = { [weak self] in
+                self?.libraryWindow?.viewModel.reloadAll()
+            }
+            clipboardFloating = floating
+
             monitor.onUpdated = { [weak self] in
                 self?.libraryWindow?.viewModel.reloadAll()
+                self?.clipboardFloating?.model.reload()
             }
             if preferences.clipboardHistoryEnabled {
                 monitor.start()
@@ -260,7 +296,11 @@ final class CaptureController: NSObject {
                     previousApp: previousApp,
                     defaultScale: preferences.copyScale,
                     colorFormat: preferences.colorFormat,
-                    initialSelection: initialSelection
+                    initialSelection: initialSelection,
+                    showModeDock: preferences.showCaptureModeDock,
+                    modeDockPosition: preferences.captureModeDockPosition,
+                    visibleModeDockTabs: preferences.visibleCaptureModeTabs,
+                    initialModeDockOriginRatio: preferences.captureModeDockRememberDrag ? preferences.captureModeDockCustomOriginRatio : nil
                 )
                 connect(next)
                 session = next
@@ -347,6 +387,7 @@ final class CaptureController: NSObject {
     }
 
     func syncClipboardMonitoring() {
+        clipboardMonitor?.skipSensitiveTypes = preferences.skipSensitiveClipboard
         clipboardMonitor?.setEnabled(preferences.clipboardHistoryEnabled)
     }
 
@@ -426,6 +467,58 @@ final class CaptureController: NSObject {
 
     func cancelRecordingFromMenu() {
         recorder?.cancel()
+    }
+
+    func handleShortcut(_ action: ShortcutAction) {
+        switch action {
+        case .region: start(.region)
+        case .window: start(.window)
+        case .scrolling: start(.scrolling)
+        case .silentOCR: start(.silentOCR)
+        case .clipboardPanel: toggleClipboardFloatingPanel()
+        case .pinClipboard: pinImageFromClipboard()
+        case .whiteboard: handleWhiteboardHotkey()
+        }
+    }
+
+    func toggleClipboardFloatingPanel() {
+        clipboardFloating?.toggle()
+    }
+
+    func pinImageFromClipboard() {
+        let pb = NSPasteboard.general
+        if let png = pb.data(forType: .png),
+           let ns = NSImage(data: png),
+           let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            pins.addPin(image: cg, scale: currentMouseScreen()?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
+            showToast("已将剪贴板图片置顶为贴图")
+            return
+        }
+        if let tiff = pb.data(forType: .tiff),
+           let ns = NSImage(data: tiff),
+           let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            pins.addPin(image: cg, scale: currentMouseScreen()?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
+            showToast("已将剪贴板图片置顶为贴图")
+            return
+        }
+        if let store = libraryStore,
+           let latestImgEntry = (try? store.fetchClipboardEntries(limit: 30))?.first(where: { $0.kind == .image }),
+           let url = store.clipboardFileURL(for: latestImgEntry),
+           let cg = try? ImageDocument.loadNormalizedImage(from: url) {
+            pins.addPin(image: cg, scale: currentMouseScreen()?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
+            showToast("已将最近剪贴板图片置顶为贴图")
+            return
+        }
+        showToast("剪贴板中暂无可置顶的图片")
+    }
+
+    func handleWhiteboardHotkey() {
+        if isWhiteboardActive {
+            whiteboard.toggleClickThrough()
+        } else if let screen = currentMouseScreen() {
+            whiteboard.start(on: screen)
+            isWhiteboardActive = true
+        }
     }
 
     func toggleWhiteboard() {
@@ -537,6 +630,53 @@ final class CaptureController: NSObject {
             NSPasteboard.general.setString(text, forType: .string)
             self.finish()
             self.showToast("已复制测量结果：\(text)")
+        }
+        session.canvas.onModeDockOriginRatioChanged = { [weak self] ratio in
+            guard let self, self.preferences.captureModeDockRememberDrag else { return }
+            self.preferences.captureModeDockCustomOriginRatio = ratio
+        }
+        session.canvas.onStartWhiteboard = { [weak self, weak session] in
+            guard let self, let session, self.session === session else { return }
+            let screenFrame = session.snapshot.screenFrame
+            self.finish(restorePreviousApp: true)
+            if let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) ?? self.currentMouseScreen() {
+                self.whiteboard.start(on: screen)
+                self.isWhiteboardActive = true
+            }
+        }
+        session.canvas.onStartDelayRegion3s = { [weak self, weak session] in
+            guard let self, let session, self.session === session else { return }
+            self.finish(restorePreviousApp: true)
+            self.startDelayed(.region, seconds: 3)
+        }
+        session.canvas.onOpenLibrary = { [weak self, weak session] in
+            guard let self, let session, self.session === session else { return }
+            self.finish(restorePreviousApp: false)
+            self.openLibrary(tab: .history)
+        }
+        session.canvas.onSilentOCRRegion = { [weak self, weak session] document in
+            guard let self, let session, self.session === session else { return }
+            self.finish(restorePreviousApp: true)
+            guard let clean = try? document.renderForAnalysis() else { return }
+            self.showToast("正在识别文字…")
+            Task { @MainActor [weak self] in
+                let text = await Task.detached(priority: .userInitiated) {
+                    (try? VisionService.analyze(clean).formattedText(mode: .standard)) ?? ""
+                }.value
+                guard let self else { return }
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    self.showToast("选区内未识别到文字")
+                } else {
+                    self.copyTextToClipboard(trimmed)
+                    self.showToast("已静默识别并复制 \(trimmed.count) 字")
+                }
+            }
+        }
+        session.canvas.onOpenSettings = { [weak self, weak session] in
+            guard let self, let session, self.session === session else { return }
+            self.finish(restorePreviousApp: false)
+            self.showSettings()
         }
     }
 

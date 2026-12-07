@@ -9,6 +9,7 @@ enum CaptureMode {
     case fullScreen
     case colorPicker
     case measure
+    case silentOCR
     case recordRegion
     case recordFullScreen
     case recordGIF

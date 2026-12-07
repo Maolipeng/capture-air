@@ -78,6 +78,7 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
     public let fileName: String?
     public let byteSize: Int64
     public let createdAt: Date
+    public let isPinned: Bool
 
     public init(
         id: UUID = UUID(),
@@ -86,7 +87,8 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
         textContent: String?,
         fileName: String?,
         byteSize: Int64,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        isPinned: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -95,6 +97,45 @@ public struct ClipboardEntry: Identifiable, Equatable, Sendable {
         self.fileName = fileName
         self.byteSize = byteSize
         self.createdAt = createdAt
+        self.isPinned = isPinned
+    }
+}
+
+/// Smart pure-text helpers for clipboard quick actions (single-line join, JSON pretty-print, URL detection).
+public enum ClipboardTextTransform {
+    /// Merges multi-line text (e.g. broken lines copied from PDFs or web pages) into a clean single line.
+    public static func collapseLineBreaks(_ text: String) -> String {
+        let parts = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return parts.joined(separator: " ")
+    }
+
+    /// Pretty-prints valid JSON objects or arrays; returns nil if the input is not JSON.
+    public static func prettyPrintedJSON(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (trimmed.hasPrefix("{") && trimmed.hasSuffix("}"))
+                || (trimmed.hasPrefix("[") && trimmed.hasSuffix("]")),
+              let data = trimmed.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data, options: []),
+              let pretty = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) else {
+            return nil
+        }
+        return String(data: pretty, encoding: .utf8)
+    }
+
+    /// Detects if the text is a single valid http/https URL.
+    public static func detectedWebURL(_ text: String) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace),
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              url.host != nil else {
+            return nil
+        }
+        return url
     }
 }
 
@@ -574,7 +615,8 @@ public final class LibraryStore: @unchecked Sendable {
                 }
                 return ClipboardEntry(
                     id: existing.id, kind: .text, contentHash: hash,
-                    textContent: text, fileName: nil, byteSize: Int64(text.utf8.count), createdAt: now
+                    textContent: text, fileName: nil, byteSize: Int64(text.utf8.count),
+                    createdAt: now, isPinned: existing.isPinned
                 )
             }
 
@@ -606,7 +648,8 @@ public final class LibraryStore: @unchecked Sendable {
                 }
                 return ClipboardEntry(
                     id: existing.id, kind: .image, contentHash: hash,
-                    textContent: nil, fileName: existing.fileName, byteSize: Int64(pngData.count), createdAt: now
+                    textContent: nil, fileName: existing.fileName, byteSize: Int64(pngData.count),
+                    createdAt: now, isPinned: existing.isPinned
                 )
             }
 
@@ -637,8 +680,8 @@ public final class LibraryStore: @unchecked Sendable {
         try withLock {
             let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
             let sql = trimmed.isEmpty
-                ? "SELECT id, kind, content_hash, text_content, file_name, byte_size, created_at FROM clipboard_items ORDER BY created_at DESC LIMIT ?;"
-                : "SELECT id, kind, content_hash, text_content, file_name, byte_size, created_at FROM clipboard_items WHERE IFNULL(text_content, '') LIKE ? ORDER BY created_at DESC LIMIT ?;"
+                ? "SELECT id, kind, content_hash, text_content, file_name, byte_size, created_at, is_pinned FROM clipboard_items ORDER BY is_pinned DESC, created_at DESC LIMIT ?;"
+                : "SELECT id, kind, content_hash, text_content, file_name, byte_size, created_at, is_pinned FROM clipboard_items WHERE IFNULL(text_content, '') LIKE ? ORDER BY is_pinned DESC, created_at DESC LIMIT ?;"
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
             defer { sqlite3_finalize(stmt) }
@@ -653,6 +696,38 @@ public final class LibraryStore: @unchecked Sendable {
                 if let entry = readClipboardRow(stmt) { items.append(entry) }
             }
             return items
+        }
+    }
+
+    public func setClipboardPinned(id: UUID, pinned: Bool) throws {
+        try withLock {
+            let sql = "UPDATE clipboard_items SET is_pinned = ? WHERE id = ?;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int(stmt, 1, pinned ? 1 : 0)
+            bindText(stmt, 2, id.uuidString)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+        }
+    }
+
+    public func updateClipboardText(id: UUID, text: String) throws {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw LibraryStoreError.sqlFailed("Empty text") }
+        let hash = sha256Hex(Data(text.utf8))
+        let byteSize = Int64(text.utf8.count)
+        let now = Date().timeIntervalSince1970
+        try withLock {
+            let sql = "UPDATE clipboard_items SET text_content = ?, content_hash = ?, byte_size = ?, created_at = ? WHERE id = ? AND kind = 'text';"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, text)
+            bindText(stmt, 2, hash)
+            sqlite3_bind_int64(stmt, 3, byteSize)
+            sqlite3_bind_double(stmt, 4, now)
+            bindText(stmt, 5, id.uuidString)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
         }
     }
 
@@ -676,11 +751,28 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
-    public func clearClipboard() throws {
+    /// Clears unpinned clipboard history while preserving user-pinned snippets.
+    public func clearClipboard(includePinned: Bool = false) throws {
         try withLock {
-            try executeLocked("DELETE FROM clipboard_items;")
-            if let files = try? FileManager.default.contentsOfDirectory(at: clipboardDirectory, includingPropertiesForKeys: nil) {
-                for url in files { try? FileManager.default.removeItem(at: url) }
+            if includePinned {
+                try executeLocked("DELETE FROM clipboard_items;")
+                if let files = try? FileManager.default.contentsOfDirectory(at: clipboardDirectory, includingPropertiesForKeys: nil) {
+                    for url in files { try? FileManager.default.removeItem(at: url) }
+                }
+            } else {
+                let q = "SELECT file_name FROM clipboard_items WHERE is_pinned = 0 AND file_name IS NOT NULL;"
+                var s: OpaquePointer?
+                var filesToRemove: [String] = []
+                if sqlite3_prepare_v2(db, q, -1, &s, nil) == SQLITE_OK {
+                    while sqlite3_step(s) == SQLITE_ROW {
+                        if let file = columnText(s, 0) { filesToRemove.append(file) }
+                    }
+                    sqlite3_finalize(s)
+                }
+                try executeLocked("DELETE FROM clipboard_items WHERE is_pinned = 0;")
+                for file in filesToRemove {
+                    try? FileManager.default.removeItem(at: clipboardDirectory.appending(path: file))
+                }
             }
         }
     }
@@ -689,7 +781,7 @@ public final class LibraryStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let cutoff = now.addingTimeInterval(-Double(policy.clipboardMaxAgeDays) * 86_400).timeIntervalSince1970
-        let sql = "SELECT id, file_name, byte_size, created_at FROM clipboard_items ORDER BY created_at DESC;"
+        let sql = "SELECT id, file_name, byte_size, created_at FROM clipboard_items WHERE is_pinned = 0 ORDER BY created_at DESC;"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
         var kept = 0
@@ -894,6 +986,8 @@ public final class LibraryStore: @unchecked Sendable {
                 );
                 CREATE INDEX IF NOT EXISTS idx_stash_order ON stash_items(sort_order DESC);
             """)
+            // Safe incremental migration for pre-existing databases without is_pinned column.
+            _ = try? executeLocked("ALTER TABLE clipboard_items ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;")
             try executeLocked("COMMIT;")
         } catch {
             try? executeLocked("ROLLBACK;")
@@ -941,7 +1035,7 @@ public final class LibraryStore: @unchecked Sendable {
     }
 
     private func fetchClipboardByHashLocked(_ hash: String) -> ClipboardEntry? {
-        let sql = "SELECT id, kind, content_hash, text_content, file_name, byte_size, created_at FROM clipboard_items WHERE content_hash = ? LIMIT 1;"
+        let sql = "SELECT id, kind, content_hash, text_content, file_name, byte_size, created_at, is_pinned FROM clipboard_items WHERE content_hash = ? LIMIT 1;"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
@@ -952,8 +1046,8 @@ public final class LibraryStore: @unchecked Sendable {
 
     private func insertClipboardLocked(_ entry: ClipboardEntry) throws {
         let sql = """
-            INSERT INTO clipboard_items (id, kind, content_hash, text_content, file_name, byte_size, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?);
+            INSERT INTO clipboard_items (id, kind, content_hash, text_content, file_name, byte_size, created_at, is_pinned)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?);
         """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
@@ -965,6 +1059,7 @@ public final class LibraryStore: @unchecked Sendable {
         bindOptionalText(stmt, 5, entry.fileName)
         sqlite3_bind_int64(stmt, 6, entry.byteSize)
         sqlite3_bind_double(stmt, 7, entry.createdAt.timeIntervalSince1970)
+        sqlite3_bind_int(stmt, 8, entry.isPinned ? 1 : 0)
         guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
     }
 
@@ -1035,7 +1130,8 @@ public final class LibraryStore: @unchecked Sendable {
             textContent: columnText(stmt, 3),
             fileName: columnText(stmt, 4),
             byteSize: sqlite3_column_int64(stmt, 5),
-            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6))
+            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)),
+            isPinned: sqlite3_column_int(stmt, 7) != 0
         )
     }
 

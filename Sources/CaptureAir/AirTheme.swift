@@ -6,8 +6,20 @@ import SwiftUI
 /// Glacial alpine blue accents, native vibrancy materials, subtle specular hairlines,
 /// and responsive hover/press micro-interactions across Light and Dark appearances.
 enum AirTheme {
-    // Signature glacial blue accent from DESIGN.md & prototype.css
-    static let glacialBlue = Color(red: 0.37, green: 0.65, blue: 1.0)
+    /// Adaptive glacial blue: bright sky-ice (#6BB8FF) in Dark Mode, deep legible cobalt (#0D5CD9) in Light Mode.
+    static let glacialBlue = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.42, green: 0.72, blue: 1.0, alpha: 1.0)
+            : NSColor(srgbRed: 0.05, green: 0.36, blue: 0.85, alpha: 1.0)
+    })
+
+    /// Adaptive amber/orange for click-through, pause, and warning pills across Light and Dark appearances.
+    static let adaptiveAmber = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 1.0, green: 0.66, blue: 0.22, alpha: 1.0)
+            : NSColor(srgbRed: 0.76, green: 0.35, blue: 0.0, alpha: 1.0)
+    })
+
     static let iceAction = Color(red: 0.55, green: 0.76, blue: 1.0)
     static let iceActionHover = Color(red: 0.67, green: 0.84, blue: 1.0)
     static let iceActionInk = Color(red: 0.06, green: 0.14, blue: 0.24)
@@ -38,6 +50,41 @@ enum AirTheme {
             window.toolbarStyle = .unified
         }
     }
+
+    @MainActor private static let timeOnlyFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    @MainActor private static let monthDayTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "M/d HH:mm"
+        return f
+    }()
+
+    @MainActor private static let fullDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy/M/d"
+        return f
+    }()
+
+    /// Zero-timer static compact timestamp (avoids SwiftUI `Text(_, style: .relative)` 1-second re-renders).
+    @MainActor
+    static func compactTimestamp(_ date: Date, reference: Date = Date()) -> String {
+        let cal = Calendar.current
+        if cal.isDate(date, inSameDayAs: reference) {
+            return timeOnlyFormatter.string(from: date)
+        }
+        if let yesterday = cal.date(byAdding: .day, value: -1, to: reference),
+           cal.isDate(date, inSameDayAs: yesterday) {
+            return "昨天 " + timeOnlyFormatter.string(from: date)
+        }
+        if cal.component(.year, from: date) == cal.component(.year, from: reference) {
+            return monthDayTimeFormatter.string(from: date)
+        }
+        return fullDateFormatter.string(from: date)
+    }
 }
 
 /// Tactile macOS icon button with smooth hover tint, press micro-scale, and selected pill state.
@@ -50,6 +97,7 @@ struct AirIconButton: View {
     var tint: Color = AirTheme.glacialBlue
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var scheme
     @State private var isHovered = false
 
     var body: some View {
@@ -62,7 +110,7 @@ struct AirIconButton: View {
                 .overlay {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(tint.opacity(0.45), lineWidth: 1)
+                            .strokeBorder(tint.opacity(scheme == .dark ? 0.52 : 0.38), lineWidth: 1)
                     }
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -80,17 +128,17 @@ struct AirIconButton: View {
 
     private var foregroundColor: Color {
         if isSelected { return tint }
-        return isHovered ? .primary : .primary.opacity(0.84)
+        return isHovered ? .primary : .primary.opacity(0.88)
     }
 
     @ViewBuilder
     private var backgroundShape: some View {
         if isSelected {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(tint.opacity(0.18))
+                .fill(tint.opacity(scheme == .dark ? 0.24 : 0.14))
         } else if isHovered && !isDisabled {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(0.08))
+                .fill(Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
         } else {
             Color.clear
         }
@@ -154,7 +202,51 @@ struct AirPressButtonStyle: ButtonStyle {
     }
 }
 
-/// Refined frosted floating container with specular hairline edge and layered ambient shadow.
+/// Always-active AppKit behind-window vibrancy so borderless nonactivating NSPanels
+/// never degrade to flat muddy gray in either Light or Dark appearance, while passing
+/// hit-testing through so window background dragging continues to work.
+struct AirVisualEffectBacking: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .popover
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = PassiveVibrancyView()
+        view.material = material
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.state = .active
+    }
+
+    private final class PassiveVibrancyView: NSVisualEffectView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+/// Transparent AppKit drag region that initiates native window dragging via `performDrag(with:)`,
+/// working reliably on borderless `.nonactivatingPanel` SwiftUI floating windows even on first click.
+struct AirWindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        WindowDragNSView()
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class WindowDragNSView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
+    }
+}
+
+/// Refined frosted floating container with high-contrast Light/Dark glass,
+/// specular hairline edge, and layered ambient shadow.
 struct AirFloatingChrome<Content: View>: View {
     var cornerRadius: CGFloat = 14
     var padding: CGFloat = 10
@@ -163,23 +255,34 @@ struct AirFloatingChrome<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .padding(padding)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .background {
+                ZStack {
+                    AirVisualEffectBacking(material: .popover)
+                    shape.fill(
+                        scheme == .dark
+                            ? Color(red: 0.11, green: 0.13, blue: 0.17).opacity(0.84)
+                            : Color(red: 0.98, green: 0.985, blue: 0.995).opacity(0.93)
+                    )
+                }
+                .clipShape(shape)
+            }
             .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                shape
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(scheme == .dark ? 0.22 : 0.72),
-                                Color.primary.opacity(scheme == .dark ? 0.08 : 0.10)
+                                Color.white.opacity(scheme == .dark ? 0.24 : 0.85),
+                                Color.primary.opacity(scheme == .dark ? 0.12 : 0.14)
                             ],
                             startPoint: .top, endPoint: .bottom
                         ),
                         lineWidth: 1
                     )
             )
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.42 : 0.16), radius: 18, y: 8)
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.48 : 0.18), radius: 16, y: 6)
     }
 }
 

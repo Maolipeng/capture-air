@@ -303,7 +303,7 @@ private struct ImageEditorView: View {
                     Circle()
                         .fill(Color(nsColor: model.color.nsColor))
                         .frame(width: 14, height: 14)
-                        .overlay(Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1))
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.28), lineWidth: 1))
                     Text("\(model.stroke.title) · \(model.fontSize.title)")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)

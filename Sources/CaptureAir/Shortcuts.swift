@@ -6,12 +6,20 @@ enum ShortcutAction: UInt32, CaseIterable {
     case region = 1
     case window = 2
     case scrolling = 3
+    case silentOCR = 4
+    case clipboardPanel = 5
+    case pinClipboard = 6
+    case whiteboard = 7
 
     var title: String {
         switch self {
         case .region: "区域截图"
         case .window: "窗口截图"
         case .scrolling: "滚动长截图"
+        case .silentOCR: "静默 OCR 框选即复制"
+        case .clipboardPanel: "剪贴板悬浮窗"
+        case .pinClipboard: "剪贴板图片一键贴图"
+        case .whiteboard: "演示画板开关 / 切回绘制"
         }
     }
 
@@ -20,6 +28,10 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .region: "A"
         case .window: "W"
         case .scrolling: "L"
+        case .silentOCR: "O"
+        case .clipboardPanel: "V"
+        case .pinClipboard: "P"
+        case .whiteboard: "D"
         }
     }
 
@@ -28,14 +40,20 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .region: "regionShortcut"
         case .window: "windowShortcut"
         case .scrolling: "scrollingShortcut"
+        case .silentOCR: "silentOCRShortcut"
+        case .clipboardPanel: "clipboardPanelShortcut"
+        case .pinClipboard: "pinClipboardShortcut"
+        case .whiteboard: "whiteboardShortcut"
         }
     }
 
-    var mode: CaptureMode {
+    var mode: CaptureMode? {
         switch self {
         case .region: .region
         case .window: .window
         case .scrolling: .scrolling
+        case .silentOCR: .silentOCR
+        case .clipboardPanel, .pinClipboard, .whiteboard: nil
         }
     }
 }
@@ -59,7 +77,7 @@ final class Shortcuts {
     private(set) var feedback: String?
     @ObservationIgnored private var eventHandler: EventHandlerRef?
     @ObservationIgnored private var registrations: [ShortcutAction: EventHotKeyRef] = [:]
-    @ObservationIgnored private var onCapture: ((CaptureMode) -> Void)?
+    @ObservationIgnored private var onAction: ((ShortcutAction) -> Void)?
 
     init() {
         for action in ShortcutAction.allCases {
@@ -71,9 +89,9 @@ final class Shortcuts {
     func key(for action: ShortcutAction) -> String { choices[action] ?? action.defaultKey }
     func hint(for action: ShortcutAction) -> String { "⌥⇧" + key(for: action) }
 
-    func start(_ onCapture: @escaping (CaptureMode) -> Void) {
+    func start(_ onAction: @escaping (ShortcutAction) -> Void) {
         guard eventHandler == nil else { return }
-        self.onCapture = onCapture
+        self.onAction = onAction
         var eventSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
             guard let event, let context else { return OSStatus(eventNotHandledErr) }
@@ -85,7 +103,7 @@ final class Shortcuts {
             guard status == noErr, hotKey.signature == captureAirSignature,
                   let action = ShortcutAction(rawValue: hotKey.id & 0xFF) else { return OSStatus(eventNotHandledErr) }
             let shortcuts = Unmanaged<Shortcuts>.fromOpaque(context).takeUnretainedValue()
-            Task { @MainActor in shortcuts.onCapture?(action.mode) }
+            Task { @MainActor in shortcuts.onAction?(action) }
             return noErr
         }, 1, &eventSpec, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
 
@@ -125,7 +143,7 @@ final class Shortcuts {
         registrations.removeAll()
         if let eventHandler { RemoveEventHandler(eventHandler) }
         eventHandler = nil
-        onCapture = nil
+        onAction = nil
     }
 
     private func register(_ action: ShortcutAction, key: String) -> EventHotKeyRef? {
