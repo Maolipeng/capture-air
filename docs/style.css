@@ -234,25 +234,21 @@ button:disabled {
   height: 8px;
   border-radius: 50%;
   background: #16a34a;
-  box-shadow: 0 0 0 3px rgb(22 163 74 / 20%);
   flex-shrink: 0;
 }
 
 .live-dot--amber {
   background: #f59e0b;
-  box-shadow: 0 0 0 3px rgb(245 158 11 / 24%);
 }
 
 .live-dot--red {
   background: #ef4444;
-  box-shadow: 0 0 0 3px rgb(239 68 68 / 26%);
-  animation: pulse-dot 1.5s ease-out infinite;
+  animation: pulse-dot 1.6s ease-in-out infinite;
 }
 
 @keyframes pulse-dot {
-  0% { box-shadow: 0 0 0 0 rgb(239 68 68 / 45%); }
-  70% { box-shadow: 0 0 0 7px rgb(239 68 68 / 0%); }
-  100% { box-shadow: 0 0 0 0 rgb(239 68 68 / 0%); }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 
 .kbd--inline {
@@ -561,7 +557,6 @@ button:disabled {
   min-height: 206px;
   border-radius: 12px;
   background: linear-gradient(150deg, #101726 0%, #17233a 58%, #101c31 100%);
-  border: 1px solid rgb(125 168 255 / 22%);
   padding: 16px;
   display: flex;
   align-items: center;
@@ -654,7 +649,7 @@ button:disabled {
   font-weight: 700;
   display: grid;
   place-items: center;
-  box-shadow: 0 3px 8px rgb(239 68 68 / 45%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 32%);
 }
 
 .sv-badge-num--1 { top: 20px; left: 26px; }
@@ -745,17 +740,17 @@ button:disabled {
 }
 
 .sv-seg {
-  padding: 9px 12px;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 11%);
+  padding: 8px 4px;
+  border-bottom: 1px solid rgb(255 255 255 / 12%);
   color: #e2e8f0;
   font-size: 12px;
-  border: 1px solid rgb(255 255 255 / 12%);
+}
+
+.sv-seg:last-child {
+  border-bottom: 0;
 }
 
 .sv-seg--sticky {
-  background: rgb(245 158 11 / 16%);
-  border-color: rgb(245 158 11 / 40%);
   color: #fde68a;
   text-decoration: line-through;
 }
@@ -817,7 +812,7 @@ button:disabled {
   height: 34px;
   border-radius: 50%;
   border: 2px solid #60a5fa;
-  box-shadow: 0 0 0 8px rgb(96 165 250 / 16%);
+  background: rgb(96 165 250 / 12%);
 }
 
 .sv-trail {
@@ -864,10 +859,7 @@ button:disabled {
 
 .sv-ocr-col {
   flex: 1;
-  background: rgb(255 255 255 / 9%);
-  border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 10px;
-  padding: 12px;
+  padding: 8px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -876,8 +868,8 @@ button:disabled {
 }
 
 .sv-ocr-col--zh {
-  background: rgb(37 99 235 / 20%);
-  border-color: rgb(96 165 250 / 42%);
+  border-left: 1px solid rgb(255 255 255 / 16%);
+  padding-left: 16px;
 }
 
 .sv-ocr-label {
@@ -930,12 +922,14 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 11px;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 10%);
-  border: 1px solid rgb(255 255 255 / 12%);
+  padding: 7px 2px;
+  border-bottom: 1px solid rgb(255 255 255 / 12%);
   color: #f1f5f9;
   font-size: 12px;
+}
+
+.sv-kit-rows > div:last-child {
+  border-bottom: 0;
 }
 
 .sv-kit-rows span {
@@ -1075,14 +1069,14 @@ button:disabled {
   border-radius: 18px;
   border: 1px solid var(--color-rule);
   background: var(--color-surface);
-  box-shadow: 0 2px 10px rgb(20 38 72 / 4%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 4%);
   transition: transform var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
 }
 
 .bento-card:hover {
   transform: translateY(-2px);
   border-color: color-mix(in oklab, var(--color-accent) 42%, var(--color-rule));
-  box-shadow: 0 18px 36px -22px rgb(18 52 120 / 26%);
+  box-shadow: 0 16px 32px -20px rgb(0 0 0 / 16%);
 }
 
 .bento-card--span7 { grid-column: span 7; }
@@ -1183,21 +1177,22 @@ button:disabled {
   color: #dbeafe;
 }
 
-/* Bento Mini Visual Scenes */
+/* Bento Mini Visual Scenes (flat hairline-divided strips — no nested boxes inside cards) */
 
 .mini-scene {
-  border-radius: 12px;
-  padding: 14px;
-  border: 1px solid var(--color-rule);
-  background: var(--color-paper-2);
+  padding: 12px 0;
+  border-top: 1px solid var(--color-rule);
+  border-bottom: 1px solid var(--color-rule);
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
 .mini-scene--annotate {
+  padding: 14px;
+  border: 0;
+  border-radius: 12px;
   background: linear-gradient(135deg, #163368 0%, #2457a8 52%, #1d4ed8 100%);
-  border-color: rgb(37 99 235 / 35%);
 }
 
 .ms-window {
@@ -1206,7 +1201,7 @@ button:disabled {
   border-radius: 9px;
   background: #fff;
   padding: 12px 14px;
-  box-shadow: 0 12px 26px rgb(9 22 48 / 32%);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 26%);
 }
 
 .ms-dots {
@@ -1253,7 +1248,7 @@ button:disabled {
   font-weight: 700;
   display: grid;
   place-items: center;
-  box-shadow: 0 3px 8px rgb(220 38 38 / 36%);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 22%);
 }
 
 .ms-step--1 { top: 26px; left: 16px; }
@@ -1282,7 +1277,7 @@ button:disabled {
   font-size: 14px;
   font-weight: 700;
   color: #0d54d1;
-  box-shadow: 0 8px 18px rgb(15 23 42 / 22%);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 20%);
 }
 
 .ms-swatchbar {
@@ -1333,8 +1328,7 @@ button:disabled {
 
 /* Bento 2: Scroll Mini Scene */
 .mini-scene--scroll {
-  background: rgb(255 255 255 / 6%);
-  border-color: rgb(255 255 255 / 12%);
+  border-color: rgb(255 255 255 / 14%);
 }
 
 .ms-scroll-bar {
@@ -1368,14 +1362,12 @@ button:disabled {
 .ms-scroll-pages {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .ms-page-sticky {
-  padding: 6px 10px;
-  border-radius: 7px;
-  background: rgb(245 158 11 / 16%);
-  border: 1px dashed rgb(251 191 36 / 55%);
+  padding: 6px 2px;
+  border-bottom: 1px dashed rgb(251 191 36 / 45%);
   color: #fde68a;
   font-size: 11.5px;
   text-decoration: line-through;
@@ -1384,11 +1376,14 @@ button:disabled {
 .ms-page-seg {
   display: flex;
   justify-content: space-between;
-  padding: 8px 10px;
-  border-radius: 7px;
-  background: rgb(255 255 255 / 10%);
+  padding: 7px 2px;
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
   color: #f1f5f9;
   font-size: 12px;
+}
+
+.ms-page-seg:last-child {
+  border-bottom: 0;
 }
 
 .ms-page-seg i {
@@ -1403,6 +1398,7 @@ button:disabled {
   font-family: var(--font-outlier);
   font-size: 10.5px;
   color: #7dd3fc;
+  padding: 2px 0;
 }
 
 /* Bento 3: Record Mini Scene */
@@ -1413,9 +1409,7 @@ button:disabled {
   gap: 6px;
   padding: 8px 10px;
   border-radius: 10px;
-  background: #fff;
-  border: 1px solid var(--color-rule-2);
-  box-shadow: 0 6px 16px rgb(15 23 42 / 8%);
+  background: var(--color-paper-2);
   font-size: 12px;
 }
 
@@ -1425,7 +1419,7 @@ button:disabled {
 .ms-rec-chip {
   padding: 2px 7px;
   border-radius: 6px;
-  background: var(--color-paper-2);
+  background: var(--color-surface);
   color: var(--color-ink-2);
   font-size: 11px;
   font-weight: 500;
@@ -1461,8 +1455,7 @@ button:disabled {
   gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
-  background: #fff;
-  border: 1px solid var(--color-rule-2);
+  background: var(--color-paper-2);
   color: var(--color-ink);
   font-family: var(--font-outlier);
   font-size: 11px;
@@ -1471,8 +1464,7 @@ button:disabled {
 
 /* Bento 4: Project Kit Mini Scene */
 .mini-scene--kit {
-  background: #fff;
-  border-color: color-mix(in oklab, var(--color-accent) 22%, var(--color-rule));
+  border-color: color-mix(in oklab, var(--color-accent) 20%, var(--color-rule));
 }
 
 .ms-kit-head {
@@ -1492,23 +1484,24 @@ button:disabled {
 .ms-kit-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 .ms-kit-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: var(--color-paper-2);
-  border: 1px solid var(--color-rule);
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--color-rule);
   font-size: 12px;
 }
 
-.ms-kit-row.is-md {
-  background: var(--color-accent-wash);
-  border-color: color-mix(in oklab, var(--color-accent) 28%, var(--color-rule));
+.ms-kit-row:last-child {
+  border-bottom: 0;
+}
+
+.ms-kit-row.is-md code {
+  color: var(--color-accent-deep);
+  font-weight: 600;
 }
 
 .ms-num {
