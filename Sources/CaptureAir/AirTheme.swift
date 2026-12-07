@@ -229,17 +229,29 @@ struct AirVisualEffectBacking: NSViewRepresentable {
 
 /// Transparent AppKit drag region that initiates native window dragging via `performDrag(with:)`,
 /// working reliably on borderless `.nonactivatingPanel` SwiftUI floating windows even on first click.
+/// Optionally handles double-click (e.g. to collapse/expand a floating HUD).
 struct AirWindowDragArea: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        WindowDragNSView()
+    var onDoubleClick: (() -> Void)? = nil
+
+    func makeNSView(context: Context) -> WindowDragNSView {
+        let view = WindowDragNSView()
+        view.onDoubleClick = onDoubleClick
+        return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func updateNSView(_ nsView: WindowDragNSView, context: Context) {
+        nsView.onDoubleClick = onDoubleClick
+    }
 
-    private final class WindowDragNSView: NSView {
+    final class WindowDragNSView: NSView {
+        var onDoubleClick: (() -> Void)?
         override var mouseDownCanMoveWindow: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2, let onDoubleClick {
+                onDoubleClick()
+                return
+            }
             window?.performDrag(with: event)
         }
     }

@@ -36,6 +36,7 @@ final class ClipboardFloatingModel {
     var filter: ClipboardFilterKind = .all
     var selectedID: UUID?
     var isWindowPinned = false
+    var isMinimized = false
     var editingEntry: ClipboardEntry?
     var statusMessage: String?
     var needsAccessibilityPrompt = false
@@ -47,6 +48,7 @@ final class ClipboardFloatingModel {
     @ObservationIgnored var onRecognizeImage: ((CGImage) -> Void)?
     @ObservationIgnored var onStashNote: ((String, String) -> Void)?
     @ObservationIgnored var onAutoPaste: (() -> Void)?
+    @ObservationIgnored var onToggleMinimize: (() -> Void)?
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored var onDataChanged: (() -> Void)?
 
@@ -222,47 +224,137 @@ final class ClipboardFloatingController {
     private var outsideClickMonitor: Any?
     private var localKeyMonitor: Any?
 
+    private static let defaultExpandedSize = CGSize(width: 372, height: 496)
+    private static let minExpandedSize = CGSize(width: 316, height: 300)
+    private static let maxExpandedSize = CGSize(width: 760, height: 960)
+    private static let minimizedSize = CGSize(width: 48, height: 48)
+    private var rememberedExpandedSize = CGSize(width: 372, height: 496)
+
     var isVisible: Bool { panel?.isVisible == true }
 
     init(store: LibraryStore, preferences: AppPreferences, monitor: ClipboardMonitor) {
         self.model = ClipboardFloatingModel(store: store, preferences: preferences, monitor: monitor)
         self.model.onAutoPaste = { [weak self] in self?.performAutoPaste() }
+        self.model.onToggleMinimize = { [weak self] in self?.toggleMinimize() }
         self.model.onClose = { [weak self] in self?.hide() }
     }
 
     func toggle() {
         if isVisible {
-            hide()
+            if model.isMinimized {
+                setMinimized(false)
+            } else {
+                hide()
+            }
         } else {
             show()
         }
     }
 
-    func show() {
+    func toggleMinimize() {
+        setMinimized(!model.isMinimized)
+    }
+
+    func setMinimized(_ minimized: Bool) {
+        guard let p = panel, p.isVisible else {
+            model.isMinimized = minimized
+            return
+        }
+        guard model.isMinimized != minimized else { return }
+
+        let current = p.frame
+        let screen = NSScreen.screens.first(where: { $0.frame.intersects(current) }) ?? NSScreen.main
+        let vis = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let anchorRight = current.midX >= vis.midX
+
+        if minimized {
+            rememberExpandedSize(from: current.size)
+            model.editingEntry = nil
+            model.isMinimized = true
+            let s = Self.minimizedSize
+            p.styleMask.remove(.resizable)
+            p.minSize = s
+            p.maxSize = s
+            let rawX = anchorRight ? current.maxX - s.width : current.minX
+            let rawY = current.maxY - s.height
+            let rect = Self.clampedRect(origin: CGPoint(x: rawX, y: rawY), size: s, visible: vis, margin: 10)
+            p.setFrame(rect, display: true, animate: false)
+            p.contentView?.frame = CGRect(origin: .zero, size: s)
+            p.invalidateShadow()
+        } else {
+            captureFrontmostApp()
+            model.reload()
+            model.isMinimized = false
+            let s = fittedExpandedSize(for: vis)
+            p.styleMask.insert(.resizable)
+            p.minSize = Self.minExpandedSize
+            p.maxSize = Self.maxExpandedSize
+            let rawX = anchorRight ? current.maxX - s.width : current.minX
+            let rawY = current.maxY - s.height
+            let rect = Self.clampedRect(origin: CGPoint(x: rawX, y: rawY), size: s, visible: vis, margin: 12)
+            p.setFrame(rect, display: true, animate: false)
+            p.contentView?.frame = CGRect(origin: .zero, size: s)
+            p.invalidateShadow()
+            p.orderFrontRegardless()
+        }
+    }
+
+    private func rememberExpandedSize(from size: CGSize) {
+        guard size.width >= Self.minExpandedSize.width,
+              size.height >= Self.minExpandedSize.height else { return }
+        rememberedExpandedSize = CGSize(
+            width: min(max(size.width, Self.minExpandedSize.width), Self.maxExpandedSize.width).rounded(),
+            height: min(max(size.height, Self.minExpandedSize.height), Self.maxExpandedSize.height).rounded()
+        )
+    }
+
+    private func fittedExpandedSize(for visible: CGRect) -> CGSize {
+        let maxW = max(Self.minExpandedSize.width, min(Self.maxExpandedSize.width, visible.width - 24))
+        let maxH = max(Self.minExpandedSize.height, min(Self.maxExpandedSize.height, visible.height - 24))
+        return CGSize(
+            width: min(max(rememberedExpandedSize.width, Self.minExpandedSize.width), maxW).rounded(),
+            height: min(max(rememberedExpandedSize.height, Self.minExpandedSize.height), maxH).rounded()
+        )
+    }
+
+    private func captureFrontmostApp() {
         let front = NSWorkspace.shared.frontmostApplication
         if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = front
         }
+    }
+
+    func show() {
+        captureFrontmostApp()
         model.needsAccessibilityPrompt = false
+        model.isMinimized = false
         model.reload()
 
-        let size = CGSize(width: 372, height: 496)
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
         let vis = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let size = fittedExpandedSize(for: vis)
 
         let p: ClipboardHUDPanel
         if let existing = panel {
             p = existing
+            p.styleMask.insert(.resizable)
+            p.minSize = Self.minExpandedSize
+            p.maxSize = Self.maxExpandedSize
             if !model.isWindowPinned {
                 let rect = Self.anchoredRect(size: size, near: mouse, visible: vis)
                 p.setFrame(rect, display: true)
+            } else {
+                let rect = Self.clampedRect(origin: p.frame.origin, size: size, visible: vis, margin: 12)
+                p.setFrame(rect, display: true)
             }
+            p.contentView?.frame = CGRect(origin: .zero, size: size)
+            p.invalidateShadow()
         } else {
             let rect = Self.anchoredRect(size: size, near: mouse, visible: vis)
             let created = ClipboardHUDPanel(
                 contentRect: rect,
-                styleMask: [.borderless, .nonactivatingPanel],
+                styleMask: [.borderless, .nonactivatingPanel, .resizable],
                 backing: .buffered, defer: false
             )
             created.backgroundColor = .clear
@@ -271,6 +363,8 @@ final class ClipboardFloatingController {
             created.isFloatingPanel = true
             created.isMovable = true
             created.isMovableByWindowBackground = true
+            created.minSize = Self.minExpandedSize
+            created.maxSize = Self.maxExpandedSize
             created.level = .floating
             created.isReleasedWhenClosed = false
             created.hidesOnDeactivate = false
@@ -278,6 +372,7 @@ final class ClipboardFloatingController {
 
             let host = NSHostingView(rootView: ClipboardFloatingView(model: model))
             host.sizingOptions = []
+            host.autoresizingMask = [.width, .height]
             host.frame = CGRect(origin: .zero, size: size)
             created.contentView = host
             created.setFrame(rect, display: true)
@@ -290,8 +385,12 @@ final class ClipboardFloatingController {
     }
 
     func hide() {
+        if let p = panel, !model.isMinimized {
+            rememberExpandedSize(from: p.frame.size)
+        }
         removeMonitors()
         model.editingEntry = nil
+        model.isMinimized = false
         panel?.orderOut(nil)
     }
 
@@ -327,7 +426,8 @@ final class ClipboardFloatingController {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let panel = self.panel, panel.isVisible,
-                      !self.model.isWindowPinned, self.model.editingEntry == nil else { return }
+                      !self.model.isWindowPinned, !self.model.isMinimized,
+                      self.model.editingEntry == nil else { return }
                 let loc = NSEvent.mouseLocation
                 if !panel.frame.contains(loc) {
                     self.hide()
@@ -336,7 +436,8 @@ final class ClipboardFloatingController {
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let panel = self.panel, panel.isVisible,
-                  event.window === panel, self.model.editingEntry == nil else {
+                  event.window === panel, !self.model.isMinimized,
+                  self.model.editingEntry == nil else {
                 return event
             }
             if event.keyCode == 53 { // Esc
@@ -377,6 +478,12 @@ final class ClipboardFloatingController {
         let y = min(max(visible.minY + 20, point.y - size.height + 40), visible.maxY - size.height - 20)
         return CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
     }
+
+    private static func clampedRect(origin: CGPoint, size: CGSize, visible: CGRect, margin: CGFloat) -> CGRect {
+        let x = min(max(visible.minX + margin, origin.x), visible.maxX - size.width - margin)
+        let y = min(max(visible.minY + margin, origin.y), visible.maxY - size.height - margin)
+        return CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+    }
 }
 
 // MARK: - SwiftUI Views
@@ -386,38 +493,44 @@ private struct ClipboardFloatingView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        AirFloatingChrome(cornerRadius: 16, padding: 12) {
-            VStack(spacing: 9) {
-                headerRow
-                searchAndFilterRow
+        Group {
+            if model.isMinimized {
+                ClipboardMinimizedOrbView(model: model)
+            } else {
+                AirFloatingChrome(cornerRadius: 16, padding: 12) {
+                    VStack(spacing: 9) {
+                        headerRow
+                        searchAndFilterRow
 
-                if !model.preferences.clipboardHistoryEnabled {
-                    enablePromptBanner
-                }
+                        if !model.preferences.clipboardHistoryEnabled {
+                            enablePromptBanner
+                        }
 
-                if model.filteredEntries.isEmpty {
-                    emptyState
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 6) {
-                            ForEach(model.filteredEntries) { entry in
-                                ClipboardFloatingRow(model: model, entry: entry)
+                        if model.filteredEntries.isEmpty {
+                            emptyState
+                        } else {
+                            ScrollView {
+                                LazyVStack(spacing: 6) {
+                                    ForEach(model.filteredEntries) { entry in
+                                        ClipboardFloatingRow(model: model, entry: entry)
+                                    }
+                                }
+                                .padding(.vertical, 2)
                             }
                         }
-                        .padding(.vertical, 2)
+
+                        footerRow
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .sheet(item: $model.editingEntry) { entry in
+                    ClipboardTextEditSheet(initialText: entry.textContent ?? "") { updated in
+                        model.saveEditedText(for: entry, newText: updated)
+                    } onCancel: {
+                        model.editingEntry = nil
                     }
                 }
-
-                footerRow
-            }
-            .frame(width: 348, height: 472)
-        }
-        .fixedSize()
-        .sheet(item: $model.editingEntry) { entry in
-            ClipboardTextEditSheet(initialText: entry.textContent ?? "") { updated in
-                model.saveEditedText(for: entry, newText: updated)
-            } onCancel: {
-                model.editingEntry = nil
             }
         }
     }
@@ -447,8 +560,8 @@ private struct ClipboardFloatingView: View {
             }
             .frame(height: 26)
             .contentShape(Rectangle())
-            .overlay(AirWindowDragArea())
-            .help("按住拖动可移动悬浮窗位置")
+            .overlay(AirWindowDragArea(onDoubleClick: { model.onToggleMinimize?() }))
+            .help("按住拖动移动悬浮窗 · 双击收起成图标")
 
             if model.preferences.clipboardHistoryEnabled {
                 AirIconButton(
@@ -471,6 +584,14 @@ private struct ClipboardFloatingView: View {
             ) {
                 model.isWindowPinned.toggle()
                 model.flashStatus(model.isWindowPinned ? "悬浮窗已钉住置顶" : "已取消钉住")
+            }
+
+            AirIconButton(
+                icon: "minus",
+                title: "收起为悬浮图标（不遮挡屏幕）",
+                size: CGSize(width: 26, height: 26)
+            ) {
+                model.onToggleMinimize?()
             }
 
             AirIconButton(icon: "xmark", title: "关闭 (Esc)", size: CGSize(width: 26, height: 26)) {
@@ -813,5 +934,190 @@ private struct ClipboardTextEditSheet: View {
         }
         .padding(16)
         .frame(width: 400, height: 260)
+    }
+}
+
+private struct ClipboardMinimizedOrbView: View {
+    @Bindable var model: ClipboardFloatingModel
+    @Environment(\.colorScheme) private var scheme
+    @State private var isHovered = false
+
+    private var dotColor: Color {
+        if !model.preferences.clipboardHistoryEnabled { return .secondary }
+        return model.monitor.isTemporarilyPaused ? AirTheme.adaptiveAmber : .green
+    }
+
+    var body: some View {
+        AirFloatingChrome(cornerRadius: 14, padding: 0) {
+            ZStack {
+                if isHovered {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(AirTheme.glacialBlue.opacity(scheme == .dark ? 0.22 : 0.12))
+                }
+                Image(systemName: "doc.on.clipboard.fill")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(model.monitor.isTemporarilyPaused ? AirTheme.adaptiveAmber : AirTheme.glacialBlue)
+                    .scaleEffect(isHovered ? 1.06 : 1.0)
+                    .animation(AirTheme.gentleEase, value: isHovered)
+
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 7, height: 7)
+                    .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor).opacity(0.85), lineWidth: 1))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(7)
+            }
+            .frame(width: 48, height: 48)
+        }
+        .frame(width: 48, height: 48)
+        .overlay(
+            OrbInteractiveOverlay(
+                isHistoryEnabled: model.preferences.clipboardHistoryEnabled,
+                isPaused: model.monitor.isTemporarilyPaused,
+                hasEntries: !model.entries.isEmpty,
+                onClick: { model.onToggleMinimize?() },
+                onCopyLatest: {
+                    if let first = model.entries.first {
+                        model.copyEntry(first)
+                    }
+                },
+                onTogglePause: { model.monitor.toggleTemporaryPause() },
+                onClose: { model.onClose?() },
+                onHoverChanged: { isHovered = $0 }
+            )
+        )
+        .help("点击展开剪贴板悬浮窗 · 拖动可移到任意角落 · 右键更多操作")
+    }
+}
+
+private struct OrbInteractiveOverlay: NSViewRepresentable {
+    let isHistoryEnabled: Bool
+    let isPaused: Bool
+    let hasEntries: Bool
+    let onClick: () -> Void
+    let onCopyLatest: () -> Void
+    let onTogglePause: () -> Void
+    let onClose: () -> Void
+    let onHoverChanged: (Bool) -> Void
+
+    func makeNSView(context: Context) -> OrbInteractiveNSView {
+        let view = OrbInteractiveNSView()
+        apply(to: view)
+        return view
+    }
+
+    func updateNSView(_ nsView: OrbInteractiveNSView, context: Context) {
+        apply(to: nsView)
+    }
+
+    private func apply(to view: OrbInteractiveNSView) {
+        view.isHistoryEnabled = isHistoryEnabled
+        view.isPaused = isPaused
+        view.hasEntries = hasEntries
+        view.onClick = onClick
+        view.onCopyLatest = onCopyLatest
+        view.onTogglePause = onTogglePause
+        view.onClose = onClose
+        view.onHoverChanged = onHoverChanged
+    }
+
+    final class OrbInteractiveNSView: NSView {
+        var isHistoryEnabled = true
+        var isPaused = false
+        var hasEntries = false
+        var onClick: (() -> Void)?
+        var onCopyLatest: (() -> Void)?
+        var onTogglePause: (() -> Void)?
+        var onClose: (() -> Void)?
+        var onHoverChanged: ((Bool) -> Void)?
+
+        private var downScreenPoint: NSPoint = .zero
+        private var initialWindowOrigin: NSPoint = .zero
+        private var didDrag = false
+        private var trackingArea: NSTrackingArea?
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea { removeTrackingArea(trackingArea) }
+            let area = NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            onHoverChanged?(true)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            onHoverChanged?(false)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            downScreenPoint = NSEvent.mouseLocation
+            initialWindowOrigin = window.frame.origin
+            didDrag = false
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let window else { return }
+            let current = NSEvent.mouseLocation
+            let dx = current.x - downScreenPoint.x
+            let dy = current.y - downScreenPoint.y
+            if !didDrag && hypot(dx, dy) < 4 {
+                return
+            }
+            didDrag = true
+            window.setFrameOrigin(NSPoint(
+                x: (initialWindowOrigin.x + dx).rounded(),
+                y: (initialWindowOrigin.y + dy).rounded()
+            ))
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            if !didDrag {
+                onClick?()
+            }
+            didDrag = false
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let menu = NSMenu()
+            let expand = NSMenuItem(title: "展开剪贴板 (⌥⇧V)", action: #selector(handleExpand), keyEquivalent: "")
+            expand.target = self
+            menu.addItem(expand)
+
+            if hasEntries {
+                let copy = NSMenuItem(title: "复制最近一条", action: #selector(handleCopyLatest), keyEquivalent: "")
+                copy.target = self
+                menu.addItem(copy)
+            }
+
+            if isHistoryEnabled {
+                let pauseTitle = isPaused ? "恢复自动记录" : "临时暂停记录"
+                let pause = NSMenuItem(title: pauseTitle, action: #selector(handleTogglePause), keyEquivalent: "")
+                pause.target = self
+                menu.addItem(pause)
+            }
+
+            menu.addItem(.separator())
+
+            let close = NSMenuItem(title: "关闭悬浮窗", action: #selector(handleClose), keyEquivalent: "")
+            close.target = self
+            menu.addItem(close)
+            return menu
+        }
+
+        @objc private func handleExpand() { onClick?() }
+        @objc private func handleCopyLatest() { onCopyLatest?() }
+        @objc private func handleTogglePause() { onTogglePause?() }
+        @objc private func handleClose() { onClose?() }
     }
 }
