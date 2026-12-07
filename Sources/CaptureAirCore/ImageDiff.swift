@@ -7,6 +7,7 @@ public struct DiffBaseline: @unchecked Sendable {
     public let displayUUID: String?
     public let scaleFactor: CGFloat
     public let regionInDisplayPoints: CGRect?
+    public let sourceName: String?
     public let image: CGImage
 
     public init(
@@ -15,6 +16,7 @@ public struct DiffBaseline: @unchecked Sendable {
         displayUUID: String? = nil,
         scaleFactor: CGFloat = 2.0,
         regionInDisplayPoints: CGRect? = nil,
+        sourceName: String? = nil,
         image: CGImage
     ) {
         self.id = id
@@ -22,16 +24,27 @@ public struct DiffBaseline: @unchecked Sendable {
         self.displayUUID = displayUUID
         self.scaleFactor = scaleFactor
         self.regionInDisplayPoints = regionInDisplayPoints
+        self.sourceName = sourceName
         self.image = image
     }
 }
 
+public enum DiffAlignmentMode: String, CaseIterable, Identifiable, Sendable {
+    case cropOverlap
+    case scaleToBaseline
+
+    public var id: String { rawValue }
+}
+
 public struct DiffResult: @unchecked Sendable {
     public let highlightedImage: CGImage
+    public let alignedBaselineImage: CGImage
+    public let alignedCurrentImage: CGImage
     public let changedPixels: Int
     public let totalPixels: Int
     public let changedBounds: CGRect?
     public let sizeMismatch: Bool
+    public let alignment: DiffAlignmentMode
 
     public var diffRatio: Double {
         guard totalPixels > 0 else { return 0 }
@@ -46,52 +59,79 @@ public struct DiffResult: @unchecked Sendable {
 public enum ImageDiff {
     /// Compares two images in unified sRGB RGBA space and returns a highlighted diff map.
     /// `tolerance` filters per-channel anti-aliasing / subpixel noise (0 = exact match).
+    /// `alignment` controls how mismatched dimensions are aligned (`.cropOverlap` vs `.scaleToBaseline`).
     public static func compare(
         baseline: CGImage,
         current: CGImage,
-        tolerance: UInt8 = 3
+        tolerance: UInt8 = 3,
+        alignment: DiffAlignmentMode = .cropOverlap
     ) throws -> DiffResult {
-        let width = min(baseline.width, current.width)
-        let height = min(baseline.height, current.height)
-        guard width > 0, height > 0 else { throw CaptureError.unableToRender }
         let sizeMismatch = baseline.width != current.width || baseline.height != current.height
+        let width: Int
+        let height: Int
+        switch alignment {
+        case .cropOverlap:
+            width = min(baseline.width, current.width)
+            height = min(baseline.height, current.height)
+        case .scaleToBaseline:
+            width = baseline.width
+            height = baseline.height
+        }
+        guard width > 0, height > 0 else { throw CaptureError.unableToRender }
 
-        let basePixels = try rgbaBytes(of: baseline, width: width, height: height)
-        let currPixels = try rgbaBytes(of: current, width: width, height: height)
+        let (basePixels, alignedBase) = try rasterizeRGBA(
+            of: baseline, width: width, height: height, scaleToFit: false
+        )
+        let (currPixels, alignedCurr) = try rasterizeRGBA(
+            of: current, width: width, height: height, scaleToFit: alignment == .scaleToBaseline && sizeMismatch
+        )
         var outPixels = [UInt8](repeating: 0, count: width * height * 4)
 
         let tol = Int(tolerance)
         var changed = 0
         var minX = width, minY = height, maxX = -1, maxY = -1
 
-        for y in 0..<height {
-            let rowOffset = y * width * 4
-            for x in 0..<width {
-                let i = rowOffset + x * 4
-                let dr = abs(Int(basePixels[i]) - Int(currPixels[i]))
-                let dg = abs(Int(basePixels[i + 1]) - Int(currPixels[i + 1]))
-                let db = abs(Int(basePixels[i + 2]) - Int(currPixels[i + 2]))
-                let da = abs(Int(basePixels[i + 3]) - Int(currPixels[i + 3]))
+        basePixels.withUnsafeBufferPointer { baseBuf in
+            currPixels.withUnsafeBufferPointer { currBuf in
+                outPixels.withUnsafeMutableBufferPointer { outBuf in
+                    guard let bp = baseBuf.baseAddress,
+                          let cp = currBuf.baseAddress,
+                          let op = outBuf.baseAddress else { return }
+                    for y in 0..<height {
+                        let rowOffset = y * width * 4
+                        for x in 0..<width {
+                            let i = rowOffset + x * 4
+                            let br = Int(bp[i]); let cr = Int(cp[i])
+                            let bg = Int(bp[i &+ 1]); let cg = Int(cp[i &+ 1])
+                            let bb = Int(bp[i &+ 2]); let cb = Int(cp[i &+ 2])
+                            let ba = Int(bp[i &+ 3]); let ca = Int(cp[i &+ 3])
+                            let dr = br >= cr ? br - cr : cr - br
+                            let dg = bg >= cg ? bg - cg : cg - bg
+                            let db = bb >= cb ? bb - cb : cb - bb
+                            let da = ba >= ca ? ba - ca : ca - ba
 
-                if max(dr, dg, db, da) > tol {
-                    changed += 1
-                    if x < minX { minX = x }
-                    if x > maxX { maxX = x }
-                    if y < minY { minY = y }
-                    if y > maxY { maxY = y }
-                    // Vibrant magenta-red highlight blended over current pixel.
-                    outPixels[i] = UInt8(min(255, (Int(currPixels[i]) + 255 * 2) / 3))
-                    outPixels[i + 1] = UInt8(Int(currPixels[i + 1]) / 3)
-                    outPixels[i + 2] = UInt8(min(255, (Int(currPixels[i + 2]) + 150) / 2))
-                    outPixels[i + 3] = 255
-                } else {
-                    // Dimmed neutral background so changed regions pop immediately.
-                    let luma = (Int(currPixels[i]) * 54 + Int(currPixels[i + 1]) * 183 + Int(currPixels[i + 2]) * 19) >> 8
-                    let muted = UInt8(max(0, luma * 55 / 100))
-                    outPixels[i] = muted
-                    outPixels[i + 1] = muted
-                    outPixels[i + 2] = muted
-                    outPixels[i + 3] = 255
+                            if max(max(dr, dg), max(db, da)) > tol {
+                                changed &+= 1
+                                if x < minX { minX = x }
+                                if x > maxX { maxX = x }
+                                if y < minY { minY = y }
+                                if y > maxY { maxY = y }
+                                // Vibrant magenta-red highlight blended over current pixel.
+                                op[i] = UInt8(min(255, (cr &+ 510) / 3))
+                                op[i &+ 1] = UInt8(cg / 3)
+                                op[i &+ 2] = UInt8(min(255, (cb &+ 150) >> 1))
+                                op[i &+ 3] = 255
+                            } else {
+                                // Dimmed neutral background so changed regions pop immediately.
+                                let luma = (cr &* 54 &+ cg &* 183 &+ cb &* 19) >> 8
+                                let muted = UInt8((luma &* 55) / 100)
+                                op[i] = muted
+                                op[i &+ 1] = muted
+                                op[i &+ 2] = muted
+                                op[i &+ 3] = 255
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -113,26 +153,40 @@ public enum ImageDiff {
 
         return DiffResult(
             highlightedImage: outImage,
+            alignedBaselineImage: alignedBase,
+            alignedCurrentImage: alignedCurr,
             changedPixels: changed,
             totalPixels: width * height,
             changedBounds: changedBounds,
-            sizeMismatch: sizeMismatch
+            sizeMismatch: sizeMismatch,
+            alignment: alignment
         )
     }
 
-    private static func rgbaBytes(of image: CGImage, width: Int, height: Int) throws -> [UInt8] {
+    private static func rasterizeRGBA(
+        of image: CGImage,
+        width: Int,
+        height: Int,
+        scaleToFit: Bool
+    ) throws -> ([UInt8], CGImage) {
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(
             data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            space: cs, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue).rawValue
         ) else {
             throw CaptureError.unableToRender
         }
-        let crop = (image.width == width && image.height == height)
-            ? image
-            : (image.cropping(to: CGRect(x: 0, y: 0, width: width, height: height)) ?? image)
-        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return bytes
+        ctx.interpolationQuality = scaleToFit ? .medium : .none
+        if scaleToFit || (image.width == width && image.height == height) {
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        } else {
+            let crop = image.cropping(to: CGRect(x: 0, y: 0, width: width, height: height)) ?? image
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        guard let snapshot = ctx.makeImage() else {
+            throw CaptureError.unableToRender
+        }
+        return (bytes, snapshot)
     }
 }

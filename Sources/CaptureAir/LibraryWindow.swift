@@ -52,11 +52,24 @@ final class LibraryViewModel {
     var onSaveCollage: ((CGImage) -> Void)?
     var onOpenFloatingClipboard: (() -> Void)?
 
+    @ObservationIgnored private let assetThumbnailCache: NSCache<NSUUID, NSImage> = {
+        let c = NSCache<NSUUID, NSImage>()
+        c.countLimit = 120
+        c.totalCostLimit = 48 * 1024 * 1024
+        return c
+    }()
+
+    @ObservationIgnored private let clipboardThumbnailCache: NSCache<NSUUID, NSImage> = {
+        let c = NSCache<NSUUID, NSImage>()
+        c.countLimit = 80
+        c.totalCostLimit = 24 * 1024 * 1024
+        return c
+    }()
+
     init(store: LibraryStore, preferences: AppPreferences, clipboardMonitor: ClipboardMonitor) {
         self.store = store
         self.preferences = preferences
         self.clipboardMonitor = clipboardMonitor
-        reloadAll()
     }
 
     func reloadAll() {
@@ -71,9 +84,45 @@ final class LibraryViewModel {
     }
 
     func loadThumbnail(for asset: LibraryAsset) -> NSImage? {
+        let key = asset.id as NSUUID
+        if let cached = assetThumbnailCache.object(forKey: key) {
+            return cached
+        }
         let thumbURL = store.thumbnailURL(for: asset.id)
-        if let img = NSImage(contentsOf: thumbURL) { return img }
-        return NSImage(contentsOf: store.assetURL(for: asset))
+        let image = Self.downsampledThumbnail(from: thumbURL, maxPixelSize: 360)
+            ?? Self.downsampledThumbnail(from: store.assetURL(for: asset), maxPixelSize: 360)
+        if let image {
+            let cost = max(1, Int(image.size.width * image.size.height) * 4)
+            assetThumbnailCache.setObject(image, forKey: key, cost: cost)
+        }
+        return image
+    }
+
+    func loadClipboardThumbnail(for entry: ClipboardEntry) -> NSImage? {
+        guard entry.kind == .image else { return nil }
+        let key = entry.id as NSUUID
+        if let cached = clipboardThumbnailCache.object(forKey: key) {
+            return cached
+        }
+        guard let url = store.clipboardFileURL(for: entry),
+              let image = Self.downsampledThumbnail(from: url, maxPixelSize: 160) else { return nil }
+        let cost = max(1, Int(image.size.width * image.size.height) * 4)
+        clipboardThumbnailCache.setObject(image, forKey: key, cost: cost)
+        return image
+    }
+
+    private static func downsampledThumbnail(from url: URL, maxPixelSize: Int) -> NSImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return nil
+        }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
     func loadClipboardImage(for entry: ClipboardEntry) -> CGImage? {
@@ -143,12 +192,14 @@ final class LibraryViewModel {
     func clearHistory() {
         try? store.clearUnreferencedHistory()
         selectedAssetIDs.removeAll()
+        assetThumbnailCache.removeAllObjects()
         statusMessage = "已清理未收纳的历史条目（晾衣架素材已保留）"
         reloadAll()
     }
 
     func clearClipboard() {
         try? store.clearClipboard()
+        clipboardThumbnailCache.removeAllObjects()
         statusMessage = "已清空剪贴板历史"
         reloadAll()
     }
@@ -163,8 +214,16 @@ final class LibraryWindowController {
     private var window: NSWindow?
     let viewModel: LibraryViewModel
 
+    var isVisible: Bool { window?.isVisible == true }
+
     init(viewModel: LibraryViewModel) {
         self.viewModel = viewModel
+    }
+
+    /// Refreshes the Library UI only when its window is actually on screen; otherwise defers until `present`.
+    func reloadIfVisible() {
+        guard isVisible else { return }
+        viewModel.reloadAll()
     }
 
     func present(tab: LibraryTab? = nil) {
@@ -224,7 +283,7 @@ private struct LibraryRootView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("本地资料库")
-                .font(.system(size: 11, weight: .semibold))
+                .font(AirType.captionMedium)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.top, 14)
@@ -250,11 +309,11 @@ private struct LibraryRootView: View {
                         .foregroundStyle(.secondary)
                 }
                 Text("历史 \(vm.stats.historyCount) · 剪贴板 \(vm.stats.clipboardCount) · 晾衣架 \(vm.stats.stashCount)")
-                    .font(.caption2.monospacedDigit())
+                    .font(AirType.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 if let msg = vm.statusMessage {
                     Text(msg)
-                        .font(.caption2)
+                        .font(AirType.caption)
                         .foregroundStyle(AirTheme.glacialBlue)
                         .lineLimit(2)
                         .padding(.top, 2)
@@ -280,7 +339,7 @@ private struct LibraryRootView: View {
                     .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
                     .frame(width: 20)
                 Text(tab.title)
-                    .font(.system(size: 13, weight: active ? .semibold : .regular))
+                    .font(.system(size: 13.5, weight: active ? .semibold : .medium))
                     .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.84))
                 Spacer()
                 if tab == .clipboard && vm.clipboardMonitor.isRunning {
@@ -288,9 +347,9 @@ private struct LibraryRootView: View {
                 }
                 if count > 0 {
                     Text("\(count)")
-                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .font(AirType.badge.monospacedDigit())
                         .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(
                             (active ? AirTheme.glacialBlue.opacity(0.16) : Color.primary.opacity(0.06)),
@@ -433,7 +492,7 @@ private struct LibraryRootView: View {
     private func filterPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                .font(.system(size: 12.5, weight: active ? .semibold : .medium))
                 .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
@@ -487,7 +546,7 @@ private struct LibraryRootView: View {
             } else {
                 List(vm.clipboardItems) { entry in
                     HStack(spacing: 12) {
-                        if entry.kind == .image, let url = vm.store.clipboardFileURL(for: entry), let ns = NSImage(contentsOf: url) {
+                        if let ns = vm.loadClipboardThumbnail(for: entry) {
                             Image(nsImage: ns)
                                 .resizable()
                                 .scaledToFit()
@@ -516,7 +575,7 @@ private struct LibraryRootView: View {
                                 }
                             }
                             Text(AirTheme.compactTimestamp(entry.createdAt))
-                                .font(.caption2.monospacedDigit())
+                                .font(AirType.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
 
@@ -822,9 +881,9 @@ private struct HistoryAssetCard: View {
             .frame(height: 142)
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(asset.title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(AirType.sectionTitle)
                     .lineLimit(1)
                 HStack(spacing: 5) {
                     Text("\(asset.width)×\(asset.height)")
@@ -834,23 +893,24 @@ private struct HistoryAssetCard: View {
                     Spacer()
                     Text(AirTheme.compactTimestamp(asset.createdAt))
                 }
-                .font(.caption2.monospacedDigit())
+                .font(AirType.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 2)
         }
-        .padding(9)
-        .background(Color.primary.opacity(hovered ? 0.055 : 0.03), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(10)
+        .background(Color.primary.opacity(hovered ? 0.06 : 0.032), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
-                    selected ? AirTheme.glacialBlue : (hovered ? Color.primary.opacity(0.18) : Color.primary.opacity(0.08)),
+                    selected ? AirTheme.glacialBlue : (hovered ? Color.primary.opacity(0.20) : Color.primary.opacity(0.08)),
                     lineWidth: selected ? 2 : 1
                 )
         )
-        .shadow(color: Color.black.opacity(hovered ? 0.14 : 0.04), radius: hovered ? 10 : 3, y: hovered ? 4 : 1)
+        .shadow(color: Color.black.opacity(hovered ? 0.14 : 0.04), radius: hovered ? 12 : 3, y: hovered ? 4 : 1)
+        .scaleEffect(hovered ? 1.008 : 1.0)
         .onHover { flag in
-            withAnimation(AirTheme.gentleEase) { hovered = flag }
+            withAnimation(AirTheme.quickSpring) { hovered = flag }
         }
     }
 

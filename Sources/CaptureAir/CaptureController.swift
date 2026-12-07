@@ -122,10 +122,17 @@ final class CaptureController: NSObject {
     @ObservationIgnored private var diffBaseline: DiffBaseline?
 
     override init() {
-        let store = try? LibraryStore()
+        let store = try? LibraryStore(reconcileOnInit: false)
         self.libraryStore = store
         self.clipboardMonitor = store.map { ClipboardMonitor(store: $0) }
         super.init()
+
+        if let store {
+            Task.detached(priority: .utility) {
+                try? await Task.sleep(for: .seconds(1.5))
+                store.reconcileStorage()
+            }
+        }
 
         if let store, let monitor = clipboardMonitor {
             monitor.skipSensitiveTypes = preferences.skipSensitiveClipboard
@@ -142,14 +149,14 @@ final class CaptureController: NSObject {
                 self?.ocrPanel.presentForImage(img) { text in
                     if let assetID {
                         try? store.updateAssetOCR(id: assetID, text: text)
-                        self?.libraryWindow?.viewModel.reloadAll()
+                        self?.libraryWindow?.reloadIfVisible()
                     }
                 }
             }
             vm.onSaveCollage = { [weak self] img in
                 guard let self else { return }
                 _ = try? store.recordImageAsset(image: img, kind: .collage, title: "多图对比拼图", sourceApp: "拾屏")
-                self.libraryWindow?.viewModel.reloadAll()
+                self.libraryWindow?.reloadIfVisible()
                 self.showToast("已生成并复制多图拼图")
             }
             vm.onOpenFloatingClipboard = { [weak self] in
@@ -171,16 +178,16 @@ final class CaptureController: NSObject {
             }
             floating.model.onStashNote = { [weak self] title, text in
                 _ = try? store.stashNote(title: title, text: text)
-                self?.libraryWindow?.viewModel.reloadAll()
+                self?.libraryWindow?.reloadIfVisible()
             }
             floating.model.onDataChanged = { [weak self] in
-                self?.libraryWindow?.viewModel.reloadAll()
+                self?.libraryWindow?.reloadIfVisible()
             }
             clipboardFloating = floating
 
             monitor.onUpdated = { [weak self] in
-                self?.libraryWindow?.viewModel.reloadAll()
-                self?.clipboardFloating?.model.reload()
+                self?.libraryWindow?.reloadIfVisible()
+                self?.clipboardFloating?.reloadIfVisible()
             }
             if preferences.clipboardHistoryEnabled {
                 monitor.start()
@@ -213,7 +220,7 @@ final class CaptureController: NSObject {
         aiPanel.model.onStashNote = { [weak self] title, text in
             guard let self, let store = self.libraryStore else { return }
             _ = try? store.stashNote(title: title, text: text)
-            self.libraryWindow?.viewModel.reloadAll()
+            self.libraryWindow?.reloadIfVisible()
         }
 
         superActions.viewModel.callbacks = SuperActionCallbacks(
@@ -236,7 +243,7 @@ final class CaptureController: NSObject {
                     sourceApp: app
                 )
                 _ = try store.stashAsset(asset)
-                self.libraryWindow?.viewModel.reloadAll()
+                self.libraryWindow?.reloadIfVisible()
             },
             openInAI: { [weak self] img, text, preset in
                 self?.aiPanel.present(image: img, text: text, presetTitle: preset)
@@ -361,8 +368,12 @@ final class CaptureController: NSObject {
 
     func openImageFile() {
         let panel = NSOpenPanel()
-        panel.title = "打开图片进行编辑"
-        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic, .webP, .image]
+        panel.title = "打开图片或设计稿（支持 PNG / JPG / PSD）"
+        var types: [UTType] = [.png, .jpeg, .tiff, .heic, .webP, .image]
+        if let psd = UTType("com.adobe.photoshop-image") {
+            types.insert(psd, at: 0)
+        }
+        panel.allowedContentTypes = types
         panel.allowsMultipleSelection = false
         NSApp.activate()
         panel.begin { [weak self] result in
@@ -372,7 +383,10 @@ final class CaptureController: NSObject {
                 let doc = ImageDocument(sourceImage: image, sourceScale: 1.0, sourceAppName: url.deletingPathExtension().lastPathComponent)
                 self.openEditor(document: doc, title: "拾屏 · \(url.lastPathComponent)")
             } catch {
-                self.showAlert("无法打开图片", error.localizedDescription)
+                let hint = url.pathExtension.lowercased() == "psd"
+                    ? "无法解析该 PSD（请在 Photoshop 保存时开启「最大化兼容性」，或导出为 PNG 后重试）。"
+                    : error.localizedDescription
+                self.showAlert("无法打开图片", hint)
             }
         }
     }
@@ -877,7 +891,7 @@ final class CaptureController: NSObject {
                             sourceURL: url, title: title, width: w, height: h,
                             durationSeconds: dur, sourceApp: app, thumbnailImage: thumb
                         )
-                        self.libraryWindow?.viewModel.reloadAll()
+                        self.libraryWindow?.reloadIfVisible()
                     }
                 }
                 self.recorder = rec
@@ -1061,7 +1075,7 @@ final class CaptureController: NSObject {
         guard preferences.historyEnabled, let store = libraryStore else { return nil }
         let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
         let asset = try? store.recordImageAsset(image: image, kind: kind, title: title, sourceApp: appName)
-        libraryWindow?.viewModel.reloadAll()
+        libraryWindow?.reloadIfVisible()
         return asset
     }
 
@@ -1104,7 +1118,7 @@ final class CaptureController: NSObject {
                 ))
                 if let targetAsset {
                     _ = try? store.stashAsset(targetAsset)
-                    self.libraryWindow?.viewModel.reloadAll()
+                    self.libraryWindow?.reloadIfVisible()
                     self.showToast("已收纳到晾衣架")
                 }
             },
@@ -1112,7 +1126,7 @@ final class CaptureController: NSObject {
                 self?.ocrPanel.presentForImage(image) { text in
                     if let asset, let store = self?.libraryStore {
                         try? store.updateAssetOCR(id: asset.id, text: text)
-                        self?.libraryWindow?.viewModel.reloadAll()
+                        self?.libraryWindow?.reloadIfVisible()
                     }
                 }
             }

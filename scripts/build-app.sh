@@ -22,8 +22,14 @@ else
     sign_identity="$CAPTURE_AIR_SIGN_IDENTITY"
 fi
 
-swift build --configuration release "${architectures[@]+"${architectures[@]}"}"
-bin_path="$(swift build --configuration release "${architectures[@]+"${architectures[@]}"}" --show-bin-path)"
+swift_release_flags=(
+    -Xswiftc -O
+    -Xswiftc -whole-module-optimization
+    -Xlinker -dead_strip
+)
+
+swift build --configuration release "${swift_release_flags[@]}" "${architectures[@]+"${architectures[@]}"}"
+bin_path="$(swift build --configuration release "${swift_release_flags[@]}" "${architectures[@]+"${architectures[@]}"}" --show-bin-path)"
 destination="$PWD/dist/拾屏.app"
 mkdir -p "$PWD/dist"
 staging="$(mktemp -d "$PWD/dist/.capture-air.XXXXXXXX")"
@@ -32,6 +38,8 @@ app="$staging/拾屏.app"
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin_path/CaptureAir" "$app/Contents/MacOS/CaptureAir"
+# Strip local/debug symbols from __LINKEDIT before signing to shrink binary ~60%+ and speed up dyld load.
+strip -x "$app/Contents/MacOS/CaptureAir"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
 install -m 644 Resources/CaptureAir.icns "$app/Contents/Resources/CaptureAir.icns"
 codesign --force --sign "$sign_identity" "$app"

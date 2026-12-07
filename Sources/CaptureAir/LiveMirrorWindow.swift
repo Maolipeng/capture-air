@@ -16,7 +16,7 @@ final class LiveMirrorState {
 
 private final class LiveMirrorSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "com.captureair.mirror.frames", qos: .userInteractive)
-    private let ciContext = CIContext(options: [.cacheIntermediates: false])
+    private var ciContext: CIContext { ImageDocument.sharedCIContext }
     private var isFrozen = false
     private let onFrame: @Sendable (CGImage) -> Void
     private let onStopped: @Sendable (String) -> Void

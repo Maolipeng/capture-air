@@ -18,6 +18,7 @@ public enum SuperActionIOType: String, Codable, Equatable, Sendable {
 public enum SuperActionStepKind: Codable, Equatable, Sendable {
     case beautify(BeautifyStyle)
     case watermark(WatermarkStyle)
+    case retro(RetroStyle)
     case ocr(OCRReadingMode)
     case copyImage
     case copyText
@@ -29,20 +30,29 @@ public enum SuperActionStepKind: Codable, Equatable, Sendable {
     public var title: String {
         switch self {
         case .beautify(let s): "美化背景（\(s.background.title)）"
-        case .watermark(let w): "添加水印（\(w.text)）"
+        case .watermark(let w):
+            "添加水印（\(w.text.isEmpty ? "未命名" : w.text)\(w.tiled ? " · 平铺" : "")）"
+        case .retro(let r): "复古胶片（\(Int((r.intensity * 100).rounded()))%）"
         case .ocr(let m): "本机 OCR（\(m.title)）"
         case .copyImage: "复制图片"
         case .copyText: "复制文本"
         case .saveImage: "快速保存图片"
         case .pinImage: "置顶贴图"
         case .stashImage: "收纳到晾衣架"
-        case .openInAI(let p): "发送到 AI 预览（\(p)）"
+        case .openInAI(let p): "发送到 AI 预览（\(p.isEmpty ? "默认" : p)）"
+        }
+    }
+
+    public var isConfigurable: Bool {
+        switch self {
+        case .beautify, .watermark, .retro, .ocr, .openInAI: true
+        case .copyImage, .copyText, .saveImage, .pinImage, .stashImage: false
         }
     }
 
     public var acceptedInput: Set<SuperActionIOType> {
         switch self {
-        case .beautify, .watermark, .ocr, .copyImage, .saveImage, .pinImage, .stashImage:
+        case .beautify, .watermark, .retro, .ocr, .copyImage, .saveImage, .pinImage, .stashImage:
             [.image]
         case .copyText:
             [.text]
@@ -85,6 +95,32 @@ public struct SuperActionWorkflow: Identifiable, Codable, Equatable, Sendable {
         self.steps = steps
     }
 
+    /// Returns per-step validation issues keyed by step index for inline UI diagnostics.
+    public func stepValidationErrors() -> [Int: String] {
+        var map: [Int: String] = [:]
+        var current = inputType
+        for (idx, step) in steps.enumerated() {
+            if !step.acceptedInput.contains(current) {
+                map[idx] = "无法接受上一步输出的「\(current.title)」"
+            } else {
+                current = step.outputType(given: current)
+            }
+        }
+        return map
+    }
+
+    /// Returns the `(input, output)` IO types flowing through each step.
+    public func stepIOFlow() -> [(input: SuperActionIOType, output: SuperActionIOType)] {
+        var result: [(SuperActionIOType, SuperActionIOType)] = []
+        var current = inputType
+        for step in steps {
+            let out = step.acceptedInput.contains(current) ? step.outputType(given: current) : current
+            result.append((current, out))
+            current = out
+        }
+        return result
+    }
+
     /// Validates that every step's input matches the previous step's output type.
     public func validationErrors() -> [String] {
         guard !steps.isEmpty else { return ["流程至少需要 1 个步骤。"] }
@@ -100,6 +136,15 @@ public struct SuperActionWorkflow: Identifiable, Codable, Equatable, Sendable {
         return errors
     }
 
+    public mutating func moveStep(from sourceIndex: Int, to destinationIndex: Int) {
+        guard steps.indices.contains(sourceIndex),
+              steps.indices.contains(destinationIndex),
+              sourceIndex != destinationIndex else { return }
+        let moved = steps.remove(at: sourceIndex)
+        steps.insert(moved, at: destinationIndex)
+        version += 1
+    }
+
     public var isValid: Bool { validationErrors().isEmpty }
 
     public static let builtInDefaults: [SuperActionWorkflow] = [
@@ -113,7 +158,7 @@ public struct SuperActionWorkflow: Identifiable, Codable, Equatable, Sendable {
             inputType: .image,
             steps: [
                 .beautify(BeautifyStyle(enabled: true, padding: 48, cornerRadius: 14, shadowRadius: 24, background: .ocean)),
-                .watermark(WatermarkStyle(enabled: true, text: "拾屏 Capture Air", opacity: 0.28, tiled: false)),
+                .watermark(WatermarkStyle(enabled: true, text: "拾屏 Capture Air", opacity: 0.36, tiled: false, colorMode: .auto)),
                 .saveImage,
                 .stashImage
             ]
@@ -207,7 +252,7 @@ public enum SuperActionRunner {
             return results
         }
 
-        var doc = initialDoc
+        let doc = initialDoc
         var currentImage: CGImage?
         var currentText: String?
 
@@ -218,14 +263,25 @@ public enum SuperActionRunner {
             do {
                 switch step {
                 case .beautify(let style):
-                    doc.mutate { $0.beautify = style }
-                    currentImage = try doc.renderComposite(scale: .original2x)
+                    let base = try currentImage ?? doc.renderComposite(scale: .original2x, includeDecorations: false)
+                    var applied = style
+                    applied.enabled = true
+                    currentImage = try ImageDocument.renderBeautifyTransform(base, style: applied, scale: doc.sourceScale)
                     results[idx].status = .succeeded("已应用美化画布")
 
                 case .watermark(let wm):
-                    doc.mutate { $0.watermark = wm }
-                    currentImage = try doc.renderComposite(scale: .original2x)
+                    let base = try currentImage ?? doc.renderComposite(scale: .original2x, includeDecorations: false)
+                    var applied = wm
+                    applied.enabled = true
+                    currentImage = try ImageDocument.renderWatermarkTransform(base, style: applied)
                     results[idx].status = .succeeded("已添加水印")
+
+                case .retro(let retro):
+                    let base = try currentImage ?? doc.renderComposite(scale: .original2x, includeDecorations: false)
+                    var applied = retro
+                    applied.enabled = true
+                    currentImage = ImageDocument.renderRetroTransform(base, style: applied)
+                    results[idx].status = .succeeded("已应用复古胶片质感")
 
                 case .ocr(let mode):
                     let img = try currentImage ?? doc.renderForAnalysis()

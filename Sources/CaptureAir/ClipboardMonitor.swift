@@ -117,17 +117,38 @@ final class ClipboardMonitor {
 
         // Prefer image data when an image is on the clipboard; otherwise capture plain text.
         if let png = pb.data(forType: .png), !png.isEmpty {
-            _ = try? store.recordClipboardImage(pngData: png)
-            onUpdated?()
+            if ignorePolicy {
+                _ = try? store.recordClipboardImage(pngData: png)
+                onUpdated?()
+            } else {
+                let storeRef = store
+                Task.detached(priority: .utility) { [weak self] in
+                    _ = try? storeRef.recordClipboardImage(pngData: png)
+                    await MainActor.run { self?.onUpdated?() }
+                }
+            }
             return true
         }
-        if let tiff = pb.data(forType: .tiff),
-           let nsImg = NSImage(data: tiff),
-           let cgImg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil),
-           let png = try? ImageDocument.pngData(cgImg) {
-            _ = try? store.recordClipboardImage(pngData: png)
-            onUpdated?()
-            return true
+        if let tiff = pb.data(forType: .tiff), !tiff.isEmpty {
+            if ignorePolicy {
+                if let nsImg = NSImage(data: tiff),
+                   let cgImg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                   let png = try? ImageDocument.pngData(cgImg) {
+                    _ = try? store.recordClipboardImage(pngData: png)
+                    onUpdated?()
+                    return true
+                }
+            } else {
+                let storeRef = store
+                Task.detached(priority: .utility) { [weak self] in
+                    guard let src = CGImageSourceCreateWithData(tiff as CFData, nil),
+                          let cgImg = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                          let png = try? ImageDocument.pngData(cgImg) else { return }
+                    _ = try? storeRef.recordClipboardImage(pngData: png)
+                    await MainActor.run { self?.onUpdated?() }
+                }
+                return true
+            }
         }
         if let text = pb.string(forType: .string) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

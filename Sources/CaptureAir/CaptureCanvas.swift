@@ -159,6 +159,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         addSubview(toolbar)
         addSubview(modeDock)
         modeDock.isHidden = !showModeDock
+        wantsLayer = true
         refresh()
     }
 

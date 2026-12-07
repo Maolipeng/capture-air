@@ -69,7 +69,6 @@ final class ClipboardFloatingModel {
         self.store = store
         self.preferences = preferences
         self.monitor = monitor
-        reload()
     }
 
     var filteredEntries: [ClipboardEntry] {
@@ -98,7 +97,14 @@ final class ClipboardFloatingModel {
             return cached
         }
         guard let url = store.clipboardFileURL(for: entry),
-              let img = NSImage(contentsOf: url) else { return nil }
+              let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: 140
+              ] as CFDictionary) else { return nil }
+        let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         thumbnailCache.setObject(img, forKey: key)
         return img
     }
@@ -234,11 +240,11 @@ final class ClipboardFloatingController {
     /// while unpinned folds back into the orb instead of dismissing it completely.
     private var keepsOrbWhenDismissed = false
 
-    private static let defaultExpandedSize = CGSize(width: 372, height: 496)
-    private static let minExpandedSize = CGSize(width: 316, height: 300)
-    private static let maxExpandedSize = CGSize(width: 760, height: 960)
+    private static let defaultExpandedSize = CGSize(width: 392, height: 520)
+    private static let minExpandedSize = CGSize(width: 340, height: 320)
+    private static let maxExpandedSize = CGSize(width: 780, height: 960)
     private static let minimizedSize = CGSize(width: 48, height: 48)
-    private var rememberedExpandedSize = CGSize(width: 372, height: 496)
+    private var rememberedExpandedSize = CGSize(width: 392, height: 520)
 
     var isVisible: Bool { panel?.isVisible == true || orbPanel?.isVisible == true }
 
@@ -247,6 +253,11 @@ final class ClipboardFloatingController {
         self.model.onAutoPaste = { [weak self] in self?.performAutoPaste() }
         self.model.onToggleMinimize = { [weak self] in self?.toggleMinimize() }
         self.model.onClose = { [weak self] in self?.hide() }
+    }
+
+    func reloadIfVisible() {
+        guard panel?.isVisible == true else { return }
+        model.reload()
     }
 
     func toggle() {
@@ -591,19 +602,19 @@ private struct ClipboardFloatingView: View {
             // Draggable title bar area (AppKit performDrag works reliably on borderless nonactivating panels)
             HStack(spacing: 7) {
                 Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary.opacity(0.65))
                 let dotColor: Color = !model.preferences.clipboardHistoryEnabled
                     ? .secondary
                     : model.monitor.isTemporarilyPaused ? AirTheme.adaptiveAmber : .green
                 AirLiveDot(color: dotColor, pulsing: false)
                 Text("剪贴板")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(AirType.panelTitle)
                 if model.monitor.isTemporarilyPaused {
                     Text("已暂停记录")
-                        .font(.caption2.weight(.semibold))
+                        .font(AirType.badge)
                         .foregroundStyle(AirTheme.adaptiveAmber)
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(AirTheme.adaptiveAmber.opacity(0.16), in: Capsule())
                 }
@@ -652,14 +663,14 @@ private struct ClipboardFloatingView: View {
     }
 
     private var searchAndFilterRow: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 5) {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 TextField("搜索复制过的文字…", text: $model.searchText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13))
                     .onChange(of: model.searchText) { _, _ in model.reload() }
                 if !model.searchText.isEmpty {
                     Button {
@@ -667,37 +678,25 @@ private struct ClipboardFloatingView: View {
                         model.reload()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 26)
-            .background(Color.primary.opacity(scheme == .dark ? 0.10 : 0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .padding(.horizontal, 9)
+            .frame(height: 29)
+            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.6))
 
-            HStack(spacing: 2) {
-                ForEach(ClipboardFilterKind.allCases) { kind in
-                    let active = model.filter == kind
-                    Button {
-                        model.filter = kind
-                    } label: {
-                        Text(kind.title)
-                            .font(.system(size: 11, weight: active ? .semibold : .medium))
-                            .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
-                            .padding(.horizontal, 7)
-                            .frame(height: 24)
-                            .background(
-                                active ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.24 : 0.14) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
+            AirSegmentedControl(
+                options: ClipboardFilterKind.allCases,
+                selection: model.filter,
+                title: \.title,
+                height: 24
+            ) { kind in
+                model.filter = kind
             }
-            .padding(2)
-            .background(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
     }
 
@@ -741,38 +740,38 @@ private struct ClipboardFloatingView: View {
     }
 
     private var footerRow: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 5) {
             if model.needsAccessibilityPrompt {
                 HStack(spacing: 6) {
                     Image(systemName: "hand.raised.fill")
-                        .font(.caption2)
+                        .font(.system(size: 11.5))
                         .foregroundStyle(AirTheme.adaptiveAmber)
                     Text("开启辅助功能权限后，双击可直接粘贴到光标处")
-                        .font(.caption2)
+                        .font(AirType.caption)
                         .foregroundStyle(AirTheme.adaptiveAmber)
                         .lineLimit(1)
                     Spacer()
                     Button("去开启") {
                         model.requestAccessibilityPermission()
                     }
-                    .controlSize(.mini)
+                    .controlSize(.small)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(AirTheme.adaptiveAmber.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(AirTheme.adaptiveAmber.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
             HStack {
                 Text(model.statusMessage ?? "单击复制 · 双击直粘 · 右键更多操作")
-                    .font(.caption2)
+                    .font(AirType.caption)
                     .foregroundStyle(model.statusMessage != nil ? AirTheme.glacialBlue : .secondary)
                     .lineLimit(1)
                 Spacer()
                 Text("\(model.filteredEntries.count) 条")
-                    .font(.caption2.monospacedDigit())
+                    .font(AirType.captionMedium.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            .frame(minHeight: 16)
+            .frame(minHeight: 18)
             .contentShape(Rectangle())
             .overlay(AirWindowDragArea())
         }
@@ -807,52 +806,55 @@ private struct ClipboardFloatingRow: View {
                     )
             }
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
                     if entry.isPinned {
                         Image(systemName: "pin.fill")
-                            .font(.system(size: 9.5))
+                            .font(.system(size: 10.5))
                             .foregroundStyle(AirTheme.glacialBlue)
                     }
                     if entry.kind == .text {
                         Text(entry.textContent ?? "")
-                            .font(.system(size: 12.5))
+                            .font(AirType.body)
+                            .lineSpacing(2)
                             .foregroundStyle(.primary)
                             .lineLimit(2)
                     } else {
                         Text("图片 · \(ByteCountFormatter.string(fromByteCount: entry.byteSize, countStyle: .file))")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(AirType.rowTitle)
                             .foregroundStyle(.primary)
                     }
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Text(AirTheme.compactTimestamp(entry.createdAt))
-                        .font(.caption2.monospacedDigit())
+                        .font(AirType.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     if entry.kind == .text, let txt = entry.textContent {
                         Text("\(txt.count) 字")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary.opacity(0.8))
+                            .font(AirType.caption.monospacedDigit())
+                            .foregroundStyle(.secondary.opacity(0.85))
                     }
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8.5)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(rowBackground(isSelected: isSelected))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
-                    isSelected ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.55 : 0.42) : Color.primary.opacity(hovered ? 0.12 : 0.05),
-                    lineWidth: isSelected ? 1 : 0.75
+                    isSelected ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.58 : 0.44) : Color.primary.opacity(hovered ? 0.14 : 0.06),
+                    lineWidth: isSelected ? 1.2 : 0.75
                 )
         )
-        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .onHover { hovered = $0 }
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onHover { isIn in
+            withAnimation(AirTheme.gentleEase) { hovered = isIn }
+        }
         .onTapGesture(count: 2) {
             model.pasteEntry(entry)
         }

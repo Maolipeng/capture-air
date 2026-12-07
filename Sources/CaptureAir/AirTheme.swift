@@ -26,8 +26,106 @@ enum AirTheme {
     static let deepHudFill = NSColor(srgbRed: 0.08, green: 0.12, blue: 0.19, alpha: 0.92)
     static let selectionBlue = NSColor(srgbRed: 0.37, green: 0.65, blue: 1.0, alpha: 1.0)
 
-    static let quickSpring = Animation.spring(response: 0.22, dampingFraction: 0.82)
+    static let quickSpring = Animation.spring(response: 0.24, dampingFraction: 0.80)
+    static let smoothSpring = Animation.spring(response: 0.30, dampingFraction: 0.82)
     static let gentleEase = Animation.easeOut(duration: 0.16)
+
+    /// Elevated neutral surface for cards inside Studio windows (crisp separation in Light & Dark).
+    static func cardFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color.white.opacity(0.055)
+            : Color.white.opacity(0.82)
+    }
+
+    static func cardBorder(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color.white.opacity(0.10)
+            : Color.black.opacity(0.08)
+    }
+
+    static func trayFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color.white.opacity(0.07)
+            : Color.black.opacity(0.048)
+    }
+}
+
+/// Comfortable macOS CJK + Latin typography scale (never drops prose/metadata below 12pt).
+enum AirType {
+    static let windowTitle = Font.system(size: 16, weight: .semibold)
+    static let panelTitle = Font.system(size: 14.5, weight: .semibold)
+    static let sectionTitle = Font.system(size: 13, weight: .semibold)
+    static let body = Font.system(size: 13.5, weight: .regular)
+    static let rowTitle = Font.system(size: 13.5, weight: .medium)
+    static let control = Font.system(size: 12.5, weight: .medium)
+    static let caption = Font.system(size: 12, weight: .regular)
+    static let captionMedium = Font.system(size: 12, weight: .medium)
+    static let badge = Font.system(size: 11.5, weight: .semibold)
+}
+
+/// Smooth spring-gliding segmented pill control for macOS Studio toolbars & filters.
+struct AirSegmentedControl<Option: Hashable & Identifiable>: View {
+    let options: [Option]
+    let selection: Option
+    let title: (Option) -> String
+    var helpText: ((Option) -> String)? = nil
+    var height: CGFloat = 24
+    let onSelect: (Option) -> Void
+
+    @Namespace private var pillNS
+    @Environment(\.colorScheme) private var scheme
+    @State private var hoveredID: Option.ID?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let active = option == selection
+                let hovered = hoveredID == option.id
+                Button {
+                    withAnimation(AirTheme.quickSpring) {
+                        onSelect(option)
+                    }
+                } label: {
+                    Text(title(option))
+                        .font(.system(size: 12, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? AirTheme.glacialBlue : (hovered ? .primary : .secondary))
+                        .padding(.horizontal, 9)
+                        .frame(height: height)
+                        .background {
+                            if active {
+                                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                    .fill(scheme == .dark ? AirTheme.glacialBlue.opacity(0.24) : Color.white)
+                                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.25 : 0.09), radius: 2.5, y: 1)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                            .strokeBorder(AirTheme.glacialBlue.opacity(scheme == .dark ? 0.45 : 0.22), lineWidth: 0.75)
+                                    )
+                                    .matchedGeometryEffect(id: "air-seg-pill", in: pillNS)
+                            } else if hovered {
+                                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                    .fill(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05))
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .onHover { isIn in
+                    withAnimation(AirTheme.gentleEase) {
+                        hoveredID = isIn ? option.id : (hoveredID == option.id ? nil : hoveredID)
+                    }
+                }
+                .help(helpText?(option) ?? title(option))
+            }
+        }
+        .padding(2.5)
+        .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05), lineWidth: 0.5)
+        )
+    }
+}
+
+extension AirTheme {
 
     static func gradient(for preset: BackgroundPreset) -> LinearGradient {
         let colors = preset.gradientColors.map { Color(cgColor: $0) }
@@ -161,22 +259,28 @@ struct AirPrimaryCTA: View {
             HStack(spacing: 5) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                 }
                 Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
             }
             .foregroundStyle(scheme == .dark ? AirTheme.iceActionInk : .white)
-            .padding(.horizontal, compact ? 10 : 13)
+            .padding(.horizontal, compact ? 11 : 14)
             .frame(height: height)
             .background(
-                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                    .fill(fillColor)
-                    .shadow(color: AirTheme.glacialBlue.opacity(isHovered ? 0.35 : 0.20), radius: isHovered ? 6 : 3, y: 1)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(fillGradient)
+                    .shadow(color: AirTheme.glacialBlue.opacity(isHovered ? 0.40 : 0.22), radius: isHovered ? 7 : 3.5, y: isHovered ? 2 : 1)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                    .strokeBorder(Color.white.opacity(scheme == .dark ? 0.35 : 0.22), lineWidth: 0.75)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(scheme == .dark ? 0.48 : 0.34), Color.white.opacity(0.06)],
+                            startPoint: .top, endPoint: .bottom
+                        ),
+                        lineWidth: 0.8
+                    )
             )
         }
         .buttonStyle(AirPressButtonStyle())
@@ -185,11 +289,15 @@ struct AirPrimaryCTA: View {
         }
     }
 
-    private var fillColor: Color {
+    private var fillGradient: LinearGradient {
         if scheme == .dark {
-            return isHovered ? AirTheme.iceActionHover : AirTheme.iceAction
+            let top = isHovered ? Color(red: 0.72, green: 0.87, blue: 1.0) : Color(red: 0.62, green: 0.81, blue: 1.0)
+            let bot = isHovered ? Color(red: 0.54, green: 0.77, blue: 1.0) : Color(red: 0.46, green: 0.70, blue: 0.98)
+            return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
         } else {
-            return isHovered ? Color(red: 0.14, green: 0.44, blue: 0.92) : Color(red: 0.18, green: 0.50, blue: 0.96)
+            let top = isHovered ? Color(red: 0.14, green: 0.49, blue: 0.98) : Color(red: 0.18, green: 0.53, blue: 0.99)
+            let bot = isHovered ? Color(red: 0.06, green: 0.36, blue: 0.86) : Color(red: 0.09, green: 0.41, blue: 0.90)
+            return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
         }
     }
 }
@@ -298,32 +406,40 @@ struct AirFloatingChrome<Content: View>: View {
     }
 }
 
-/// Clean inspector section replacing nested GroupBoxes with airy macOS studio rhythm.
+/// Clean elevated inspector section replacing flat boxes with crisp macOS Studio depth.
 struct AirInspectorSection<Content: View>: View {
     let title: String
     var icon: String? = nil
     @ViewBuilder let content: Content
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 7) {
                 if let icon {
                     Image(systemName: icon)
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(AirTheme.glacialBlue)
+                        .frame(width: 22, height: 22)
+                        .background(AirTheme.glacialBlue.opacity(scheme == .dark ? 0.18 : 0.11), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(AirType.sectionTitle)
+                    .foregroundStyle(.primary.opacity(0.90))
             }
             content
         }
-        .padding(12)
+        .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(AirTheme.cardFill(scheme))
+                .shadow(color: Color.black.opacity(scheme == .dark ? 0.22 : 0.05), radius: 4, y: 1)
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(AirTheme.cardBorder(scheme), lineWidth: 0.9)
         )
     }
 }
@@ -360,19 +476,24 @@ struct AirColorSwatchGrid: View {
     }
 }
 
-/// Keyboard shortcut keycap badge (e.g. ⌥⇧A) styled for macOS Settings.
+/// Keyboard shortcut keycap badge (e.g. ⌥⇧A) styled with subtle tactile depth.
 struct AirKeycap: View {
     let text: String
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(scheme == .dark ? Color.white.opacity(0.09) : Color.white)
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.10), radius: 1, y: 1)
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.18 : 0.14), lineWidth: 0.75)
             )
     }
 }

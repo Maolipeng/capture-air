@@ -262,7 +262,7 @@ struct CaptureSettings: View {
             libraryTab
                 .tabItem { Label("资料库与权限", systemImage: "tray.full") }
         }
-        .frame(width: 540, height: 470)
+        .frame(width: 580, height: 510)
     }
 
     private var generalTab: some View {

@@ -379,7 +379,7 @@ private struct OCRAndTranslateView: View {
                         .controlSize(.small)
                     } else if let scheme = code.nonWebURLScheme {
                         Text("非网页协议 (\(scheme))")
-                            .font(.caption2)
+                            .font(AirType.caption)
                             .foregroundStyle(.orange)
                     }
                 }

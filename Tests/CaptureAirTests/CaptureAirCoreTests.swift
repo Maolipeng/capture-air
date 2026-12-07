@@ -717,4 +717,190 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertEqual(ClipboardTextTransform.detectedWebURL("https://github.com/Maolipeng/capture-air")?.host, "github.com")
         XCTAssertNil(ClipboardTextTransform.detectedWebURL("not a url https://example.com"))
     }
+
+    func testPreviewZoomCalculatorAutoFitRegularTallAndSmallImages() {
+        let viewport = CGSize(width: 872, height: 676)
+
+        // 1. Regular wide Retina screenshot -> fitWindow, scaled below 1.0 so zero scrollbars.
+        let wideMode = PreviewZoomCalculator.recommendedInitialMode(
+            imagePixelSize: CGSize(width: 2560, height: 1440),
+            sourceScale: 2.0,
+            viewportSize: viewport
+        )
+        XCTAssertEqual(wideMode, .fitWindow)
+        let wideZoom = PreviewZoomCalculator.resolvedZoom(
+            mode: wideMode,
+            imagePixelSize: CGSize(width: 2560, height: 1440),
+            sourceScale: 2.0,
+            viewportSize: viewport
+        )
+        XCTAssertGreaterThan(wideZoom, 0.55)
+        XCTAssertLessThan(wideZoom, 0.70)
+
+        // 2. Small dialog screenshot -> fitWindow caps at 1.0 (never blurry upscaling).
+        let smallZoom = PreviewZoomCalculator.resolvedZoom(
+            mode: .fitWindow,
+            imagePixelSize: CGSize(width: 500, height: 320),
+            sourceScale: 2.0,
+            viewportSize: viewport
+        )
+        XCTAssertEqual(smallZoom, 1.0, accuracy: 0.001)
+
+        // 3. Very tall scrolling screenshot -> fitWidth so text remains readable with no horizontal clipping.
+        let tallMode = PreviewZoomCalculator.recommendedInitialMode(
+            imagePixelSize: CGSize(width: 1710, height: 5600),
+            sourceScale: 2.0,
+            viewportSize: viewport
+        )
+        XCTAssertEqual(tallMode, .fitWidth)
+        let tallZoom = PreviewZoomCalculator.resolvedZoom(
+            mode: tallMode,
+            imagePixelSize: CGSize(width: 1710, height: 5600),
+            sourceScale: 2.0,
+            viewportSize: viewport
+        )
+        XCTAssertGreaterThan(tallZoom, 0.90)
+        XCTAssertLessThanOrEqual(tallZoom, 1.0)
+
+        // 4. Stepped zoom moves smoothly across stops.
+        XCTAssertEqual(PreviewZoomCalculator.steppedZoom(from: 1.0, zoomingIn: true), 1.25, accuracy: 0.001)
+        XCTAssertEqual(PreviewZoomCalculator.steppedZoom(from: 1.0, zoomingIn: false), 0.75, accuracy: 0.001)
+    }
+
+    func testImageDiffScaleToBaselineAligns1xDesignAnd2xScreenshot() throws {
+        // 1x baseline design (100x80) with uniform blue fill + white center rect
+        let base1x = try makeTwoToneImage(width: 100, height: 80)
+        // 2x Retina screenshot (200x160) with identical proportional layout
+        let curr2x = try makeTwoToneImage(width: 200, height: 160)
+
+        let baseline = DiffBaseline(scaleFactor: 1.0, sourceName: "mockup.psd", image: base1x)
+        XCTAssertEqual(baseline.sourceName, "mockup.psd")
+
+        let scaledResult = try ImageDiff.compare(
+            baseline: baseline.image,
+            current: curr2x,
+            tolerance: 4,
+            alignment: .scaleToBaseline
+        )
+        XCTAssertTrue(scaledResult.sizeMismatch)
+        XCTAssertEqual(scaledResult.alignment, .scaleToBaseline)
+        XCTAssertEqual(scaledResult.alignedBaselineImage.width, 100)
+        XCTAssertEqual(scaledResult.alignedCurrentImage.width, 100)
+        XCTAssertEqual(scaledResult.alignedCurrentImage.height, 80)
+        XCTAssertEqual(scaledResult.changedPixels, 0)
+    }
+
+    @MainActor
+    func testWatermarkAutoContrastVisibleOnPureWhiteAndPureBlackImages() throws {
+        // Pure white canvas: auto contrast must draw dark ink so watermark is clearly visible.
+        let white = try makeSolidImage(width: 600, height: 400, r: 1, g: 1, b: 1)
+        var whiteDoc = ImageDocument(sourceImage: white, sourceScale: 2.0)
+        whiteDoc.mutate {
+            $0.watermark = WatermarkStyle(enabled: true, text: "CONFIDENTIAL", opacity: 0.45, tiled: true, colorMode: .auto)
+        }
+        let whiteOut = try whiteDoc.renderComposite(scale: .original2x, includeDecorations: true)
+        let whiteDiff = try ImageDiff.compare(baseline: white, current: whiteOut, tolerance: 8)
+        XCTAssertGreaterThan(whiteDiff.changedPixels, 500, "Tiled auto-contrast watermark must be clearly visible on white background")
+
+        // Pure black canvas: auto contrast must draw light ink so watermark is clearly visible.
+        let black = try makeSolidImage(width: 600, height: 400, r: 0, g: 0, b: 0)
+        var blackDoc = ImageDocument(sourceImage: black, sourceScale: 2.0)
+        blackDoc.mutate {
+            $0.watermark = WatermarkStyle(enabled: true, text: "CONFIDENTIAL", opacity: 0.45, tiled: false, colorMode: .auto)
+        }
+        let blackOut = try blackDoc.renderComposite(scale: .original2x, includeDecorations: true)
+        let blackDiff = try ImageDiff.compare(baseline: black, current: blackOut, tolerance: 8)
+        XCTAssertGreaterThan(blackDiff.changedPixels, 100, "Corner auto-contrast watermark must be clearly visible on dark background")
+    }
+
+    @MainActor
+    func testSuperActionStepReorderingPerStepValidationAndSequentialExecution() async throws {
+        var wf = SuperActionWorkflow(
+            name: "测试流",
+            inputType: .image,
+            steps: [
+                .beautify(BeautifyStyle(enabled: true, padding: 24, cornerRadius: 10, shadowRadius: 8, background: .ocean)),
+                .watermark(WatermarkStyle(enabled: true, text: "CUSTOM", opacity: 0.5, tiled: false, colorMode: .auto)),
+                .ocr(.tableMarkdown),
+                .copyText
+            ]
+        )
+        XCTAssertTrue(wf.isValid)
+        XCTAssertEqual(wf.stepValidationErrors().count, 0)
+
+        // Move watermark before beautify -> still valid and increments version.
+        let vBefore = wf.version
+        wf.moveStep(from: 1, to: 0)
+        XCTAssertEqual(wf.version, vBefore + 1)
+        if case .watermark(let wm) = wf.steps[0] {
+            XCTAssertEqual(wm.text, "CUSTOM")
+        } else {
+            XCTFail("Expected watermark at index 0 after moveStep")
+        }
+        XCTAssertTrue(wf.isValid)
+
+        // Move beautify after OCR -> step index 3 (beautify) should report a per-step validation error.
+        wf.moveStep(from: 1, to: 3)
+        XCTAssertFalse(wf.isValid)
+        XCTAssertNotNil(wf.stepValidationErrors()[3])
+
+        // Verify sequential execution order actually honors watermark -> beautify vs beautify -> watermark.
+        let src = try makeSolidImage(width: 240, height: 160, r: 1, g: 1, b: 1)
+        let doc = ImageDocument(sourceImage: src, sourceScale: 1.0)
+        let beautify = BeautifyStyle(enabled: true, padding: 40, cornerRadius: 0, shadowRadius: 0, background: .sunset)
+        let watermark = WatermarkStyle(enabled: true, text: "WM", opacity: 0.6, tiled: false, colorMode: .dark)
+
+        var outA: CGImage?
+        var outB: CGImage?
+        let wfA = SuperActionWorkflow(name: "A", steps: [.watermark(watermark), .beautify(beautify), .copyImage])
+        let wfB = SuperActionWorkflow(name: "B", steps: [.beautify(beautify), .watermark(watermark), .copyImage])
+        let cbA = SuperActionCallbacks(
+            copyImage: { outA = $0 }, copyText: { _ in },
+            saveImage: { _, _ in URL(fileURLWithPath: "/tmp/a.png") },
+            pinImage: { _, _ in }, stashImage: { _, _ in }, openInAI: { _, _, _ in }
+        )
+        let cbB = SuperActionCallbacks(
+            copyImage: { outB = $0 }, copyText: { _ in },
+            saveImage: { _, _ in URL(fileURLWithPath: "/tmp/b.png") },
+            pinImage: { _, _ in }, stashImage: { _, _ in }, openInAI: { _, _, _ in }
+        )
+
+        _ = await SuperActionRunner.execute(workflow: wfA, document: doc, context: SuperActionRunContext(), callbacks: cbA) { _ in }
+        _ = await SuperActionRunner.execute(workflow: wfB, document: doc, context: SuperActionRunContext(), callbacks: cbB) { _ in }
+
+        let imgA = try XCTUnwrap(outA)
+        let imgB = try XCTUnwrap(outB)
+        XCTAssertEqual(imgA.width, imgB.width)
+        XCTAssertEqual(imgA.height, imgB.height)
+        let orderDiff = try ImageDiff.compare(baseline: imgA, current: imgB, tolerance: 5)
+        XCTAssertGreaterThan(orderDiff.changedPixels, 20, "Reordering watermark and beautify must produce distinct rendered outputs")
+    }
+
+    private func makeSolidImage(width: Int, height: Int, r: CGFloat, g: CGFloat, b: CGFloat) throws -> CGImage {
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { throw CaptureError.unableToRender }
+        ctx.setFillColor(CGColor(srgbRed: r, green: g, blue: b, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        guard let img = ctx.makeImage() else { throw CaptureError.unableToRender }
+        return img
+    }
+
+    private func makeTwoToneImage(width: Int, height: Int) throws -> CGImage {
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            throw CaptureError.unableToRender
+        }
+        ctx.setFillColor(CGColor(srgbRed: 0.12, green: 0.36, blue: 0.82, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: width / 4, y: height / 4, width: width / 2, height: height / 2))
+        guard let img = ctx.makeImage() else { throw CaptureError.unableToRender }
+        return img
+    }
 }

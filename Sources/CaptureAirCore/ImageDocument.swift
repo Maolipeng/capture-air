@@ -318,17 +318,54 @@ public struct BeautifyStyle: Codable, Equatable, Sendable {
     }
 }
 
+public enum WatermarkColorMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case auto
+    case dark
+    case light
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .auto: "自动对比"
+        case .dark: "深色"
+        case .light: "浅色"
+        }
+    }
+}
+
 public struct WatermarkStyle: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var text: String
     public var opacity: CGFloat
     public var tiled: Bool
+    public var colorMode: WatermarkColorMode
+    public var scale: CGFloat
 
-    public init(enabled: Bool = false, text: String = "拾屏 Capture Air", opacity: CGFloat = 0.28, tiled: Bool = false) {
+    public init(
+        enabled: Bool = false,
+        text: String = "拾屏 Capture Air",
+        opacity: CGFloat = 0.36,
+        tiled: Bool = false,
+        colorMode: WatermarkColorMode = .auto,
+        scale: CGFloat = 1.0
+    ) {
         self.enabled = enabled
         self.text = text
         self.opacity = opacity
         self.tiled = tiled
+        self.colorMode = colorMode
+        self.scale = scale
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? "拾屏 Capture Air"
+        opacity = try c.decodeIfPresent(CGFloat.self, forKey: .opacity) ?? 0.36
+        tiled = try c.decodeIfPresent(Bool.self, forKey: .tiled) ?? false
+        colorMode = try c.decodeIfPresent(WatermarkColorMode.self, forKey: .colorMode) ?? .auto
+        scale = try c.decodeIfPresent(CGFloat.self, forKey: .scale) ?? 1.0
     }
 }
 
@@ -441,7 +478,9 @@ public struct ImageDocument {
 
     private var undoStack: [State] = []
     private var redoStack: [State] = []
-    private static let ciContext = CIContext(options: [.cacheIntermediates: false])
+    /// Shared thread-safe Core Image context reused across the entire app to avoid duplicate Metal pipelines.
+    public static let sharedCIContext = CIContext(options: [.cacheIntermediates: false])
+    private static var ciContext: CIContext { sharedCIContext }
 
     public init(
         id: UUID = UUID(),
@@ -780,6 +819,27 @@ public struct ImageDocument {
         return out
     }
 
+    /// Public single-step transforms for sequential Super Action pipelines.
+    @MainActor
+    public static func renderRetroTransform(_ image: CGImage, style: RetroStyle) -> CGImage {
+        guard style.enabled else { return image }
+        return applyRetro(image, intensity: style.intensity) ?? image
+    }
+
+    @MainActor
+    public static func renderBeautifyTransform(_ image: CGImage, style: BeautifyStyle, scale: CGFloat) throws -> CGImage {
+        guard style.enabled else { return image }
+        let cs = compatibleColorSpace(for: image)
+        return try applyBeautify(image, style: style, scale: scale, colorSpace: cs)
+    }
+
+    @MainActor
+    public static func renderWatermarkTransform(_ image: CGImage, style: WatermarkStyle) throws -> CGImage {
+        guard style.enabled, !style.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return image }
+        let cs = compatibleColorSpace(for: image)
+        return try applyWatermark(image, style: style, colorSpace: cs)
+    }
+
     private static func applyRetro(_ image: CGImage, intensity: CGFloat) -> CGImage? {
         let clamped = min(max(intensity, 0.1), 1.0)
         var ci = CIImage(cgImage: image)
@@ -809,6 +869,23 @@ public struct ImageDocument {
         return ciContext.createCGImage(ci, from: ci.extent)
     }
 
+    private static func averageLuminance(of image: CGImage) -> Double {
+        let sampleSize = 16
+        var bytes = [UInt8](repeating: 0, count: sampleSize * sampleSize * 4)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &bytes, width: sampleSize, height: sampleSize, bitsPerComponent: 8, bytesPerRow: sampleSize * 4,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return 0.5 }
+        ctx.interpolationQuality = .low
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: sampleSize, height: sampleSize))
+        var total = 0.0
+        for i in stride(from: 0, to: bytes.count, by: 4) {
+            total += (0.2126 * Double(bytes[i]) + 0.7152 * Double(bytes[i + 1]) + 0.0722 * Double(bytes[i + 2])) / 255.0
+        }
+        return total / Double(sampleSize * sampleSize)
+    }
+
     @MainActor
     private static func applyWatermark(_ image: CGImage, style: WatermarkStyle, colorSpace: CGColorSpace) throws -> CGImage {
         let w = image.width
@@ -816,10 +893,36 @@ public struct ImageDocument {
         guard let ctx = bitmap(width: w, height: h, colorSpace: colorSpace) else { throw CaptureError.unableToRender }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
 
-        let fontSize = max(18, min(42, CGFloat(min(w, h)) * 0.036))
+        let useDarkInk: Bool
+        switch style.colorMode {
+        case .auto:
+            useDarkInk = averageLuminance(of: image) > 0.52
+        case .dark:
+            useDarkInk = true
+        case .light:
+            useDarkInk = false
+        }
+
+        let clampedScale = min(max(style.scale, 0.5), 2.5)
+        let baseFont = max(24, min(72, CGFloat(min(w, h)) * 0.042))
+        let fontSize = (baseFont * clampedScale).rounded()
+        let alpha = min(max(style.opacity, 0.08), 0.95)
+        let fgColor = useDarkInk
+            ? NSColor(srgbRed: 0.09, green: 0.12, blue: 0.18, alpha: alpha)
+            : NSColor.white.withAlphaComponent(alpha)
+        let haloColor = useDarkInk
+            ? NSColor.white.withAlphaComponent(min(0.65, alpha * 0.85))
+            : NSColor.black.withAlphaComponent(min(0.75, alpha * 0.95))
+
+        let shadow = NSShadow()
+        shadow.shadowColor = haloColor
+        shadow.shadowBlurRadius = max(3, fontSize * 0.14)
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
-            .foregroundColor: NSColor.white.withAlphaComponent(min(max(style.opacity, 0.05), 0.9))
+            .foregroundColor: fgColor,
+            .shadow: shadow
         ]
         let text = style.text as NSString
         let size = text.size(withAttributes: attrs)
@@ -828,12 +931,14 @@ public struct ImageDocument {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
         if style.tiled {
             ctx.saveGState()
-            let stepX = max(size.width + 140, 260)
-            let stepY = max(size.height + 120, 180)
-            var y: CGFloat = -CGFloat(h) * 0.2
-            while y < CGFloat(h) * 1.2 {
-                var x: CGFloat = -CGFloat(w) * 0.2
-                while x < CGFloat(w) * 1.2 {
+            let stepX = max(size.width + fontSize * 3.0, 240)
+            let stepY = max(size.height + fontSize * 2.8, 170)
+            var row = 0
+            var y: CGFloat = -CGFloat(h) * 0.25
+            while y < CGFloat(h) * 1.25 {
+                let rowShift = (row % 2 == 0) ? 0 : stepX * 0.5
+                var x: CGFloat = -CGFloat(w) * 0.25 + rowShift
+                while x < CGFloat(w) * 1.25 {
                     ctx.saveGState()
                     ctx.translateBy(x: x, y: y)
                     ctx.rotate(by: .pi / 9)
@@ -842,17 +947,12 @@ public struct ImageDocument {
                     x += stepX
                 }
                 y += stepY
+                row += 1
             }
             ctx.restoreGState()
         } else {
-            let margin = max(20, fontSize * 0.8)
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(style.opacity * 0.85)
-            shadow.shadowBlurRadius = 4
-            shadow.shadowOffset = NSSize(width: 0, height: -1)
-            var cornerAttrs = attrs
-            cornerAttrs[.shadow] = shadow
-            text.draw(at: CGPoint(x: CGFloat(w) - size.width - margin, y: margin), withAttributes: cornerAttrs)
+            let margin = max(24, fontSize * 0.9)
+            text.draw(at: CGPoint(x: max(margin, CGFloat(w) - size.width - margin), y: margin), withAttributes: attrs)
         }
         NSGraphicsContext.restoreGraphicsState()
 
@@ -1078,5 +1178,79 @@ public extension CGRect {
             x: min(max(minX, point.x), maxX),
             y: min(max(minY, point.y), maxY)
         )
+    }
+}
+
+public enum PreviewZoomMode: Equatable, Sendable {
+    case fitWindow
+    case fitWidth
+    case custom(Double)
+}
+
+public enum PreviewZoomCalculator {
+    public static let minZoom: Double = 0.10
+    public static let maxZoom: Double = 4.0
+    public static let defaultMargin: CGFloat = 32
+
+    public static func clamp(_ zoom: Double) -> Double {
+        min(max(zoom, minZoom), maxZoom)
+    }
+
+    /// Selects the ideal initial preview mode:
+    /// - Very tall scrolling captures default to `.fitWidth` so text remains crisp with zero horizontal overflow.
+    /// - Regular screenshots & moderately tall captures default to `.fitWindow` so the entire frame is visible at once.
+    public static func recommendedInitialMode(
+        imagePixelSize: CGSize,
+        sourceScale: CGFloat,
+        viewportSize: CGSize,
+        margin: CGFloat = defaultMargin
+    ) -> PreviewZoomMode {
+        let scale = max(1, sourceScale)
+        let logicalW = max(1, imagePixelSize.width / scale)
+        let logicalH = max(1, imagePixelSize.height / scale)
+        let availH = max(80, viewportSize.height - margin * 2)
+        let aspect = logicalH / logicalW
+        let fitH = Double(availH / logicalH)
+        if aspect >= 1.65 && fitH < 0.48 {
+            return .fitWidth
+        }
+        return .fitWindow
+    }
+
+    /// Computes the effective zoom factor (1.0 == Retina 1:1 logical size) for a given mode and viewport.
+    public static func resolvedZoom(
+        mode: PreviewZoomMode,
+        imagePixelSize: CGSize,
+        sourceScale: CGFloat,
+        viewportSize: CGSize,
+        margin: CGFloat = defaultMargin
+    ) -> Double {
+        let scale = max(1, sourceScale)
+        let logicalW = max(1, imagePixelSize.width / scale)
+        let logicalH = max(1, imagePixelSize.height / scale)
+        let availW = max(80, viewportSize.width - margin * 2)
+        let availH = max(80, viewportSize.height - margin * 2)
+
+        switch mode {
+        case .fitWindow:
+            let fit = min(Double(availW / logicalW), Double(availH / logicalH), 1.0)
+            return clamp(fit)
+        case .fitWidth:
+            let fit = min(Double(availW / logicalW), 1.0)
+            return clamp(fit)
+        case .custom(let value):
+            return clamp(value)
+        }
+    }
+
+    /// Discrete step zoom in/out aligned to clean perceptual stops.
+    public static let zoomStops: [Double] = [0.10, 0.15, 0.25, 0.33, 0.50, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0]
+
+    public static func steppedZoom(from current: Double, zoomingIn: Bool) -> Double {
+        if zoomingIn {
+            return zoomStops.first(where: { $0 > current + 0.015 }) ?? maxZoom
+        } else {
+            return zoomStops.last(where: { $0 < current - 0.015 }) ?? minZoom
+        }
     }
 }

@@ -40,7 +40,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     let queue = DispatchQueue(label: "com.captureair.scroll.frames", qos: .userInitiated)
     private let directory: URL
-    private let context = CIContext(options: [.cacheIntermediates: false])
+    private var context: CIContext { ImageDocument.sharedCIContext }
     private let onProgress: @Sendable (ScrollProgress) -> Void
     private var entries: [Frame] = []
     private var latest: (buffer: CVPixelBuffer, signature: ScrollSignature)?

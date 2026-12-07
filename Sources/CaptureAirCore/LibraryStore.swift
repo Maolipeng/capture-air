@@ -259,7 +259,7 @@ public final class LibraryStore: @unchecked Sendable {
         return base.appending(path: "CaptureAir", directoryHint: .isDirectory)
     }
 
-    public init(rootDirectory: URL = LibraryStore.defaultRootDirectory()) throws {
+    public init(rootDirectory: URL = LibraryStore.defaultRootDirectory(), reconcileOnInit: Bool = true) throws {
         self.rootDirectory = rootDirectory
         self.assetsDirectory = rootDirectory.appending(path: "assets", directoryHint: .isDirectory)
         self.clipboardDirectory = rootDirectory.appending(path: "clipboard", directoryHint: .isDirectory)
@@ -272,7 +272,9 @@ public final class LibraryStore: @unchecked Sendable {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         try openAndMigrate()
-        reconcileStorage()
+        if reconcileOnInit {
+            reconcileStorage()
+        }
     }
 
     deinit {
@@ -942,6 +944,9 @@ public final class LibraryStore: @unchecked Sendable {
             throw LibraryStoreError.openFailed(msg)
         }
         try executeLocked("PRAGMA journal_mode = WAL;")
+        try executeLocked("PRAGMA synchronous = NORMAL;")
+        try executeLocked("PRAGMA temp_store = MEMORY;")
+        try executeLocked("PRAGMA cache_size = -4000;")
         try executeLocked("PRAGMA foreign_keys = ON;")
 
         try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
@@ -988,6 +993,8 @@ public final class LibraryStore: @unchecked Sendable {
             """)
             // Safe incremental migration for pre-existing databases without is_pinned column.
             _ = try? executeLocked("ALTER TABLE clipboard_items ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;")
+            _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_clipboard_pinned_created ON clipboard_items(is_pinned DESC, created_at DESC);")
+            _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_assets_kind_created ON assets(kind, created_at DESC);")
             try executeLocked("COMMIT;")
         } catch {
             try? executeLocked("ROLLBACK;")

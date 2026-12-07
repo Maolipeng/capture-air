@@ -89,7 +89,7 @@ private final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDeleg
     private var systemAudioMuted: Bool
     private var microphoneMuted: Bool
     private let sessionDir: URL
-    private let ciContext = CIContext(options: [.cacheIntermediates: false])
+    private var ciContext: CIContext { ImageDocument.sharedCIContext }
 
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
@@ -544,21 +544,17 @@ private final class MouseEffectsController {
         self.showRipple = showRipple
         overlayPanel.orderFrontRegardless()
 
-        let clickMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
-        clickGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: clickMask) { [weak self] event in
-            let isRight = event.type == .rightMouseDown
+        let eventMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .mouseMoved, .leftMouseDragged, .rightMouseDragged]
+        clickGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: eventMask) { [weak self] event in
+            let type = event.type
             let loc = NSEvent.mouseLocation
-            Task { @MainActor in self?.recordClick(at: loc, isRight: isRight) }
+            Task { @MainActor in self?.handlePointerEvent(type: type, at: loc) }
         }
-        clickLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: clickMask) { [weak self] event in
-            let isRight = event.type == .rightMouseDown
+        clickLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: eventMask) { [weak self] event in
+            let type = event.type
             let loc = NSEvent.mouseLocation
-            Task { @MainActor in self?.recordClick(at: loc, isRight: isRight) }
+            Task { @MainActor in self?.handlePointerEvent(type: type, at: loc) }
             return event
-        }
-
-        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
         }
     }
 
@@ -570,12 +566,36 @@ private final class MouseEffectsController {
     }
 
     private func stopMonitors() {
-        tickTimer?.invalidate()
-        tickTimer = nil
+        stopTickTimer()
         if let clickGlobalMonitor { NSEvent.removeMonitor(clickGlobalMonitor) }
         if let clickLocalMonitor { NSEvent.removeMonitor(clickLocalMonitor) }
         clickGlobalMonitor = nil
         clickLocalMonitor = nil
+    }
+
+    private func ensureTickTimerRunning() {
+        guard tickTimer == nil else { return }
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+    }
+
+    private func stopTickTimer() {
+        tickTimer?.invalidate()
+        tickTimer = nil
+    }
+
+    private func handlePointerEvent(type: NSEvent.EventType, at screenPoint: CGPoint) {
+        switch type {
+        case .leftMouseDown:
+            recordClick(at: screenPoint, isRight: false)
+        case .rightMouseDown:
+            recordClick(at: screenPoint, isRight: true)
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
+            recordTrailSample(at: screenPoint, now: CFAbsoluteTimeGetCurrent())
+        default:
+            break
+        }
     }
 
     private func recordClick(at screenPoint: CGPoint, isRight: Bool) {
@@ -585,29 +605,35 @@ private final class MouseEffectsController {
         canvasView.ripples.append(.init(point: local, startTime: CFAbsoluteTimeGetCurrent(), isRightClick: isRight))
         needsFinalClear = true
         canvasView.needsDisplay = true
+        ensureTickTimerRunning()
+    }
+
+    private func recordTrailSample(at screenPt: CGPoint, now: CFAbsoluteTime) {
+        guard showTrail else { return }
+        guard desktopRegion.insetBy(dx: -24, dy: -24).contains(screenPt) else { return }
+        let local = CGPoint(x: screenPt.x - desktopRegion.minX, y: screenPt.y - desktopRegion.minY)
+        let movedEnough: Bool
+        if let last = lastSampledPoint {
+            movedEnough = hypot(local.x - last.x, local.y - last.y) >= 1.5
+        } else {
+            movedEnough = true
+        }
+        guard movedEnough else { return }
+        lastSampledPoint = local
+        canvasView.trailPoints.append(.init(point: local, time: now))
+        if canvasView.trailPoints.count > 48 {
+            canvasView.trailPoints.removeFirst(canvasView.trailPoints.count - 48)
+        }
+        needsFinalClear = true
+        canvasView.needsDisplay = true
+        ensureTickTimerRunning()
     }
 
     private func tick() {
         let now = CFAbsoluteTimeGetCurrent()
 
         if showTrail {
-            let screenPt = NSEvent.mouseLocation
-            if desktopRegion.insetBy(dx: -24, dy: -24).contains(screenPt) {
-                let local = CGPoint(x: screenPt.x - desktopRegion.minX, y: screenPt.y - desktopRegion.minY)
-                let movedEnough: Bool
-                if let last = lastSampledPoint {
-                    movedEnough = hypot(local.x - last.x, local.y - last.y) >= 1.5
-                } else {
-                    movedEnough = true
-                }
-                if movedEnough {
-                    lastSampledPoint = local
-                    canvasView.trailPoints.append(.init(point: local, time: now))
-                    if canvasView.trailPoints.count > 48 {
-                        canvasView.trailPoints.removeFirst(canvasView.trailPoints.count - 48)
-                    }
-                }
-            }
+            recordTrailSample(at: NSEvent.mouseLocation, now: now)
         }
 
         let trailCutoff = now - canvasView.trailLifetime
@@ -622,6 +648,9 @@ private final class MouseEffectsController {
         } else if needsFinalClear {
             needsFinalClear = false
             canvasView.needsDisplay = true
+            stopTickTimer()
+        } else {
+            stopTickTimer()
         }
     }
 }
@@ -1069,12 +1098,17 @@ final class ScreenRecorder {
     }
 
     private func startTimer() {
-        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+        let t = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.isStopped else { return }
-                self.hudState.elapsedSeconds = self.currentElapsedSeconds()
+                let secs = self.currentElapsedSeconds()
+                if Int(secs) != Int(self.hudState.elapsedSeconds) || self.hudState.elapsedSeconds == 0 {
+                    self.hudState.elapsedSeconds = secs
+                }
             }
         }
+        t.tolerance = 0.1
+        timer = t
     }
 
     private func teardownActiveMonitors() {
@@ -1243,7 +1277,7 @@ struct RecordingSetupView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("录制系统声音")
                             Text("捕获电脑播放的音视频与会议声音（自动排除拾屏提示音）")
-                                .font(.caption2)
+                                .font(AirType.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -1254,7 +1288,7 @@ struct RecordingSetupView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text("录制麦克风旁白")
                                 Text("与系统声音自动混音输出单轨立体声，微信/飞书/QuickTime 均可正常播放")
-                                    .font(.caption2)
+                                    .font(AirType.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -1292,7 +1326,7 @@ struct RecordingSetupView: View {
                         }
                     } else {
                         Text("麦克风录制需要 macOS 15 或更高版本，当前系统支持录制系统声音。")
-                            .font(.caption2)
+                            .font(AirType.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -1334,7 +1368,7 @@ struct RecordingSetupView: View {
             HStack {
                 if options.format == .mp4 {
                     Text("录屏中可点悬浮条喇叭 / 麦克风按钮实时开关")
-                        .font(.caption2)
+                        .font(AirType.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()

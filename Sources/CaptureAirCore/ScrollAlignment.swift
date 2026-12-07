@@ -23,19 +23,27 @@ public struct ScrollSignature: Sendable, Equatable {
         var changedRows = 0
         var sampledRows = 0
 
-        for y in stride(from: 0, to: rows, by: rowStep) {
-            var rowDiff = 0
-            let rowBase = y * columns
-            for x in 0..<columns {
-                if abs(Int(samples[rowBase + x]) - Int(other.samples[rowBase + x])) > 12 {
-                    rowDiff += 1
+        samples.withUnsafeBufferPointer { aBuf in
+            other.samples.withUnsafeBufferPointer { bBuf in
+                guard let ap = aBuf.baseAddress, let bp = bBuf.baseAddress else { return }
+                for y in stride(from: 0, to: rows, by: rowStep) {
+                    var rowDiff = 0
+                    let rowBase = y * columns
+                    for x in 0..<columns {
+                        let av = Int(ap[rowBase &+ x])
+                        let bv = Int(bp[rowBase &+ x])
+                        let diff = av >= bv ? av - bv : bv - av
+                        if diff > 12 {
+                            rowDiff &+= 1
+                        }
+                    }
+                    differentSamples &+= rowDiff
+                    totalSamples &+= columns
+                    sampledRows &+= 1
+                    if rowDiff * 10 >= columns {
+                        changedRows &+= 1
+                    }
                 }
-            }
-            differentSamples += rowDiff
-            totalSamples += columns
-            sampledRows += 1
-            if rowDiff * 10 >= columns {
-                changedRows += 1
             }
         }
         // Strict global similarity, OR localized animation affecting <1.2% pixels and <6% of rows.
@@ -246,12 +254,23 @@ public enum ScrollAlignment {
     private static func rowDistance(
         _ a: ScrollSignature, _ ay: Int, _ b: ScrollSignature, _ by: Int, strideBy: Int = 1
     ) -> Int {
-        let aStart = ay * a.columns
-        let bStart = by * b.columns
-        var sum = 0
-        for x in stride(from: 0, to: a.columns, by: strideBy) {
-            sum += abs(Int(a.samples[aStart + x]) - Int(b.samples[bStart + x]))
+        let cols = a.columns
+        let aStart = ay * cols
+        let bStart = by * cols
+        let sum = a.samples.withUnsafeBufferPointer { aBuf in
+            b.samples.withUnsafeBufferPointer { bBuf -> Int in
+                guard let ap = aBuf.baseAddress, let bp = bBuf.baseAddress else { return 0 }
+                var acc = 0
+                var x = 0
+                while x < cols {
+                    let av = Int(ap[aStart &+ x])
+                    let bv = Int(bp[bStart &+ x])
+                    acc &+= (av >= bv ? av - bv : bv - av)
+                    x &+= strideBy
+                }
+                return acc
+            }
         }
-        return sum / ((a.columns + strideBy - 1) / strideBy)
+        return sum / ((cols + strideBy - 1) / strideBy)
     }
 }
