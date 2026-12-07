@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>拾屏 Capture Air：原生、零依赖、本地优先的 macOS 截图与录屏工具</title>
-  <meta name="description" content="拾屏（Capture Air）是运行在 macOS 菜单栏的原生开源效率工具，集一屏截图、11 种标注、滚动长截图、本机 OCR 脱敏与离线翻译、多贴图资料库、双音轨录屏与鼠标轨迹于一体。">
+  <title>拾屏 Capture Air：2MB 原生开源 macOS 全能截图、长图、录屏与效率合集</title>
+  <meta name="description" content="拾屏（Capture Air）是运行在 macOS 菜单栏的原生开源视觉效率合集，仅 2MB，集截图美化、一键自动滚动长截图、双音轨录屏与 GIF、离线 OCR 翻译、剪贴板悬浮窗、桌面贴图与项目物料集于一体。">
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./tokens.css">
   <link rel="stylesheet" href="./base.css">
   <link rel="stylesheet" href="./style.css">
@@ -24,38 +24,42 @@
 
       <nav aria-label="主导航">
         <ul class="nav-links">
-          <li><a href="#capabilities">核心能力</a></li>
-          <li><a href="#scenarios">适用场景</a></li>
-          <li><a href="#specs">系统与快捷键</a></li>
-          <li><a href="#download">安装与源码</a></li>
+          <li><a href="#features">全能合集</a></li>
+          <li><a href="#scenarios">高频场景</a></li>
+          <li><a href="#specs">隐私与快捷键</a></li>
+          <li><a href="#download">免费下载</a></li>
           <li><a href="https://github.com/Maolipeng/capture-air" target="_blank" rel="noopener">GitHub</a></li>
         </ul>
       </nav>
 
       <div class="nav-actions">
-        <a
-          class="key key--primary key--sm"
-          href="#download"
-        >下载 macOS 版</a>
+        <a class="key key--primary key--sm" href="#download">下载 macOS 版</a>
       </div>
     </div>
   </header>
 
   <main id="top">
+    <!-- Hero: Universal Value Proposition + Live Interactive Visual Workbench -->
     <section class="hero">
+      <canvas class="hero__field" id="ascii-field" aria-hidden="true"></canvas>
       <div class="container hero__inner">
         <div class="hero__copy">
-          <h1 class="hero__title">一屏完成截图、<br><span>长截图与录屏</span></h1>
-          <p class="lead hero__lead">专为 macOS 打造的零依赖本地菜单栏工具，一屏直达标注、长截图、离线翻译与双音轨录屏。</p>
+          <div class="hero__eyebrow">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>macOS 原生开源 · 仅 <strong data-arch-size="arm64">2.0 MB</strong> · 支持 M 系列与 Intel</span>
+          </div>
+
+          <h1 class="hero__title">截图、长图、录屏与贴图，一个原生工具全搞定</h1>
+          <p class="lead hero__lead">告别在五六个付费软件间来回切换。按下 <kbd class="kbd kbd--inline">⌥⇧A</kbd> 一屏直达 11 种标注美化、自动滚动长截图、双音轨录屏、离线识别翻译、剪贴板浮窗与项目物料自动打包。</p>
 
           <div class="hero__download">
             <div class="arch-switch" role="group" aria-label="选择 Mac 芯片架构">
               <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
-                <span>Apple Silicon</span>
+                <span>Apple Silicon (M 系列)</span>
                 <span class="arch-switch__tag" data-arch-size="arm64">2.0 MB</span>
               </button>
               <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
-                <span>通用版 · M + Intel</span>
+                <span>通用版 (M 系列 + Intel)</span>
                 <span class="arch-switch__tag" data-arch-size="universal">3.5 MB</span>
               </button>
             </div>
@@ -65,10 +69,7 @@
                 class="key key--primary"
                 data-download-dmg
                 href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.dmg"
-              >
-                <span>免费下载 <span data-arch-short>M 系列</span> DMG</span>
-                <span class="download-arrow" aria-hidden="true"></span>
-              </a>
+              >免费下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.9</span>）</a>
               <a
                 class="key"
                 href="https://github.com/Maolipeng/capture-air"
@@ -76,267 +77,377 @@
                 rel="noopener"
               >GitHub 源码</a>
             </div>
-            <p class="hero__compat"><span data-version>v0.1.9</span> · macOS 14.0+ · 免费开源</p>
           </div>
+
+          <ul class="hero__trust" aria-label="核心优势">
+            <li>完全免费开源</li>
+            <li>0 第三方依赖</li>
+            <li>默认零联网离线运行</li>
+            <li>macOS 14.0+</li>
+          </ul>
         </div>
 
-        <figure class="workbench" aria-label="捕捉模式交互预览">
+        <!-- Interactive Live Visual Stage -->
+        <figure class="cut workbench" aria-label="拾屏核心功能交互预览">
           <div class="workbench__head">
-            <span class="workbench__label">拾屏 · 模式预览</span>
-            <span class="workbench__shortcut">应用内唤起 <kbd class="kbd">⌥⇧A</kbd></span>
+            <span class="workbench__label">按下 ⌥⇧A 呼出高对比模式条（点下方按钮或按数字键 1–5 实时预览）</span>
+            <kbd class="kbd">⌥⇧A</kbd>
           </div>
 
           <div class="dock-tray" role="tablist" aria-label="切换捕捉模式">
-            <button class="dock-key" type="button" role="tab" aria-selected="true" id="mode-tab-region" aria-controls="mode-stage" data-mode="region">
+            <button class="dock-key" type="button" role="tab" aria-selected="true" data-mode="region">
               <span class="dock-key__num">1</span>
-              <span>截图</span>
+              <span>截图美化</span>
             </button>
-            <button class="dock-key" type="button" role="tab" aria-selected="false" id="mode-tab-scroll" aria-controls="mode-stage" data-mode="scroll">
+            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="scroll">
               <span class="dock-key__num">2</span>
-              <span>长截图</span>
+              <span>自动长图</span>
             </button>
-            <button class="dock-key" type="button" role="tab" aria-selected="false" id="mode-tab-record" aria-controls="mode-stage" data-mode="record">
+            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="record">
               <span class="dock-key__num">3</span>
-              <span>录屏</span>
+              <span>录屏 / GIF</span>
             </button>
-            <button class="dock-key" type="button" role="tab" aria-selected="false" id="mode-tab-gif" aria-controls="mode-stage" data-mode="gif">
+            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="ocr">
               <span class="dock-key__num">4</span>
-              <span>GIF</span>
+              <span>识别翻译</span>
             </button>
-            <button class="dock-key" type="button" role="tab" aria-selected="false" id="mode-tab-ocr" aria-controls="mode-stage" data-mode="ocr">
+            <button class="dock-key" type="button" role="tab" aria-selected="false" data-mode="kit">
               <span class="dock-key__num">5</span>
-              <span>提取文字</span>
+              <span>贴图与物料</span>
             </button>
           </div>
 
-          <div class="workbench__stage" id="mode-stage" role="tabpanel" aria-labelledby="mode-tab-region" tabindex="0">
-            <div class="capture-preview" id="capture-preview" data-mode="region" aria-hidden="true">
-              <img class="capture-preview__image" src="./capture-preview.webp" alt="" width="1280" height="720" fetchpriority="high">
-              <div class="capture-preview__document">
-                <img src="./capture-preview.webp" alt="" width="1280" height="720">
-                <strong>冰川湖观测记录</strong>
-                <span>湖面平静，能见度良好。</span>
-                <span>Glacial Lake Field Notes</span>
-                <span>Clear skies over the glacial lake.</span>
+          <div class="workbench__stage" id="mode-stage" role="tabpanel">
+            <div class="stage-visual" id="stage-visual" aria-hidden="true"></div>
+            <div class="stage-info">
+              <div class="stage-top">
+                <span class="stage-title" id="stage-title">一屏截图、11 种标注与一键美化</span>
+                <span class="stage-key" id="stage-key">首击起框 · 内联选色 · ⌘C 复制</span>
               </div>
-              <div class="capture-preview__selection">
-                <span class="capture-preview__corner"></span>
-                <span class="capture-preview__corner"></span>
-                <span class="capture-preview__corner"></span>
-                <span class="capture-preview__corner"></span>
-                <span class="capture-preview__label" id="preview-label">区域选取</span>
-              </div>
-            </div>
-            <div class="stage-top">
-              <span class="stage-title" id="stage-title">区域截图与就地标注</span>
-              <span class="stage-key" id="stage-key">首击即起框 / 11 种工具 / ⌘C 复制</span>
-            </div>
-            <p class="stage-desc" id="stage-desc">定格当前屏幕，拖动直接起框。内置 2× 圆形局部放大镜、聚光灯、自动序号与实色遮盖，支持先框选再无缝切到长截图、录屏或提取文字。</p>
-            <details class="stage-details">
-              <summary>查看模式细节</summary>
-              <ul class="stage-specs" id="stage-specs">
-                <li>刘海屏自动避让，状态栏固定宽度零跳动</li>
-                <li>8 套渐变美化背景、水印与 Display P3 色域</li>
-                <li>Retina 1x / 2x 一键切换，支持复制路径与 Markdown</li>
-                <li>双击选区直接复制，右下角缩略浮窗可拖进聊天软件</li>
+              <p class="stage-desc" id="stage-desc">定格画面直接起框，内置 2× 圆形放大镜、聚光灯、自动序号、马赛克与 8 套渐变美化背景，每个工具独立记住常用色，复制后右下角可直接拖进聊天窗口。</p>
+              <ul class="stage-pills" id="stage-pills">
+                <li>11 种源像素标注</li>
+                <li>自动亮暗对比水印</li>
+                <li>8 色一键内联快选</li>
+                <li>右下角拖拽直发</li>
               </ul>
-            </details>
+            </div>
+          </div>
+
+          <div class="workbench__foot">
+            <span>全应用弹窗高优先级置顶不被遮挡 · 所有悬浮控制条支持拖拽与双击折叠</span>
+            <span class="mono">Esc 退出</span>
           </div>
         </figure>
       </div>
     </section>
 
-
-    <section class="section" id="capabilities">
+    <!-- Section 2: All-in-One Visual Bento Showcase (Everything Scannable at a Glance!) -->
+    <section class="section" id="features">
       <div class="container">
         <div class="section-head">
-          <h2>完整桌面视觉工作流</h2>
-          <p class="lead section-head__lead">从捕捉、标注、长图拼接、识别翻译到录屏与本地归档，所有模块均由 macOS 原生框架直写，无 Electron 内存负担。</p>
-        </div>
-
-        <div class="cap-tabs" role="tablist" aria-label="核心能力分类">
-          <button class="cap-tab" type="button" role="tab" aria-selected="true" id="cap-tab-annotate" aria-controls="cap-panel-annotate" data-cap="annotate">捕捉与 Studio 编辑</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-scroll" aria-controls="cap-panel-scroll" data-cap="scroll">滚动长截图</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-record" aria-controls="cap-panel-record" data-cap="record">双音轨录屏与步骤稿</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-ocr" aria-controls="cap-panel-ocr" data-cap="ocr">OCR、脱敏与离线翻译</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-library" aria-controls="cap-panel-library" data-cap="library">多贴图与本地资料库</button>
-          <button class="cap-tab" type="button" role="tab" aria-selected="false" id="cap-tab-dev" aria-controls="cap-panel-dev" data-cap="dev">研发验收与演示工具</button>
-        </div>
-
-        <div class="cut cap-panel" id="cap-panel-annotate" role="tabpanel" aria-labelledby="cap-tab-annotate" tabindex="0">
-          <div class="cap-panel__summary">
-            <h3>11 种源像素级标注与智能缩放 Studio 编辑器</h3>
-            <p>打开自动匹配最佳缩放（常规图完整居中、超长图自动适宽），支持捏合缩放、空格平移、一键对比原图与折叠侧栏，所有标注保留独立源像素图层。</p>
-            <div class="cap-panel__meta">Core Graphics / Display P3 / PNG、JPEG、PSD 导入、分页 PDF</div>
+          <div>
+            <span class="section-kicker">ALL-IN-ONE TOOLKIT · 一款顶六个</span>
+            <h2>你要的屏幕效率功能，全都原生装进菜单栏</h2>
           </div>
-          <ul class="cap-points">
-            <li><strong>一键内联选色与工具独立配色记忆</strong><span>选区悬浮条、Studio 编辑器与演示画板均支持直接点击色点切换颜色；箭头、画笔、荧光高亮与实色遮盖各自独立记忆配色，切换工具无需反复重选。</span></li>
-            <li><strong>2× 圆形局部放大镜与聚光灯</strong><span>拉出实时重采样放大视野，配合聚光灯、自动序号与实色遮盖，制作教程与标注细节一步到位。</span></li>
-            <li><strong>渐变美化与智能对比水印</strong><span>8 套精选渐变色板、圆角阴影与自动亮暗对比水印（浅底深字、深底白字），支持不透明度、字号与斜向平铺。</span></li>
-            <li><strong>开发者交付捷径</strong><span>支持免弹窗快速保存（自定义日期/应用名模板）、存临时文件复制路径与一键生成 Markdown 图片引用。</span></li>
-          </ul>
+          <p class="lead section-head__lead">不用再同时挂着截图软件、贴图工具、录屏器、OCR 翻译器和剪贴板管理器。拾屏用纯原生 Swift 6 一体化构建，冷启动瞬间响应，内存占用极低。</p>
         </div>
 
-        <div class="cut cap-panel" id="cap-panel-scroll" role="tabpanel" aria-labelledby="cap-tab-scroll" tabindex="0" hidden>
-          <div class="cap-panel__summary">
-            <h3>防错且所见即所得的滚动长截图</h3>
-            <p>自动分析顶部导航栏与底部悬浮栏并剔除重复粘性区域，面对长文档、代码仓库与网页评论区依然保持平滑接缝。</p>
-            <div class="cap-panel__meta">ScreenCaptureKit / 1px 稀疏粗精对齐 / 上限 16,000 px</div>
-          </div>
-          <ul class="cap-points">
-            <li><strong>一键自动滚动截屏</strong><span>点击控制条「自动滚动」自动平滑翻页拼接，滚到底部自动停止，随时手动滚动或点击即可接管，省去手动反复滚轮。</span></li>
-            <li><strong>粘性栏自动剔除与接缝微调</strong><span>自动探测 Safari 顶栏、固定 Tab 栏与吸底工具条避免重复横条，并支持实时接缝预览条 ±4px 现场微调与单段撤回。</span></li>
-            <li><strong>局部动效防卡死</strong><span>容忍光标闪烁与加载动画，遇到反向滚动或重复列表歧义时安全拦截而非拼花。</span></li>
-            <li><strong>无缝进入编辑</strong><span>合成完成后直接交由可滚动 Studio 编辑器查看、局部打码、裁剪或导出分页 PDF。</span></li>
-          </ul>
-        </div>
+        <div class="bento-grid">
+          <!-- Bento 1 (7 cols): Capture, 11 Annotations & Studio Beautify -->
+          <article class="bento-card bento-card--span7">
+            <div class="bento-card__top">
+              <span class="bento-badge">01 · 截图与美化</span>
+              <span class="bento-kbd">⌥⇧A / ⌘E</span>
+            </div>
+            <h3>一屏精准截图、11 种标注与 Studio 美化台</h3>
+            <p class="bento-desc">拖动即框选，工具条加大高对比不发灰。选区下直接展开 8 色圆点条一键换色，箭头、画笔、荧光高亮与实色遮盖各自独立记忆颜色；进入 Studio 编辑器自动匹配最佳缩放，一键套用 8 套渐变背景与自动亮暗对比水印。</p>
 
-        <div class="cut cap-panel" id="cap-panel-record" role="tabpanel" aria-labelledby="cap-tab-record" tabindex="0" hidden>
-          <div class="cap-panel__summary">
-            <h3>双音轨混音、鼠标轨迹与一键复制</h3>
-            <p>支持 MP4 与 GIF 录制，所有声音与鼠标轨迹开关均可在录屏前控制台和录屏中悬浮条实时切换，停录后直接 ⌘C 粘贴发给同事。</p>
-            <div class="cap-panel__meta">H.264 + 48kHz AAC / AVAssetExportSession 无损裁剪</div>
-          </div>
-          <ul class="cap-points">
-            <li><strong>可拖拽与一键折叠的悬浮控制条</strong><span>录屏控制条、滚动长截图浮窗、演示画板与实时镜像均支持任意跨屏拖动及双击/一键收起为迷你胶囊，绝不遮挡底层标签栏与操作区。</span></li>
-            <li><strong>双音轨混音与 60fps 鼠标轨迹</strong><span>系统声与麦克风自动混音为单轨立体声，60fps 冰川蓝光标拖尾与左蓝/右橙点击波纹直接入镜，停录一键 ⌘C 复制或按 ⌥⇧M 导出 Markdown 步骤稿。</span></li>
-            <li><strong>暂停拼接与一键复制</strong><span>暂停或恢复录制时自动无感拼接并略过暂停段；后期交付台支持首尾无损裁剪并直接按 ⌘C 复制视频与动图文件。</span></li>
-            <li><strong>⌥⇧M 图文步骤稿</strong><span>录屏期间按快捷键打标，停录自动围绕标记点提取最清晰帧，一键导出含相对图片链接的 Markdown 教程。</span></li>
-          </ul>
-        </div>
+            <div class="mini-scene mini-scene--annotate" aria-hidden="true">
+              <div class="ms-window">
+                <div class="ms-dots"><i></i><i></i><i></i></div>
+                <div class="ms-lines">
+                  <span class="w70"></span>
+                  <span class="w45"></span>
+                  <span class="w85"></span>
+                </div>
+                <div class="ms-step ms-step--1">1</div>
+                <div class="ms-step ms-step--2">2</div>
+                <svg class="ms-arrow" viewBox="0 0 110 48" fill="none">
+                  <path d="M8 38 C 36 32, 62 22, 96 10" stroke="#ef4444" stroke-width="3.2" stroke-linecap="round"/>
+                  <path d="M84 8 L99 9 L91 22" stroke="#ef4444" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <div class="ms-loupe"><span>2×</span></div>
+              </div>
+              <div class="ms-swatchbar">
+                <span class="sw sw--red is-on"></span>
+                <span class="sw sw--orange"></span>
+                <span class="sw sw--yellow"></span>
+                <span class="sw sw--green"></span>
+                <span class="sw sw--blue"></span>
+                <span class="sw sw--purple"></span>
+                <span class="ms-sw-sep"></span>
+                <span class="ms-pill-on">中</span>
+                <span class="ms-pill">粗</span>
+                <span class="ms-pill-cta">复制 ⌘C</span>
+              </div>
+            </div>
 
-        <div class="cut cap-panel" id="cap-panel-ocr" role="tabpanel" aria-labelledby="cap-tab-ocr" tabindex="0" hidden>
-          <div class="cap-panel__summary">
+            <ul class="bento-tags">
+              <li>2× 圆形局部放大镜</li>
+              <li>聚光灯与自动序号</li>
+              <li>8 套渐变圆角美化</li>
+              <li>浅底深字 / 深底白字智能水印</li>
+              <li>先框选再无缝切长图/录屏</li>
+            </ul>
+          </article>
+
+          <!-- Bento 2 (5 cols, Dark Graphite Accent): Auto-Scroll Long Screenshot -->
+          <article class="bento-card bento-card--span5 bento-card--dark">
+            <div class="bento-card__top">
+              <span class="bento-badge bento-badge--dark">02 · 滚动长截图</span>
+              <span class="bento-kbd bento-kbd--dark">⌥⇧L</span>
+            </div>
+            <h3>一键自动滚动截屏，长网页整页丝滑拼好</h3>
+            <p class="bento-desc">框选区域后点「自动滚动」即可自动平滑翻页并触底停止，手动滚轮随时接管；智能剔除网页固定顶栏与底栏，告别重复横条，支持实时接缝微调与分页 PDF 导出。</p>
+
+            <div class="mini-scene mini-scene--scroll" aria-hidden="true">
+              <div class="ms-scroll-bar">
+                <span class="live-dot live-dot--amber"></span>
+                <strong>自动滚动中</strong>
+                <em>4 段 · 4,280 px</em>
+                <span class="ms-mini-btn">收起 −</span>
+              </div>
+              <div class="ms-scroll-pages">
+                <div class="ms-page-sticky">固定导航栏（已自动剔除）</div>
+                <div class="ms-page-seg"><span>第 1 段内容</span><i>1px 精准对齐</i></div>
+                <div class="ms-page-seam">── 接缝预览（↑ ↓ ±4px 微调） ──</div>
+                <div class="ms-page-seg"><span>第 2 段内容</span><i>最高 16,000 px</i></div>
+              </div>
+            </div>
+
+            <ul class="bento-tags bento-tags--dark">
+              <li>一键自动滚动触底即停</li>
+              <li>自动剔除粘性导航栏</li>
+              <li>悬浮条可拖拽可折叠</li>
+            </ul>
+          </article>
+
+          <!-- Bento 3 (5 cols): Dual-Audio Screen Recording & GIF -->
+          <article class="bento-card bento-card--span5">
+            <div class="bento-card__top">
+              <span class="bento-badge">03 · 录屏与动图</span>
+              <span class="bento-kbd">⌥⇧M 打标</span>
+            </div>
+            <h3>双音轨混音录屏、GIF 动图与鼠标轨迹</h3>
+            <p class="bento-desc">系统声音与麦克风自动混成单轨立体声，微信、飞书都能正常播放；60fps 冰川蓝光标轨迹与点击波纹直接入镜。录制条支持跨屏拖拽和一键折叠成超小胶囊，绝不遮挡浏览器标签栏。</p>
+
+            <div class="mini-scene mini-scene--record" aria-hidden="true">
+              <div class="ms-rec-hud">
+                <span class="ms-grip">⋮</span>
+                <span class="live-dot live-dot--red"></span>
+                <span class="ms-time">00:34</span>
+                <span class="ms-rec-chip is-on">系统声</span>
+                <span class="ms-rec-chip is-on">麦克风</span>
+                <span class="ms-rec-chip">− 折叠</span>
+                <span class="ms-rec-stop">完成</span>
+              </div>
+              <div class="ms-rec-mini">
+                <span>收起后不挡操作：</span>
+                <span class="ms-rec-pill"><i class="live-dot live-dot--red"></i> 00:34 · 展开 · 完成</span>
+              </div>
+            </div>
+
+            <ul class="bento-tags">
+              <li>暂停恢复无感拼接</li>
+              <li>停录 ⌘C 一键复制视频/GIF</li>
+              <li>首尾无损裁剪</li>
+              <li>⌥⇧M 自动生成图文步骤稿</li>
+            </ul>
+          </article>
+
+          <!-- Bento 4 (7 cols, Cobalt Wash Highlight): Project Material Kit -->
+          <article class="bento-card bento-card--span7 bento-card--accent">
+            <div class="bento-card__top">
+              <span class="bento-badge bento-badge--accent">04 · NEW · 项目物料集</span>
+              <span class="bento-kbd">菜单栏一键开启</span>
+            </div>
+            <h3>连拍截图、标注成品与录屏，自动整理并一键打包</h3>
+            <p class="bento-desc">为同一份方案、汇报、教程或发版连续准备素材时，再也不用满桌面找图和手动改名。开启一个「项目物料集」，后续截图、编辑后的成品图（自动替换初稿）、长截图与录屏全部自动按序归档。</p>
+
+            <div class="mini-scene mini-scene--kit" aria-hidden="true">
+              <div class="ms-kit-head">
+                <span class="live-dot"></span>
+                <strong>登录页改版</strong>
+                <span class="ms-kit-meta">自动采集中 · 拖拽换序重编号</span>
+              </div>
+              <div class="ms-kit-list">
+                <div class="ms-kit-row"><span class="ms-num">01</span><code>01_登录页改版_首页导航.png</code><em>已替换标注成品</em></div>
+                <div class="ms-kit-row"><span class="ms-num">02</span><code>02_登录页改版_完整长图.png</code><em>滚动长截图</em></div>
+                <div class="ms-kit-row"><span class="ms-num">03</span><code>03_登录页改版_交互演示.mp4</code><em>双音轨录屏</em></div>
+                <div class="ms-kit-row is-md"><span class="ms-num">MD</span><code>README.md</code><em>自动生成图文清单</em></div>
+              </div>
+            </div>
+
+            <ul class="bento-tags">
+              <li>右下角缩略卡顺手打备注</li>
+              <li>4 套智能命名模板实时预览</li>
+              <li>一键导出整洁目录 / ZIP / Markdown</li>
+              <li>永久免于 30 天历史自动清理</li>
+            </ul>
+          </article>
+
+          <!-- Bento 5 (4 cols): Local OCR, Redaction & Offline Translate -->
+          <article class="bento-card bento-card--span4">
+            <div class="bento-card__top">
+              <span class="bento-badge">05 · 识别与翻译</span>
+              <span class="bento-kbd">⌥⇧O 静默直拷</span>
+            </div>
             <h3>零上传本机 OCR、脱敏与离线翻译</h3>
-            <p>全部文字识别、二维码解析、密钥扫描与多语种翻译均在你的 Mac 本地运行，无需联网，敏感业务截图绝不外泄。</p>
-            <div class="cap-panel__meta">Apple Vision / NSDataDetector / macOS 15+ TranslationSession</div>
-          </div>
-          <ul class="cap-points">
-            <li><strong>四种排版识别与静默直拷</strong><span>单遍扫描支持标准阅读、代码缩进保留、Markdown 表格与 TSV；按 ⌥⇧O 框选即可静默识别并直接复制文字，不弹多余窗口。</span></li>
-            <li><strong>子串级智能遮盖</strong><span>自动定位邮箱、手机号、身份证、OpenAI Key、GitHub Token 与 JWT，勾选确认即转为不可逆实色遮盖层。</span></li>
-            <li><strong>二维码安全确认</strong><span>同步提取画面全部二维码与条码，打开网页前展示完整链接预览，非 http/https 协议显式告警。</span></li>
-            <li><strong>源语言自适应离线翻译</strong><span>支持简中、英、日、韩、法、德互译，自动识别中英混排并逐行分批翻译以完整保留段落结构。</span></li>
-          </ul>
-        </div>
+            <p class="bento-desc">按 ⌥⇧O 框选直接静默复制文字；支持代码缩进、Markdown/TSV 表格导出、自动识别二维码，一键遮盖手机号/邮箱/密钥，macOS 15+ 完全离线中英日韩法德互译。</p>
+            <div class="mini-chips-visual" aria-hidden="true">
+              <span class="mcv-box">EN → 中文离线译文</span>
+              <span class="mcv-redact">sk-••••••• 已遮盖</span>
+            </div>
+          </article>
 
-        <div class="cut cap-panel" id="cap-panel-library" role="tabpanel" aria-labelledby="cap-tab-library" tabindex="0" hidden>
-          <div class="cap-panel__summary">
-            <h3>项目物料集、剪贴板悬浮窗与 SQLite 资料库</h3>
-            <p>为同一项目连续截图、标注、长截图与录屏时，一键开启「项目物料集」自动按序归集并智能命名，随时一键打包文件夹、ZIP 或图文 Markdown 清单交付。</p>
-            <div class="cap-panel__meta">SQLite3 WAL / 项目物料集自动归集 / 剪贴板悬浮窗 Pin</div>
-          </div>
-          <ul class="cap-points">
-            <li><strong>项目物料集（自动归集与一键打包）</strong><span>开启后截图、标注成品（自动替换初稿）、长截图、录屏与 GIF 自动按序入库；右下角缩略卡可顺手打备注，资料库内拖拽换序自动重编号，一键导出整洁目录、ZIP 与 README.md 图文清单。</span></li>
-            <li><strong>剪贴板快捷悬浮窗（⌥⇧V）</strong><span>可跨屏拖动、上下左右自由缩放并一键收起成桌面小图标；支持窗口 Pin、单击复制、双击直粘，右键原地编辑、置顶防过期、合并断行、格式化 JSON 与直达链接。</span></li>
-            <li><strong>Retina 1:1 多贴图与角落快捷拖拽卡</strong><span>按 ⌥⇧P 可将剪贴板图片一键贴图并悬停快切透明度与鼠标穿透（Ghost Mode）；右下角 5.5 秒缩略卡可直接拖进飞书、Slack、浏览器或终端。</span></li>
-            <li><strong>文字全文检索与对比拼图</strong><span>默认保留 30 天按引用计数清理，已收纳进项目物料集与晾衣架的素材永不误删，支持多选 2 至 4 张图一键生成横向或网格对比拼图。</span></li>
-          </ul>
-        </div>
+          <!-- Bento 6 (4 cols): Pin, Clipboard HUD & Local Library -->
+          <article class="bento-card bento-card--span4">
+            <div class="bento-card__top">
+              <span class="bento-badge">06 · 贴图与剪贴板</span>
+              <span class="bento-kbd">⌥⇧V / ⌥⇧P</span>
+            </div>
+            <h3>剪贴板悬浮窗、多贴图与全文资料库</h3>
+            <p class="bento-desc">按 ⌥⇧V 呼出可拖动、8 向缩放并可收起成桌面小图标的剪贴板浮窗，支持双击直粘、原地编辑与 JSON 格式化；按 ⌥⇧P 置顶多张贴图（支持半透明鼠标穿透）；SQLite 资料库按图内文字秒找旧图。</p>
+            <div class="mini-chips-visual" aria-hidden="true">
+              <span class="mcv-box">⌥⇧V 双击直粘</span>
+              <span class="mcv-box">Ghost 穿透贴图</span>
+            </div>
+          </article>
 
-        <div class="cut cap-panel" id="cap-panel-dev" role="tabpanel" aria-labelledby="cap-tab-dev" tabindex="0" hidden>
-          <div class="cap-panel__summary">
-            <h3>为研发、测试与线上演示打磨的专业工具</h3>
-            <p>把日常高频但零散的小工具整合进同一套原生快捷键体系，减少在五六个菜单栏应用间来回切换的干扰。</p>
-            <div class="cap-panel__meta">Keychain 密钥存储 / App Intents 快捷指令 / 幂等超级动作</div>
-          </div>
-          <ul class="cap-points">
-            <li><strong>视觉走查三件套（支持 PSD 导入）</strong><span>11×11 像素放大取色器、两点像素测量，以及支持直导/拖入 PNG 与 PSD 的差异对比（差异高亮、叠加透明、卷帘滑块、并排四模式与 1x/2x 尺寸对齐）。</span></li>
-            <li><strong>隐私精简问题反馈包</strong><span>按需勾选附带系统与应用元数据（默认全不勾选），一键打包 PNG 与 Markdown 复现文档为文件夹或 ZIP。</span></li>
-            <li><strong>演示画板（⌥⇧D）与实时画中画镜像</strong><span>全局热键一键启动全屏透明画板或切换操作桌面（穿透），配连续发光激光束、深浅自适应工具栏与静音画中画窗口盯住构建日志。</span></li>
-            <li><strong>AI 预览与可编排超级动作</strong><span>OpenAI 兼容接口密钥存系统钥匙串，发图前强制确认；超级动作支持改名、拖拽换序、原地编辑步骤参数与顺序流水线渲染，并支持 macOS 快捷指令。</span></li>
-          </ul>
+          <!-- Bento 7 (4 cols): Whiteboard, Mirror, Super Actions & Dev Suite -->
+          <article class="bento-card bento-card--span4">
+            <div class="bento-card__top">
+              <span class="bento-badge">07 · 演示与自动化</span>
+              <span class="bento-kbd">⌥⇧D 画板</span>
+            </div>
+            <h3>演示画板、画中画镜像与进阶专业工具</h3>
+            <p class="bento-desc">共享屏幕按 ⌥⇧D 开启全屏透明画板（激光束 + 一键桌面穿透）；支持静音画中画实时镜像、可拖拽换序的超级动作流水线、发送前预览确认的 AI 面板，以及取色、像素测量与 PNG/PSD 差异对比。</p>
+            <div class="mini-chips-visual" aria-hidden="true">
+              <span class="mcv-box">激光束演示画板</span>
+              <span class="mcv-box">超级动作 / PSD 对比</span>
+            </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <!-- Use-Case Scenarios -->
+    <!-- Section 3: Universal-First Real-Life Scenarios -->
     <section class="section section--paper2" id="scenarios">
       <div class="container">
         <div class="section-head">
-          <h2>哪些场景最顺手</h2>
-          <p class="lead section-head__lead">不堆砌花哨概念，每个模块都对应日常 Mac 高频协作中的真实痛点。</p>
+          <div>
+            <span class="section-kicker">FOR EVERY MAC USER · 通用优先</span>
+            <h2>无论什么职业，每天用 Mac 都会顺手</h2>
+          </div>
+          <p class="lead section-head__lead">从日常微信沟通、收藏长文、整理项目素材，到做演示教程与专业研发走查，高频刚需开箱即用，进阶能力按需呼出不打扰。</p>
         </div>
 
         <div class="scenario-list">
           <article class="scenario-row">
             <div class="scenario-row__role">
-              <h3>提 Bug、做 UI 走查与日志留档</h3>
-              <span class="scenario-row__who">研发与测试工程师</span>
+              <span class="scenario-row__index">01</span>
+              <div>
+                <h3>日常沟通、快速贴图与剪贴板提效</h3>
+                <span class="scenario-row__who">每一位 Mac 日常办公用户</span>
+              </div>
             </div>
-            <p class="scenario-row__body">前端还原走查用「截图对比」和「像素测量」秒查偏移；复现交互问题直接录屏开启系统声与鼠标轨迹，停录按 ⌘C 粘贴发群；提单时用「问题反馈包」一键打包图文复现步骤，截取终端或配置时用「智能遮盖」防止 API Key 泄漏。</p>
+            <p class="scenario-row__body">微信、飞书、邮件里需要配图说明？按 ⌥⇧A 框选加箭头和序号，复制后右下角缩略卡直接拖进聊天框；反复复制文案、地址或图片，按 ⌥⇧V 打开剪贴板浮窗双击直粘，还能收起成不占地方的桌面小圆球；对照两份资料直接 ⌥⇧P 贴在屏幕上边看边写。</p>
             <ul class="scenario-row__tools">
-              <li>截图 Diff 容差对比</li>
-              <li>双音轨录屏与 ⌘C 复制</li>
+              <li>首击起框与一键内联选色</li>
+              <li>右下角缩略卡拖出直发</li>
+              <li>⌥⇧V 剪贴板浮窗与双击直粘</li>
+              <li>⌥⇧P 桌面多贴图参照</li>
+            </ul>
+          </article>
+
+          <article class="scenario-row">
+            <div class="scenario-row__role">
+              <span class="scenario-row__index">02</span>
+              <div>
+                <h3>网页长文收藏、外语阅读与旧图秒搜</h3>
+                <span class="scenario-row__who">学习研究、信息整理与跨语种阅读</span>
+              </div>
+            </div>
+            <p class="scenario-row__body">碰到长网页、攻略或完整聊天记录，点「自动滚动」一键拼成清晰长图（还能导出分页 PDF）；遇到不能选中文字的 PDF 或英文页面，按 ⌥⇧O 框选直接本机离线识别并翻译，零上传更放心；三个月前截过的单号或报错，打开资料库搜图里的任意关键词立刻找回。</p>
+            <ul class="scenario-row__tools">
+              <li>一键自动滚动长截图</li>
+              <li>⌥⇧O 静默 OCR 直拷</li>
+              <li>macOS 15+ 本机离线翻译</li>
+              <li>SQLite 截图文字全文检索</li>
+            </ul>
+          </article>
+
+          <article class="scenario-row">
+            <div class="scenario-row__role">
+              <span class="scenario-row__index">03</span>
+              <div>
+                <h3>项目物料筹备、方案汇报与操作教程</h3>
+                <span class="scenario-row__who">产品、运营、讲师与内容创作者</span>
+              </div>
+            </div>
+            <p class="scenario-row__body">准备发版物料、周报或操作手册时，菜单栏开启「项目物料集」：一连串截图、渐变美化图、长图和录屏自动编号整理，顺手打个短备注就能一键打包成整洁文件夹、ZIP 或图文 Markdown；线上讲 PPT 或录教程时，用 ⌥⇧D 演示画板激光点圈重点，或用 ⌥⇧M 边录屏边出图文步骤稿。</p>
+            <ul class="scenario-row__tools">
+              <li>项目物料集自动归集打包</li>
+              <li>8 套渐变美化 + 对比拼图</li>
+              <li>⌥⇧D 全屏演示画板与激光束</li>
+              <li>双音轨录屏 & ⌥⇧M 步骤稿</li>
+            </ul>
+          </article>
+
+          <article class="scenario-row">
+            <div class="scenario-row__role">
+              <span class="scenario-row__index">04</span>
+              <div>
+                <h3>代码识别、隐私脱敏与视觉验收走查</h3>
+                <span class="scenario-row__who">研发、测试与设计师（进阶工具箱）</span>
+              </div>
+            </div>
+            <p class="scenario-row__body">截取终端日志或配置页面时，「智能遮盖」精准遮掉 API Key、Token 与手机号；支持保留代码缩进与 Markdown/TSV 表格 OCR；前端与设计还原走查提供 11×11 取色器、像素测量、支持直导 PNG/PSD 的四模式差异对比，以及一键打包图文复现步骤的隐私精简问题反馈包。</p>
+            <ul class="scenario-row__tools">
               <li>子串级密钥智能遮盖</li>
-              <li>代码缩进 OCR</li>
-            </ul>
-          </article>
-
-          <article class="scenario-row">
-            <div class="scenario-row__role">
-              <h3>方案评审、设计对照与素材拼图</h3>
-              <span class="scenario-row__who">产品经理与设计师</span>
-            </div>
-            <p class="scenario-row__body">把 Figma 设计稿贴在屏幕上调至 50% 透明度并开启「鼠标穿透」，直接在底层浏览器逐像素核对；多方案评审时在资料库勾选 2 至 4 张图一键横向或网格拼图，加上 2× 局部放大镜与渐变美化背景，直接输出干净的评审图。</p>
-            <ul class="scenario-row__tools">
-              <li>Ghost Mode 穿透贴图</li>
-              <li>2× 圆形局部放大镜</li>
-              <li>2 至 4 图对比拼图</li>
-              <li>8 套渐变美化背景</li>
-            </ul>
-          </article>
-
-          <article class="scenario-row">
-            <div class="scenario-row__role">
-              <h3>会议讲解与图文教程生产</h3>
-              <span class="scenario-row__who">技术布道、讲师与运营</span>
-            </div>
-            <p class="scenario-row__body">共享屏幕讲代码或 PPT 时呼出「演示画板」，用激光点和箭头圈重点并随时切回桌面操作；录制操作教程时每到关键节点按 ⌥⇧M 打标，停录后自动抽最清晰画面生成图文并茂的 Markdown 步骤稿，省去反复截帧排版。</p>
-            <ul class="scenario-row__tools">
-              <li>演示画板与激光点</li>
-              <li>⌥⇧M 动态打标步骤稿</li>
-              <li>60fps 鼠标移动轨迹</li>
-              <li>滚动长截图导出</li>
-            </ul>
-          </article>
-
-          <article class="scenario-row">
-            <div class="scenario-row__role">
-              <h3>离线阅读、快速归档与原文秒搜</h3>
-              <span class="scenario-row__who">高频信息整理与跨语种阅读</span>
-            </div>
-            <p class="scenario-row__body">遇到外文文档、报错弹窗或无法选中文字的 PDF，框选切到「提取文字」立即完成本机 OCR 并离线翻译成中文；资料库自动索引历史截图里的全部文本，半个月前截过的报错或单号，搜关键词即可找回原图。</p>
-            <ul class="scenario-row__tools">
-              <li>本机离线翻译（macOS 15+）</li>
-              <li>SQLite OCR 全文检索</li>
-              <li>角落缩略卡直拖发送</li>
-              <li>晾衣架永久收藏</li>
+              <li>代码缩进 / 表格 OCR</li>
+              <li>PNG / PSD 四模式差异对比</li>
+              <li>隐私精简问题反馈包</li>
             </ul>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- System Specs, Privacy & Shortcuts Ledger -->
+    <!-- Section 4: System Specs, Privacy & Shortcuts Ledger -->
     <section class="section" id="specs">
       <div class="container">
         <div class="section-head">
-          <h2><span>系统要求、</span><span>隐私边界</span><span>与快捷键</span></h2>
-          <p class="lead section-head__lead">所有权限均按需申请，默认零联网、无账号、无云同步，你可以放心截取任意工作与内部系统画面。</p>
+          <div>
+            <span class="section-kicker">NATIVE &amp; PRIVATE · 原生与隐私</span>
+            <h2>轻到几乎感受不到存在，隐私边界完全由你掌控</h2>
+          </div>
+          <p class="lead section-head__lead">所有系统权限按需申请，默认零联网、无账号、无云同步、无广告遥测，无论个人还是企业内网电脑都能放心使用。</p>
         </div>
 
         <dl class="spec-strip">
           <div class="spec-strip__item">
-            <dt>运行环境</dt>
-            <dd>macOS 14.0+</dd>
+            <dt>安装包体积</dt>
+            <dd data-dmg-size>2.0 MB</dd>
           </div>
           <div class="spec-strip__item">
             <dt>第三方依赖</dt>
             <dd>0 外部库</dd>
           </div>
           <div class="spec-strip__item">
-            <dt>安装包体积</dt>
-            <dd data-dmg-size>2.0 MB</dd>
+            <dt>芯片支持</dt>
+            <dd>M 系列 &amp; Intel</dd>
           </div>
           <div class="spec-strip__item">
             <dt>核心单测</dt>
@@ -355,8 +466,8 @@
               </thead>
               <tbody>
                 <tr class="is-highlight">
-                  <td>最低系统要求</td>
-                  <td>macOS 14.0（Sonoma）及以上；提供 Apple Silicon（M 系列专用）与 Universal（M 系列 + Intel 通用）双版本安装包。</td>
+                  <td>系统与芯片</td>
+                  <td>macOS 14.0（Sonoma）及以上；提供 Apple Silicon（M 系列专用）与 Universal（M 系列 + Intel 通用）双版本原生安装包。</td>
                 </tr>
                 <tr>
                   <td>macOS 15+ 增强</td>
@@ -375,8 +486,8 @@
                   <td>默认完全离线运行；AI 助手面板密钥加密存于系统钥匙串，每次发送前强制预览确认域名与内容。</td>
                 </tr>
                 <tr>
-                  <td>剪贴板隐私与直粘</td>
-                  <td>剪贴板历史默认关闭；默认跳过 1Password 等敏感标记（支持设置按需调整）并提供一键临时暂停；双击直粘仅按需请求辅助功能权限。</td>
+                  <td>剪贴板与辅助功能</td>
+                  <td>剪贴板历史默认关闭，默认跳过 1Password 等敏感标记；自动滚动长截图与双击直粘仅按需申请辅助功能权限。</td>
                 </tr>
               </tbody>
             </table>
@@ -392,7 +503,7 @@
               </thead>
               <tbody>
                 <tr>
-                  <td>区域截图（呼出切换条）</td>
+                  <td>区域截图（呼出模式切换条）</td>
                   <td><kbd class="kbd">⌥⇧A</kbd></td>
                 </tr>
                 <tr>
@@ -428,7 +539,7 @@
                   <td><kbd class="kbd">⌥⇧M</kbd></td>
                 </tr>
                 <tr>
-                  <td>打开本地资料库</td>
+                  <td>打开资料库与项目物料集</td>
                   <td><kbd class="kbd">⌘L</kbd></td>
                 </tr>
               </tbody>
@@ -438,12 +549,12 @@
       </div>
     </section>
 
-
+    <!-- Section 5: Graphite Closing Download Band -->
     <section class="download-band" id="download">
       <div class="container download-band__grid">
         <div class="download-band__copy">
-          <h2>立即下载拾屏</h2>
-          <p class="lead">完全免费开源，直接下载 macOS 安装包拖入 Applications 即可使用，也支持一行命令从 GitHub 源码自行构建与签名。</p>
+          <h2>立即免费下载拾屏</h2>
+          <p class="lead">完全免费开源，按你的 Mac 芯片选择对应安装包拖入 Applications 即可使用，也支持一行命令从 GitHub 源码本地构建与签名。</p>
 
           <div class="arch-switch arch-switch--graphite" role="group" aria-label="选择安装包芯片版本">
             <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
@@ -461,12 +572,12 @@
               class="key key--primary"
               data-download-dmg
               href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.dmg"
-            ><span>下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.9</span>）</span></a>
+            >下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.9</span>）</a>
             <a
               class="key key--graphite"
               data-download-zip
               href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.zip"
-            ><span>下载 <span data-arch-short>M 系列</span> ZIP</span></a>
+            >下载 <span data-arch-short>M 系列</span> ZIP</a>
             <a
               class="key key--graphite"
               href="https://github.com/Maolipeng/capture-air/releases"
@@ -525,151 +636,160 @@
       </div>
       <div class="site-footer__colophon">
         <span>原生 Swift 6 / SwiftUI / AppKit / ScreenCaptureKit / Vision / SQLite3</span>
-        <span>本地优先，零第三方依赖</span>
+        <span>免费开源 · 本地优先 · 零第三方依赖</span>
       </div>
     </div>
   </footer>
 
   <script>
     (() => {
-      // 1. Hero interactive Capture Mode Dock switcher (buttons + keyboard 1-5)
+      // 1. Hero interactive visual showcase switcher (buttons + keyboard 1-5)
       const modes = {
         region: {
-          title: '区域截图与就地标注',
-          key: '首击即起框 / 11 种工具 / ⌘C 复制',
-          desc: '定格当前屏幕，拖动直接起框。内置 2× 圆形局部放大镜、聚光灯、自动序号与实色遮盖，支持先框选再无缝切到长截图、录屏或提取文字。',
-          specs: [
-            '刘海屏自动避让，状态栏固定宽度零跳动',
-            '8 套渐变美化背景、水印与 Display P3 色域',
-            'Retina 1x / 2x 一键切换，支持复制路径与 Markdown',
-            '双击选区直接复制，右下角缩略浮窗可拖进聊天软件'
-          ]
+          title: '一屏截图、11 种标注与一键美化',
+          key: '首击起框 · 内联选色 · ⌘C 复制',
+          desc: '定格画面直接起框，内置 2× 圆形放大镜、聚光灯、自动序号、马赛克与 8 套渐变美化背景，每个工具独立记住常用色，复制后右下角可直接拖进聊天窗口。',
+          pills: ['11 种源像素标注', '8 色一键内联快选', '自动亮暗对比水印', '右下角拖拽直发'],
+          visual: `
+            <div class="sv-canvas sv-canvas--region">
+              <div class="sv-crop">
+                <span class="sv-dim">1440 × 900</span>
+                <div class="sv-card-mock">
+                  <div class="sv-card-bar"><i></i><i></i><i></i></div>
+                  <div class="sv-card-row w80"></div>
+                  <div class="sv-card-row w55"></div>
+                  <div class="sv-card-row w70"></div>
+                </div>
+                <span class="sv-badge-num sv-badge-num--1">1</span>
+                <span class="sv-badge-num sv-badge-num--2">2</span>
+                <svg class="sv-vec" viewBox="0 0 120 60" fill="none">
+                  <path d="M12 46 C 46 38, 72 26, 102 12" stroke="#ff5c5c" stroke-width="3.5" stroke-linecap="round"/>
+                  <path d="M89 10 L105 11 L97 25" stroke="#ff5c5c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <div class="sv-loupe">2×</div>
+              </div>
+              <div class="sv-toolbar-mock">
+                <span class="sv-dot sv-dot--red is-on"></span>
+                <span class="sv-dot sv-dot--amber"></span>
+                <span class="sv-dot sv-dot--green"></span>
+                <span class="sv-dot sv-dot--blue"></span>
+                <span class="sv-tb-cta">复制</span>
+              </div>
+            </div>`
         },
         scroll: {
-          title: '智能自动滚动长截图',
-          key: '一键自动滚动 / 粘性栏剔除 / 接缝微调',
-          desc: '框选滚动区域后可点「自动滚动」自动平滑翻页拼接（触底自动停止、手动操作随时接管），或自然向下滚动，自动剔除顶部导航栏与底栏。',
-          specs: [
-            '一键自动滚动截屏，滚到底部自动停止且支持手动接管',
-            '1px 稀疏粗精双阶段对齐，精准识别长文档与代码',
-            '实时接缝预览条 ±4px 微调，反向滚动自动拦截不拼花',
-            '完成后直入智能适宽 Studio 编辑器标注或导出分页 PDF'
-          ]
+          title: '一键自动滚动长截图，整页网页丝滑拼好',
+          key: '自动滚动 · 剔除粘性栏 · 接缝微调',
+          desc: '框选滚动区域后点击「自动滚动」自动翻页并触底停止，手动滚轮随时接管；智能剔除固定导航栏和底栏，浮窗可拖动也可折叠成迷你胶囊。',
+          pills: ['一键自动滚动触底即停', '粘性顶栏/底栏剔除', '实时接缝 ±4px 微调', '支持导出分页 PDF'],
+          visual: `
+            <div class="sv-canvas sv-canvas--scroll">
+              <div class="sv-scroll-pill">
+                <span class="live-dot live-dot--amber"></span>
+                <strong>自动滚动中</strong>
+                <span>4 段 · 4,620 px</span>
+              </div>
+              <div class="sv-scroll-strip">
+                <div class="sv-seg sv-seg--sticky">固定顶栏（已自动剔除）</div>
+                <div class="sv-seg">第 1 段 · 1px 稀疏粗精对齐</div>
+                <div class="sv-seam">── 接缝实时预览 · 支持撤回一段 ──</div>
+                <div class="sv-seg">第 2 段 · 完成后直入智能适宽编辑</div>
+              </div>
+            </div>`
         },
         record: {
-          title: '双音轨录屏与鼠标轨迹',
-          key: '系统声 + 麦克风混音 / 60fps 光标拖尾',
-          desc: '支持区域或全屏 1080p/原画质 MP4 录制。系统声音、麦克风与鼠标轨迹均可在录屏中悬浮控制条随时开关，停录即支持 ⌘C 直接复制视频。',
-          specs: [
-            '系统声与麦克风自动混音为单轨通用立体声 AAC',
-            '60fps 冰川蓝渐隐鼠标轨迹与左蓝/右橙点击波纹直接入镜',
-            '暂停/恢复无感分段拼接，支持首尾无损裁剪',
-            '⌥⇧M 实时打标，停录自动抽清晰帧生成 Markdown 步骤稿'
-          ]
-        },
-        gif: {
-          title: '轻量静音 GIF 动图录制',
-          key: '10fps / 最长 20 秒 / 帧范围裁切',
-          desc: '一键框选区域录制小体积演示动图，特别适合放到 GitHub PR、需求文档或即时通讯群里展示交互细节。',
-          specs: [
-            '默认长边 960px 与 10fps，兼顾清晰度与文件体积',
-            '同样支持实时开关 60fps 鼠标移动轨迹与点击波纹',
-            '停录后可精确裁切起止帧、切换循环与缩放尺寸',
-            '一键 ⌘C 复制 GIF 文件直接粘贴发送，免去中转保存'
-          ]
+          title: '双音轨混音录屏、GIF 动图与图文步骤稿',
+          key: '系统声 + 麦克风 · 鼠标轨迹 · ⌘C 复制',
+          desc: '支持 MP4 与 GIF 录制，系统声和麦克风自动混音为单轨立体声；60fps 鼠标轨迹与点击波纹直接入镜，悬浮控制条可拖拽、双击收起不挡界面。',
+          pills: ['系统声 + 麦克风单轨混音', '悬浮条可拖拽可折叠', '60fps 鼠标轨迹波纹', '⌥⇧M 导出图文步骤稿'],
+          visual: `
+            <div class="sv-canvas sv-canvas--record">
+              <div class="sv-rec-bar">
+                <span class="live-dot live-dot--red"></span>
+                <strong>00:34</strong>
+                <span class="sv-rec-tag">系统声</span>
+                <span class="sv-rec-tag">麦克风</span>
+                <span class="sv-rec-tag">轨迹</span>
+                <span class="sv-rec-end">完成</span>
+              </div>
+              <div class="sv-rec-stage">
+                <div class="sv-ripple"></div>
+                <div class="sv-trail"></div>
+                <div class="sv-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+            </div>`
         },
         ocr: {
-          title: '本机 OCR、脱敏与离线翻译',
-          key: 'Vision 识别 / 代码表格 / macOS 15+ 离线译文',
-          desc: '框选松手即识别文字与全部二维码。支持代码缩进保留、Markdown/TSV 表格导出，并在本机完成多语种离线翻译。',
-          specs: [
-            '中英混排自动识别源语言，支持手动指定与逐行排版保留',
-            '单遍 Vision 同步解析二维码，打开链接前预览确认',
-            '子串级精准标框遮盖邮箱、手机号、API Key 与 JWT',
-            '所有识别文本自动写入本地 SQLite 资料库供全文检索'
-          ]
+          title: '零上传本机 OCR、隐私遮盖与离线翻译',
+          key: '⌥⇧O 静默直拷 · 智能脱敏 · 离线翻译',
+          desc: '全部文字识别、二维码解析、敏感信息扫描与多语种翻译均在本机完成。按 ⌥⇧O 框选直接静默复制文字，支持代码缩进、Markdown 表格与中英日韩互译。',
+          pills: ['⌥⇧O 框选静默直拷', '代码与表格排版保留', '子串级密钥一键遮盖', 'macOS 15+ 离线翻译'],
+          visual: `
+            <div class="sv-canvas sv-canvas--ocr">
+              <div class="sv-ocr-col">
+                <span class="sv-ocr-label">本机 Vision 识别</span>
+                <div class="sv-ocr-line">Zero-dependency native macOS tool</div>
+                <div class="sv-ocr-line">API Key: <span class="sv-redact">sk-live-••••••</span></div>
+              </div>
+              <div class="sv-ocr-arrow">→</div>
+              <div class="sv-ocr-col sv-ocr-col--zh">
+                <span class="sv-ocr-label">离线译文（零上传）</span>
+                <div class="sv-ocr-line">零依赖原生 macOS 效率工具</div>
+                <div class="sv-ocr-line">敏感字段已自动标框遮盖</div>
+              </div>
+            </div>`
+        },
+        kit: {
+          title: '桌面贴图、剪贴板浮窗与项目物料自动打包',
+          key: '⌥⇧V 剪贴板 · ⌥⇧P 贴图 · 项目物料集',
+          desc: '开启「项目物料集」，一连串截图、标注成品、长截图与录屏自动编号归档，一键导出整洁目录、ZIP 或图文 Markdown；日常随时用 ⌥⇧V 剪贴板浮窗双击直粘。',
+          pills: ['项目物料自动归集编号', '一键导出目录 / ZIP / MD', '⌥⇧V 悬浮窗可收起图标', '⌥⇧P 穿透贴图 Ghost Mode'],
+          visual: `
+            <div class="sv-canvas sv-canvas--kit">
+              <div class="sv-kit-pill"><span class="live-dot"></span> 正在采集：新品发布物料（3 项）</div>
+              <div class="sv-kit-rows">
+                <div><span>01</span><code>01_新品发布_主界面.png</code></div>
+                <div><span>02</span><code>02_新品发布_操作录屏.mp4</code></div>
+                <div><span>MD</span><code>README.md（含图文清单）</code></div>
+              </div>
+            </div>`
         }
       };
 
       const dockBtns = Array.from(document.querySelectorAll('.dock-key'));
-      const modeStage = document.getElementById('mode-stage');
-      const preview = document.getElementById('capture-preview');
-      const previewLabel = document.getElementById('preview-label');
-      const previewLabels = {
-        region: '区域选取',
-        scroll: '滚动捕捉',
-        record: '录制区域',
-        gif: 'GIF 录制',
-        ocr: '选取文字'
-      };
+      const stageVisual = document.getElementById('stage-visual');
       const stageTitle = document.getElementById('stage-title');
       const stageKey = document.getElementById('stage-key');
       const stageDesc = document.getElementById('stage-desc');
-      const stageSpecs = document.getElementById('stage-specs');
+      const stagePills = document.getElementById('stage-pills');
 
       function selectMode(key) {
         const data = modes[key];
         if (!data) return;
         dockBtns.forEach((btn) => {
-          const active = btn.dataset.mode === key;
-          btn.setAttribute('aria-selected', String(active));
-          btn.tabIndex = active ? 0 : -1;
+          btn.setAttribute('aria-selected', String(btn.dataset.mode === key));
         });
-        modeStage.setAttribute('aria-labelledby', `mode-tab-${key}`);
-        preview.dataset.mode = key;
-        previewLabel.textContent = previewLabels[key];
+        stageVisual.innerHTML = data.visual;
         stageTitle.textContent = data.title;
         stageKey.textContent = data.key;
         stageDesc.textContent = data.desc;
-        stageSpecs.innerHTML = data.specs.map((item) => `<li>${item}</li>`).join('');
+        stagePills.innerHTML = data.pills.map((item) => `<li>${item}</li>`).join('');
       }
 
-      function bindTabs(tabs, activate) {
-        tabs.forEach((tab, index) => {
-          tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
-          tab.addEventListener('click', () => activate(tab));
-          tab.addEventListener('keydown', (event) => {
-            const positions = {
-              ArrowLeft: (index + tabs.length - 1) % tabs.length,
-              ArrowRight: (index + 1) % tabs.length,
-              Home: 0,
-              End: tabs.length - 1
-            };
-            const next = tabs[positions[event.key]];
-            if (!next) return;
-            event.preventDefault();
-            activate(next);
-            next.focus();
-          });
-        });
-      }
+      dockBtns.forEach((btn) => {
+        btn.addEventListener('click', () => selectMode(btn.dataset.mode));
+      });
+      selectMode('region');
 
-      bindTabs(dockBtns, (btn) => selectMode(btn.dataset.mode));
-
-      const digitMap = { '1': 'region', '2': 'scroll', '3': 'record', '4': 'gif', '5': 'ocr' };
+      const digitMap = { '1': 'region', '2': 'scroll', '3': 'record', '4': 'ocr', '5': 'kit' };
       document.addEventListener('keydown', (e) => {
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        const focused = document.activeElement;
-        if (focused?.matches('input, textarea, select, [contenteditable]')) return;
-        if (!digitMap[e.key]) return;
-        selectMode(digitMap[e.key]);
-        if (dockBtns.includes(focused)) {
-          dockBtns.find((btn) => btn.dataset.mode === digitMap[e.key]).focus();
-        }
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (digitMap[e.key]) selectMode(digitMap[e.key]);
       });
 
-      // 2. Capability section tab switcher
-      const capTabs = Array.from(document.querySelectorAll('.cap-tab'));
-      bindTabs(capTabs, (selected) => {
-        capTabs.forEach((tab) => {
-          const active = tab === selected;
-          tab.setAttribute('aria-selected', String(active));
-          tab.tabIndex = active ? 0 : -1;
-          document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
-        });
-      });
-
-      // 3. Copy source-build command keycap
+      // 2. Copy source-build command keycap
       const copyBtn = document.getElementById('copy-cmd-btn');
       const cmdEl = document.getElementById('build-cmd');
       if (copyBtn && cmdEl) {
@@ -684,7 +804,7 @@
         });
       }
 
-      // 4. Architecture switcher (Apple Silicon arm64 vs Universal) + GitHub Release auto-sync
+      // 3. Architecture switcher (Apple Silicon arm64 vs Universal) + GitHub Release auto-sync
       const packages = {
         arm64: {
           shortLabel: 'M 系列',
@@ -777,6 +897,97 @@
         })
         .catch(() => {});
 
+      // 4. Cobalt ASCII Field background on 8x16 cell grid (pauses off-screen & reduced motion)
+      const canvas = document.getElementById('ascii-field');
+      if (canvas && canvas.getContext) {
+        const ctx = canvas.getContext('2d');
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const styles = getComputedStyle(document.documentElement);
+        const colors = [
+          styles.getPropertyValue('--color-glyph-1').trim() || 'rgba(42,102,220,0.12)',
+          styles.getPropertyValue('--color-glyph-2').trim() || 'rgba(42,102,220,0.22)',
+          styles.getPropertyValue('--color-glyph-3').trim() || 'rgba(42,102,220,0.34)',
+          styles.getPropertyValue('--color-glyph-4').trim() || 'rgba(42,102,220,0.48)'
+        ];
+        const glyphs = ['.', ':', '+', 'x', '#'];
+        const cellW = 16;
+        const cellH = 22;
+        let width = 0;
+        let height = 0;
+        let dpr = 1;
+        let visible = true;
+        let pointerX = -999;
+        let pointerY = -999;
+        let phase = 0;
+
+        function resize() {
+          const rect = canvas.getBoundingClientRect();
+          dpr = Math.min(window.devicePixelRatio || 1, 2);
+          width = rect.width;
+          height = rect.height;
+          canvas.width = Math.max(1, Math.floor(width * dpr));
+          canvas.height = Math.max(1, Math.floor(height * dpr));
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.font = '400 11px "JetBrains Mono", ui-monospace, monospace';
+          ctx.textBaseline = 'top';
+          draw(phase);
+        }
+
+        function draw(t) {
+          ctx.clearRect(0, 0, width, height);
+          const cols = Math.ceil(width / cellW);
+          const rows = Math.ceil(height / cellH);
+          for (let r = 0; r < rows; r++) {
+            const y = r * cellH;
+            for (let c = 0; c < cols; c++) {
+              const x = c * cellW;
+              const xRatio = x / Math.max(1, width);
+              if (xRatio < 0.42) continue;
+              const wave = Math.sin(c * 0.22 + t * 0.6) * Math.cos(r * 0.28 - t * 0.4);
+              const dx = x - pointerX;
+              const dy = y - pointerY;
+              const lens = Math.exp(-(dx * dx + dy * dy) / 28000) * 0.65;
+              const intensity = (wave * 0.5 + 0.5) * (xRatio - 0.35) + lens;
+              if (intensity < 0.22) continue;
+              const level = Math.min(3, Math.floor(intensity * 3.6));
+              ctx.fillStyle = colors[level] || colors[0];
+              ctx.fillText(glyphs[Math.min(glyphs.length - 1, level)], x, y);
+            }
+          }
+        }
+
+        const hero = canvas.parentElement;
+        if (hero && 'IntersectionObserver' in window) {
+          new IntersectionObserver((entries) => {
+            visible = entries[0].isIntersecting;
+          }).observe(hero);
+          hero.addEventListener('pointermove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            pointerX = e.clientX - rect.left;
+            pointerY = e.clientY - rect.top;
+          });
+          hero.addEventListener('pointerleave', () => {
+            pointerX = -999;
+            pointerY = -999;
+          });
+        }
+
+        window.addEventListener('resize', resize, { passive: true });
+        resize();
+
+        if (!reduced) {
+          let last = 0;
+          function loop(now) {
+            if (visible && now - last > 33) {
+              last = now;
+              phase += 0.04;
+              draw(phase);
+            }
+            requestAnimationFrame(loop);
+          }
+          requestAnimationFrame(loop);
+        }
+      }
     })();
   </script>
 </body>
