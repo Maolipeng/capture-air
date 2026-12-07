@@ -4,7 +4,7 @@
 基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「标注美化、OCR/脱敏、长截图、资料库管理、录屏步骤稿、实时镜像与 AI 交付」的完整桌面工作流。
 
 > **官网下载页**：https://maolipeng.github.io/capture-air/  
-> **直接下载最新安装包（macOS Apple Silicon · v0.1.5）**：[下载 DMG 安装包（2.2 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.5/CaptureAir-v0.1.5-arm64.dmg) ｜ [下载 ZIP 压缩包（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.5/CaptureAir-v0.1.5-arm64.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
+> **直接下载最新安装包（macOS Apple Silicon · v0.1.6）**：[下载 DMG 安装包（2.2 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.6/CaptureAir-v0.1.6-arm64.dmg) ｜ [下载 ZIP 压缩包（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.6/CaptureAir-v0.1.6-arm64.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 

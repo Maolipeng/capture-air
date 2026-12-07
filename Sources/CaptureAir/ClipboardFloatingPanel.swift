@@ -25,6 +25,12 @@ private final class ClipboardHUDPanel: NSPanel {
 }
 
 @MainActor
+private final class ClipboardOrbPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
 @Observable
 final class ClipboardFloatingModel {
     let store: LibraryStore
@@ -220,9 +226,13 @@ final class ClipboardFloatingModel {
 final class ClipboardFloatingController {
     let model: ClipboardFloatingModel
     private var panel: ClipboardHUDPanel?
+    private var orbPanel: ClipboardOrbPanel?
     private var previousApp: NSRunningApplication?
     private var outsideClickMonitor: Any?
     private var localKeyMonitor: Any?
+    /// Once the user explicitly minimizes into a floating orb, clicking outside or pasting
+    /// while unpinned folds back into the orb instead of dismissing it completely.
+    private var keepsOrbWhenDismissed = false
 
     private static let defaultExpandedSize = CGSize(width: 372, height: 496)
     private static let minExpandedSize = CGSize(width: 316, height: 300)
@@ -230,7 +240,7 @@ final class ClipboardFloatingController {
     private static let minimizedSize = CGSize(width: 48, height: 48)
     private var rememberedExpandedSize = CGSize(width: 372, height: 496)
 
-    var isVisible: Bool { panel?.isVisible == true }
+    var isVisible: Bool { panel?.isVisible == true || orbPanel?.isVisible == true }
 
     init(store: LibraryStore, preferences: AppPreferences, monitor: ClipboardMonitor) {
         self.model = ClipboardFloatingModel(store: store, preferences: preferences, monitor: monitor)
@@ -240,9 +250,11 @@ final class ClipboardFloatingController {
     }
 
     func toggle() {
-        if isVisible {
-            if model.isMinimized {
-                setMinimized(false)
+        if orbPanel?.isVisible == true {
+            setMinimized(false)
+        } else if panel?.isVisible == true {
+            if keepsOrbWhenDismissed {
+                setMinimized(true)
             } else {
                 hide()
             }
@@ -256,46 +268,55 @@ final class ClipboardFloatingController {
     }
 
     func setMinimized(_ minimized: Bool) {
-        guard let p = panel, p.isVisible else {
-            model.isMinimized = minimized
-            return
-        }
-        guard model.isMinimized != minimized else { return }
-
-        let current = p.frame
-        let screen = NSScreen.screens.first(where: { $0.frame.intersects(current) }) ?? NSScreen.main
-        let vis = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let anchorRight = current.midX >= vis.midX
-
         if minimized {
-            rememberExpandedSize(from: current.size)
+            guard let p = panel else { return }
+            let current = p.frame
+            if p.isVisible {
+                rememberExpandedSize(from: current.size)
+            }
+            keepsOrbWhenDismissed = true
             model.editingEntry = nil
             model.isMinimized = true
+
+            let screen = NSScreen.screens.first(where: { $0.frame.intersects(current) }) ?? NSScreen.main
+            let vis = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+            let anchorRight = current.midX >= vis.midX
             let s = Self.minimizedSize
-            p.styleMask.remove(.resizable)
-            p.minSize = s
-            p.maxSize = s
             let rawX = anchorRight ? current.maxX - s.width : current.minX
             let rawY = current.maxY - s.height
-            let rect = Self.clampedRect(origin: CGPoint(x: rawX, y: rawY), size: s, visible: vis, margin: 10)
-            p.setFrame(rect, display: true, animate: false)
-            p.contentView?.frame = CGRect(origin: .zero, size: s)
-            p.invalidateShadow()
+            let orbRect = Self.clampedRect(origin: CGPoint(x: rawX, y: rawY), size: s, visible: vis, margin: 10)
+
+            let orb = ensureOrbPanel(frame: orbRect)
+            orb.setFrame(orbRect, display: true)
+            orb.hidesOnDeactivate = false
+            orb.level = .floating
+
+            removeMonitors()
+            p.orderOut(nil)
+            orb.orderFrontRegardless()
         } else {
             captureFrontmostApp()
+            model.needsAccessibilityPrompt = false
             model.reload()
             model.isMinimized = false
+
+            let anchorFrame = orbPanel?.frame ?? panel?.frame ?? CGRect(origin: NSEvent.mouseLocation, size: Self.minimizedSize)
+            let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchorFrame) }) ?? NSScreen.main
+            let vis = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+            let anchorRight = anchorFrame.midX >= vis.midX
             let s = fittedExpandedSize(for: vis)
-            p.styleMask.insert(.resizable)
-            p.minSize = Self.minExpandedSize
-            p.maxSize = Self.maxExpandedSize
-            let rawX = anchorRight ? current.maxX - s.width : current.minX
-            let rawY = current.maxY - s.height
+            let rawX = anchorRight ? anchorFrame.maxX - s.width : anchorFrame.minX
+            let rawY = anchorFrame.maxY - s.height
             let rect = Self.clampedRect(origin: CGPoint(x: rawX, y: rawY), size: s, visible: vis, margin: 12)
-            p.setFrame(rect, display: true, animate: false)
-            p.contentView?.frame = CGRect(origin: .zero, size: s)
-            p.invalidateShadow()
+
+            let p = ensureExpandedPanel(frame: rect)
+            p.setFrame(rect, display: true)
+            p.hidesOnDeactivate = false
+            p.level = .floating
+
+            orbPanel?.orderOut(nil)
             p.orderFrontRegardless()
+            installMonitors()
         }
     }
 
@@ -324,80 +345,116 @@ final class ClipboardFloatingController {
         }
     }
 
+    private func ensureExpandedPanel(frame rect: CGRect) -> ClipboardHUDPanel {
+        if let existing = panel { return existing }
+        let created = ClipboardHUDPanel(
+            contentRect: rect,
+            styleMask: [.borderless, .nonactivatingPanel, .resizable],
+            backing: .buffered, defer: false
+        )
+        created.backgroundColor = .clear
+        created.isOpaque = false
+        created.hasShadow = true
+        created.isFloatingPanel = true
+        created.isMovable = true
+        created.isMovableByWindowBackground = true
+        created.minSize = Self.minExpandedSize
+        created.maxSize = Self.maxExpandedSize
+        created.level = .floating
+        created.isReleasedWhenClosed = false
+        created.hidesOnDeactivate = false
+        created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let host = NSHostingView(rootView: ClipboardFloatingView(model: model))
+        host.sizingOptions = []
+        host.autoresizingMask = [.width, .height]
+        host.frame = CGRect(origin: .zero, size: rect.size)
+        created.contentView = host
+        created.setFrame(rect, display: true)
+        panel = created
+        return created
+    }
+
+    private func ensureOrbPanel(frame rect: CGRect) -> ClipboardOrbPanel {
+        if let existing = orbPanel { return existing }
+        let created = ClipboardOrbPanel(
+            contentRect: rect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false
+        )
+        created.backgroundColor = .clear
+        created.isOpaque = false
+        created.hasShadow = true
+        created.isFloatingPanel = true
+        created.isMovable = true
+        created.isMovableByWindowBackground = false
+        created.level = .floating
+        created.isReleasedWhenClosed = false
+        created.hidesOnDeactivate = false
+        created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+
+        let host = NSHostingView(rootView: ClipboardMinimizedOrbView(model: model))
+        host.sizingOptions = []
+        host.frame = CGRect(origin: .zero, size: rect.size)
+        created.contentView = host
+        created.setFrame(rect, display: true)
+        orbPanel = created
+        return created
+    }
+
     func show() {
         captureFrontmostApp()
         model.needsAccessibilityPrompt = false
         model.isMinimized = false
         model.reload()
+        orbPanel?.orderOut(nil)
 
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
         let vis = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         let size = fittedExpandedSize(for: vis)
 
-        let p: ClipboardHUDPanel
-        if let existing = panel {
-            p = existing
-            p.styleMask.insert(.resizable)
-            p.minSize = Self.minExpandedSize
-            p.maxSize = Self.maxExpandedSize
+        let hadExisting = panel != nil
+        let initialRect = Self.anchoredRect(size: size, near: mouse, visible: vis)
+        let p = ensureExpandedPanel(frame: initialRect)
+        if hadExisting {
             if !model.isWindowPinned {
-                let rect = Self.anchoredRect(size: size, near: mouse, visible: vis)
-                p.setFrame(rect, display: true)
+                p.setFrame(initialRect, display: true)
             } else {
                 let rect = Self.clampedRect(origin: p.frame.origin, size: size, visible: vis, margin: 12)
                 p.setFrame(rect, display: true)
             }
-            p.contentView?.frame = CGRect(origin: .zero, size: size)
-            p.invalidateShadow()
-        } else {
-            let rect = Self.anchoredRect(size: size, near: mouse, visible: vis)
-            let created = ClipboardHUDPanel(
-                contentRect: rect,
-                styleMask: [.borderless, .nonactivatingPanel, .resizable],
-                backing: .buffered, defer: false
-            )
-            created.backgroundColor = .clear
-            created.isOpaque = false
-            created.hasShadow = true
-            created.isFloatingPanel = true
-            created.isMovable = true
-            created.isMovableByWindowBackground = true
-            created.minSize = Self.minExpandedSize
-            created.maxSize = Self.maxExpandedSize
-            created.level = .floating
-            created.isReleasedWhenClosed = false
-            created.hidesOnDeactivate = false
-            created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
-            let host = NSHostingView(rootView: ClipboardFloatingView(model: model))
-            host.sizingOptions = []
-            host.autoresizingMask = [.width, .height]
-            host.frame = CGRect(origin: .zero, size: size)
-            created.contentView = host
-            created.setFrame(rect, display: true)
-            panel = created
-            p = created
         }
-
+        p.hidesOnDeactivate = false
+        p.level = .floating
         p.orderFrontRegardless()
         installMonitors()
     }
 
     func hide() {
-        if let p = panel, !model.isMinimized {
+        if let p = panel, p.isVisible {
             rememberExpandedSize(from: p.frame.size)
         }
         removeMonitors()
+        keepsOrbWhenDismissed = false
         model.editingEntry = nil
         model.isMinimized = false
         panel?.orderOut(nil)
+        orbPanel?.orderOut(nil)
+    }
+
+    private func dismissTransientPanel() {
+        if keepsOrbWhenDismissed {
+            setMinimized(true)
+        } else {
+            hide()
+        }
     }
 
     private func performAutoPaste() {
         let targetApp = previousApp
         if !model.isWindowPinned {
-            hide()
+            dismissTransientPanel()
         }
         if let targetApp, !targetApp.isTerminated {
             targetApp.activate()
@@ -430,7 +487,7 @@ final class ClipboardFloatingController {
                       self.model.editingEntry == nil else { return }
                 let loc = NSEvent.mouseLocation
                 if !panel.frame.contains(loc) {
-                    self.hide()
+                    self.dismissTransientPanel()
                 }
             }
         }
@@ -441,7 +498,7 @@ final class ClipboardFloatingController {
                 return event
             }
             if event.keyCode == 53 { // Esc
-                self.hide()
+                self.dismissTransientPanel()
                 return nil
             }
             if event.keyCode == 126 { // Up
@@ -493,44 +550,38 @@ private struct ClipboardFloatingView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Group {
-            if model.isMinimized {
-                ClipboardMinimizedOrbView(model: model)
-            } else {
-                AirFloatingChrome(cornerRadius: 16, padding: 12) {
-                    VStack(spacing: 9) {
-                        headerRow
-                        searchAndFilterRow
+        AirFloatingChrome(cornerRadius: 16, padding: 12) {
+            VStack(spacing: 9) {
+                headerRow
+                searchAndFilterRow
 
-                        if !model.preferences.clipboardHistoryEnabled {
-                            enablePromptBanner
-                        }
+                if !model.preferences.clipboardHistoryEnabled {
+                    enablePromptBanner
+                }
 
-                        if model.filteredEntries.isEmpty {
-                            emptyState
-                        } else {
-                            ScrollView {
-                                LazyVStack(spacing: 6) {
-                                    ForEach(model.filteredEntries) { entry in
-                                        ClipboardFloatingRow(model: model, entry: entry)
-                                    }
-                                }
-                                .padding(.vertical, 2)
+                if model.filteredEntries.isEmpty {
+                    emptyState
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 6) {
+                            ForEach(model.filteredEntries) { entry in
+                                ClipboardFloatingRow(model: model, entry: entry)
                             }
                         }
+                        .padding(.vertical, 2)
+                    }
+                }
 
-                        footerRow
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .sheet(item: $model.editingEntry) { entry in
-                    ClipboardTextEditSheet(initialText: entry.textContent ?? "") { updated in
-                        model.saveEditedText(for: entry, newText: updated)
-                    } onCancel: {
-                        model.editingEntry = nil
-                    }
-                }
+                footerRow
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(item: $model.editingEntry) { entry in
+            ClipboardTextEditSheet(initialText: entry.textContent ?? "") { updated in
+                model.saveEditedText(for: entry, newText: updated)
+            } onCancel: {
+                model.editingEntry = nil
             }
         }
     }
