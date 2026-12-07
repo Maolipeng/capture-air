@@ -3,24 +3,39 @@ import CaptureAirCore
 import SwiftUI
 
 @MainActor
+private final class QuickOverlayPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+struct QuickOverlayKitContext {
+    let kitName: String
+    let position: Int
+    let onSaveLabel: (String) -> String?
+}
+
+@MainActor
 final class QuickOverlayController {
-    private var panel: NSPanel?
+    private var panel: QuickOverlayPanel?
     private var dismissTask: Task<Void, Never>?
     private var isHovering = false
+    private var isEditingLabel = false
 
     func present(
         image: CGImage,
         fileURL: URL,
         subtitle: String,
+        kitContext: QuickOverlayKitContext? = nil,
         onEdit: @escaping () -> Void,
         onPin: @escaping () -> Void,
         onStash: @escaping () -> Void,
         onOCR: @escaping () -> Void
     ) {
         dismissTask?.cancel()
+        isEditingLabel = false
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let cardSize = CGSize(width: 280, height: 196)
+        let cardSize = CGSize(width: 292, height: kitContext != nil ? 248 : 196)
         let rect = CGRect(
             x: visible.maxX - cardSize.width - 18,
             y: visible.minY + 18,
@@ -29,7 +44,7 @@ final class QuickOverlayController {
         )
 
         let p = panel ?? {
-            let created = NSPanel(
+            let created = QuickOverlayPanel(
                 contentRect: rect,
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered, defer: false
@@ -37,7 +52,7 @@ final class QuickOverlayController {
             created.backgroundColor = .clear
             created.isOpaque = false
             created.hasShadow = true
-            created.level = .floating
+            created.level = AirTheme.WindowPriority.hud
             created.isReleasedWhenClosed = false
             created.hidesOnDeactivate = false
             created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -49,9 +64,30 @@ final class QuickOverlayController {
             image: image,
             fileURL: fileURL,
             subtitle: subtitle,
+            cardSize: cardSize,
+            kitContext: kitContext,
             onHoverChanged: { [weak self] hovering in
                 self?.isHovering = hovering
-                if !hovering { self?.scheduleDismiss() } else { self?.dismissTask?.cancel() }
+                if !hovering && self?.isEditingLabel != true {
+                    self?.scheduleDismiss()
+                } else {
+                    self?.dismissTask?.cancel()
+                }
+            },
+            onLabelEditingChanged: { [weak self] editing in
+                guard let self else { return }
+                self.isEditingLabel = editing
+                if editing {
+                    self.dismissTask?.cancel()
+                    NSApp.activate()
+                    self.panel?.makeKeyAndOrderFront(nil)
+                } else if !self.isHovering {
+                    self.scheduleDismiss(delay: 1.5)
+                }
+            },
+            onLabelCommitted: { [weak self] in
+                self?.isEditingLabel = false
+                self?.scheduleDismiss(delay: 1.2)
             },
             onEdit: { [weak self] in self?.dismiss(); onEdit() },
             onPin: { [weak self] in self?.dismiss(); onPin() },
@@ -61,6 +97,7 @@ final class QuickOverlayController {
         )
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
+        host.frame = CGRect(origin: .zero, size: cardSize)
         p.contentView = host
         p.setFrame(rect, display: true)
         p.orderFrontRegardless()
@@ -70,14 +107,15 @@ final class QuickOverlayController {
     func dismiss() {
         dismissTask?.cancel()
         dismissTask = nil
+        isEditingLabel = false
         panel?.orderOut(nil)
     }
 
-    private func scheduleDismiss() {
+    private func scheduleDismiss(delay: Double = 5.5) {
         dismissTask?.cancel()
         dismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(5.5))
-            guard let self, !Task.isCancelled, !self.isHovering else { return }
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled, !self.isHovering, !self.isEditingLabel else { return }
             self.dismiss()
         }
     }
@@ -87,14 +125,22 @@ private struct QuickOverlayCardView: View {
     let image: CGImage
     let fileURL: URL
     let subtitle: String
+    let cardSize: CGSize
+    let kitContext: QuickOverlayKitContext?
     let onHoverChanged: (Bool) -> Void
+    let onLabelEditingChanged: (Bool) -> Void
+    let onLabelCommitted: () -> Void
     let onEdit: () -> Void
     let onPin: () -> Void
     let onStash: () -> Void
     let onOCR: () -> Void
     let onClose: () -> Void
 
+    @Environment(\.colorScheme) private var scheme
     @State private var hovered = false
+    @State private var labelDraft = ""
+    @State private var savedPreview: String?
+    @FocusState private var labelFocused: Bool
 
     var body: some View {
         AirFloatingChrome(cornerRadius: 15, padding: 10) {
@@ -144,13 +190,68 @@ private struct QuickOverlayCardView: View {
                     AirIconButton(icon: "tray.and.arrow.down", title: "收纳到晾衣架", size: CGSize(width: 26, height: 26), action: onStash)
                     AirIconButton(icon: "text.viewfinder", title: "识别文字", size: CGSize(width: 26, height: 26), action: onOCR)
                 }
+
+                if let kitContext {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 5) {
+                            AirLiveDot(color: .green, size: 6, pulsing: false)
+                            Text("已入「\(kitContext.kitName)」#\(String(format: "%02d", kitContext.position))")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.85))
+                                .lineLimit(1)
+                            Spacer()
+                            if let savedPreview {
+                                Text("✓ \(savedPreview)")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(.green)
+                                    .lineLimit(1)
+                            }
+                        }
+
+                        HStack(spacing: 5) {
+                            TextField("顺手记个备注，回车命名…", text: $labelDraft)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 12))
+                                .focused($labelFocused)
+                                .onSubmit {
+                                    commitLabel(kitContext)
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 4)
+                                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(labelFocused ? AirTheme.glacialBlue.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: 0.9)
+                                )
+                            Button("命名") {
+                                commitLabel(kitContext)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(AirTheme.glacialBlue)
+                            .controlSize(.mini)
+                            .disabled(labelDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
             }
         }
-        .frame(width: 280, height: 196)
+        .frame(width: cardSize.width, height: cardSize.height)
+        .onChange(of: labelFocused) { _, focused in
+            onLabelEditingChanged(focused)
+        }
         .onHover { flag in
             withAnimation(AirTheme.gentleEase) { hovered = flag }
             onHoverChanged(flag)
         }
+    }
+
+    private func commitLabel(_ ctx: QuickOverlayKitContext) {
+        let trimmed = labelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        savedPreview = ctx.onSaveLabel(trimmed) ?? trimmed
+        labelFocused = false
+        onLabelCommitted()
     }
 }
 

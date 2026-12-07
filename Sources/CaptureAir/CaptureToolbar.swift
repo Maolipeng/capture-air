@@ -42,33 +42,55 @@ final class ToolbarState {
 
 struct CaptureToolbar: View {
     let state: ToolbarState
+    let onDragDelta: ((CGSize) -> Void)?
     let perform: (ToolbarAction) -> Void
     @Environment(\.colorScheme) private var scheme
 
+    init(
+        state: ToolbarState,
+        onDragDelta: ((CGSize) -> Void)? = nil,
+        perform: @escaping (ToolbarAction) -> Void
+    ) {
+        self.state = state
+        self.onDragDelta = onDragDelta
+        self.perform = perform
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        VStack(alignment: .leading, spacing: 7) {
             primaryRow
             if state.tool.supportsColor {
-                Divider()
-                    .opacity(0.65)
+                Rectangle()
+                    .fill(AirTheme.floatingInk(scheme).opacity(0.12))
+                    .frame(height: 1)
                 quickStyleRow
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(AirTheme.floatingSurfaceFill(scheme), in: shape)
+        .overlay(
+            shape.strokeBorder(AirTheme.floatingBorder(scheme), lineWidth: 1)
+        )
         .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("截图标注")
     }
 
     private var primaryRow: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 4) {
+            if let onDragDelta {
+                ToolbarDragGrip(onDragDelta: onDragDelta)
+                    .help("拖动移动标注工具条")
+            }
+
             ForEach(AnnotationTool.primaryTools) { tool in
                 AirIconButton(
                     icon: tool.symbol,
                     title: tool.title,
                     isSelected: state.tool == tool,
-                    size: CGSize(width: 30, height: 30)
+                    size: CGSize(width: 34, height: 34)
                 ) {
                     perform(.tool(tool))
                 }
@@ -137,16 +159,17 @@ struct CaptureToolbar: View {
             } label: {
                 let secondarySelected = AnnotationTool.secondaryTools.contains(state.tool)
                 Image(systemName: secondarySelected ? state.tool.symbol : "ellipsis.circle")
-                    .font(.system(size: 13.5, weight: secondarySelected ? .semibold : .medium))
-                    .foregroundStyle(secondarySelected ? AirTheme.glacialBlue : .primary.opacity(0.84))
-                    .frame(width: 30, height: 30)
+                    .font(.system(size: 15.5, weight: secondarySelected ? .semibold : .medium))
+                    .foregroundStyle(secondarySelected ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.86))
+                    .frame(width: 34, height: 34)
                     .background {
                         if secondarySelected {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(AirTheme.glacialBlue.opacity(0.18))
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(AirTheme.selectedPillFill(scheme))
+                                .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
                         }
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -155,70 +178,70 @@ struct CaptureToolbar: View {
 
             separator
 
-            AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !state.canUndo) {
+            AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !state.canUndo, size: CGSize(width: 34, height: 34)) {
                 perform(.undo)
             }
-            AirIconButton(icon: "arrow.uturn.forward", title: "重做 (⇧⌘Z)", isDisabled: !state.canRedo) {
+            AirIconButton(icon: "arrow.uturn.forward", title: "重做 (⇧⌘Z)", isDisabled: !state.canRedo, size: CGSize(width: 34, height: 34)) {
                 perform(.redo)
             }
 
             separator
 
-            AirIconButton(icon: "text.viewfinder", title: "识别文字 / 二维码 (⌘O)", isDisabled: state.isAnalyzing) {
+            AirIconButton(icon: "text.viewfinder", title: "识别文字 / 二维码 (⌘O)", isDisabled: state.isAnalyzing, size: CGSize(width: 34, height: 34)) {
                 perform(.output(.recognizeText))
             }
-            AirIconButton(icon: "slider.horizontal.3", title: "图片编辑器 (⌘E)") {
+            AirIconButton(icon: "slider.horizontal.3", title: "图片编辑器 (⌘E)", size: CGSize(width: 34, height: 34)) {
                 perform(.output(.openEditor))
             }
-            AirIconButton(icon: "pin", title: "置顶贴图") {
+            AirIconButton(icon: "pin", title: "置顶贴图", size: CGSize(width: 34, height: 34)) {
                 perform(.output(.pin))
             }
-            AirIconButton(icon: "arrow.down.to.line", title: "快速保存 (⌘S)") {
+            AirIconButton(icon: "arrow.down.to.line", title: "快速保存 (⌘S)", size: CGSize(width: 34, height: 34)) {
                 perform(.output(.quickSave))
             }
 
             AirPrimaryCTA(
                 title: state.exportScale == .standard1x ? "复制 1x" : "复制",
                 icon: "doc.on.doc",
-                height: 30,
+                height: 34,
                 compact: true
             ) {
                 perform(.output(.copy))
             }
             .help("复制截图 (⌘C)")
-            .padding(.leading, 2)
+            .padding(.leading, 3)
 
-            AirIconButton(icon: "xmark", title: "取消 (Esc)") {
+            AirIconButton(icon: "xmark", title: "取消 (Esc)", size: CGSize(width: 34, height: 34), iconSize: 14) {
                 perform(.cancel)
             }
         }
     }
 
     private var quickStyleRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             AirColorSwatchGrid(
                 selected: state.color,
-                dotSize: 15,
-                spacing: 5
+                dotSize: 18,
+                spacing: 7
             ) { color in
                 perform(.color(color))
             }
 
             if state.tool.supportsStroke {
                 separator
-                HStack(spacing: 2) {
+                HStack(spacing: 3) {
                     ForEach(StrokePreset.allCases) { preset in
                         let active = state.stroke == preset
                         Button {
                             perform(.stroke(preset))
                         } label: {
                             Text(preset.title)
-                                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
-                                .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
-                                .frame(width: 26, height: 22)
+                                .font(.system(size: 13, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
+                                .frame(width: 32, height: 26)
                                 .background(
-                                    active ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.24 : 0.14) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -226,24 +249,24 @@ struct CaptureToolbar: View {
                     }
                 }
                 .padding(2)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
             if state.tool.supportsFontSize {
                 separator
-                HStack(spacing: 2) {
+                HStack(spacing: 3) {
                     ForEach(FontSizePreset.allCases) { preset in
                         let active = state.fontSize == preset
                         Button {
                             perform(.fontSize(preset))
                         } label: {
                             Text(preset.title)
-                                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
-                                .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
-                                .frame(width: 26, height: 22)
+                                .font(.system(size: 13, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
+                                .frame(width: 32, height: 26)
                                 .background(
-                                    active ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.24 : 0.14) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -251,20 +274,49 @@ struct CaptureToolbar: View {
                     }
                 }
                 .padding(2)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 6)
             Text(state.tool.title)
-                .font(AirType.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.76))
         }
     }
 
     private var separator: some View {
         Rectangle()
-            .fill(.primary.opacity(0.14))
-            .frame(width: 1, height: 18)
+            .fill(AirTheme.floatingInk(scheme).opacity(0.18))
+            .frame(width: 1, height: 20)
             .padding(.horizontal, 4)
+    }
+}
+
+private struct ToolbarDragGrip: View {
+    let onDragDelta: (CGSize) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var lastTranslation: CGSize = .zero
+
+    var body: some View {
+        Image(systemName: "line.3.horizontal")
+            .rotationEffect(.degrees(90))
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.46))
+            .frame(width: 20, height: 34)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        let delta = CGSize(
+                            width: value.translation.width - lastTranslation.width,
+                            height: value.translation.height - lastTranslation.height
+                        )
+                        lastTranslation = value.translation
+                        onDragDelta(delta)
+                    }
+                    .onEnded { _ in
+                        lastTranslation = .zero
+                    }
+            )
     }
 }

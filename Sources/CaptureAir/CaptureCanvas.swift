@@ -76,6 +76,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var measureStart: CGPoint?
     private var measureEnd: CGPoint?
     private var modeDockCustomOrigin: CGPoint?
+    private var toolbarCustomOrigin: CGPoint?
     private lazy var toolbar = makeToolbar()
     private lazy var modeDock = makeModeDock()
 
@@ -105,7 +106,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         showModeDock: Bool = true,
         modeDockPosition: CaptureModeDockPosition = .topCenter,
         visibleModeDockTabs: [QuickCaptureTab] = QuickCaptureTab.allCases,
-        initialModeDockOriginRatio: CGPoint? = nil
+        initialModeDockOriginRatio: CGPoint? = nil,
+        activeProjectKitBadge: String? = nil
     ) {
         let frame = CGRect(origin: .zero, size: snapshot.screenFrame.size)
         self.desktopImage = NSImage(cgImage: snapshot.image, size: frame.size)
@@ -158,6 +160,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         super.init(frame: frame)
         toolbarState.exportScale = defaultScale
         modeDockState.visibleTabs = visibleModeDockTabs
+        modeDockState.activeProjectKitBadge = activeProjectKitBadge
         syncModeDockState(for: mode)
         setAccessibilityLabel("截图选区")
         addSubview(toolbar)
@@ -1152,12 +1155,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         background.blendingMode = .withinWindow
         background.state = .active
         background.wantsLayer = true
-        background.layer?.cornerRadius = 12
+        background.layer?.cornerRadius = 14
         background.layer?.masksToBounds = true
-        background.layer?.borderWidth = 1
-        background.layer?.borderColor = NSColor.separatorColor.cgColor
 
-        let content = NSHostingView(rootView: CaptureToolbar(state: toolbarState) { [weak self] in self?.perform($0) })
+        let content = NSHostingView(rootView: CaptureToolbar(
+            state: toolbarState,
+            onDragDelta: { [weak self] delta in self?.moveToolbar(by: delta) },
+            perform: { [weak self] in self?.perform($0) }
+        ))
         toolbarHosting = content
         let size = content.fittingSize
         background.setFrameSize(size)
@@ -1178,12 +1183,21 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         let size = toolbar.frame.size
         let margin: CGFloat = 8
         let minTop = max(margin, topSafeInset + margin)
-        let x = max(margin, min(selection.maxX - size.width, bounds.maxX - size.width - margin))
+        let defaultX = max(margin, min(selection.maxX - size.width, bounds.maxX - size.width - margin))
         let below = selection.maxY + margin
         let above = selection.minY - size.height - 32
         let bottom = bounds.maxY - size.height - margin
-        let y = below <= bottom ? below : above >= minTop ? above : bottom
-        toolbar.setFrameOrigin(CGPoint(x: x, y: y))
+        let defaultY = below <= bottom ? below : above >= minTop ? above : bottom
+        let rawOrigin = toolbarCustomOrigin ?? CGPoint(x: defaultX, y: defaultY)
+        let clampedX = min(max(margin, rawOrigin.x), max(margin, bounds.maxX - size.width - margin))
+        let clampedY = min(max(minTop, rawOrigin.y), max(minTop, bounds.maxY - size.height - margin))
+        toolbar.setFrameOrigin(CGPoint(x: clampedX, y: clampedY))
+    }
+
+    private func moveToolbar(by delta: CGSize) {
+        let current = toolbarCustomOrigin ?? toolbar.frame.origin
+        toolbarCustomOrigin = CGPoint(x: current.x + delta.width, y: current.y + delta.height)
+        positionToolbar()
     }
 
     private func makeModeDock() -> NSVisualEffectView {
@@ -1192,10 +1206,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         background.blendingMode = .withinWindow
         background.state = .active
         background.wantsLayer = true
-        background.layer?.cornerRadius = 13
+        background.layer?.cornerRadius = 15
         background.layer?.masksToBounds = true
-        background.layer?.borderWidth = 1
-        background.layer?.borderColor = NSColor.separatorColor.cgColor
 
         let content = NSHostingView(rootView: CaptureModeDock(
             state: modeDockState,

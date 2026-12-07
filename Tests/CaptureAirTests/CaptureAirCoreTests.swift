@@ -889,6 +889,101 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertFalse(AnnotationTool.loupe.supportsColor)
     }
 
+    func testProjectKitLifecycleReplacementReorderAndHistoryProtection() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "capture-air-kit-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LibraryStore(rootDirectory: root, reconcileOnInit: false)
+
+        let kit = try store.createProjectKit(name: "登录页改版")
+        let img1 = try makeSolidImage(width: 120, height: 80, r: 0.2, g: 0.4, b: 0.8)
+        let img1Edited = try makeSolidImage(width: 120, height: 80, r: 0.9, g: 0.2, b: 0.2)
+        let img2 = try makeSolidImage(width: 100, height: 100, r: 0.2, g: 0.8, b: 0.4)
+
+        let a1 = try store.recordImageAsset(image: img1, kind: .screenshot, title: "raw-1", sourceApp: "Safari")
+        let a1Edited = try store.recordImageAsset(image: img1Edited, kind: .screenshot, title: "edited-1", sourceApp: "Safari")
+        let a2 = try store.recordImageAsset(image: img2, kind: .scrolling, title: "scroll-2", sourceApp: "Chrome")
+        let unreferenced = try store.recordImageAsset(image: img2, kind: .screenshot, title: "ephemeral", sourceApp: "Finder")
+
+        let item1 = try store.addAssetToProjectKit(kitID: kit.id, assetID: a1.id, label: "首页导航")
+        let item2 = try store.addAssetToProjectKit(kitID: kit.id, assetID: a2.id, label: "长图详情")
+
+        // Replacing raw capture with edited version keeps the same slot, sortOrder, and label.
+        let replaced = try store.addAssetToProjectKit(kitID: kit.id, assetID: a1Edited.id, replacingAssetID: a1.id)
+        XCTAssertEqual(replaced.id, item1.id)
+        XCTAssertEqual(replaced.assetID, a1Edited.id)
+        XCTAssertEqual(replaced.label, "首页导航")
+
+        // Reorder item2 before item1.
+        try store.reorderProjectKitItems(kitID: kit.id, orderedItemIDs: [item2.id, item1.id])
+        let ordered = try store.fetchProjectKitItems(kitID: kit.id)
+        XCTAssertEqual(ordered.map(\.id), [item2.id, item1.id])
+        XCTAssertEqual(ordered[0].sortOrder, 1)
+        XCTAssertEqual(ordered[1].sortOrder, 2)
+
+        // Clear unreferenced history: kit-referenced assets must survive, while unreferenced ones are removed.
+        try store.clearUnreferencedHistory()
+        XCTAssertNotNil(try store.fetchAsset(id: a1Edited.id))
+        XCTAssertNotNil(try store.fetchAsset(id: a2.id))
+        XCTAssertNil(try store.fetchAsset(id: unreferenced.id))
+
+        let refreshedKit = try XCTUnwrap(try store.fetchProjectKit(id: kit.id))
+        XCTAssertEqual(refreshedKit.itemCount, 2)
+        XCTAssertGreaterThan(refreshedKit.totalBytes, 0)
+    }
+
+    func testProjectKitExporterNamingFolderMarkdownAndZip() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "capture-air-kit-exp-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LibraryStore(rootDirectory: root, reconcileOnInit: false)
+
+        var kit = try store.createProjectKit(name: "登录/注册:改版")
+        let img = try makeSolidImage(width: 80, height: 60, r: 0.1, g: 0.5, b: 0.9)
+        let imgAsset = try store.recordImageAsset(image: img, kind: .screenshot, title: "s1", sourceApp: "Safari")
+        let fakeVideoURL = root.appending(path: "demo.mp4")
+        try Data("fake-mp4-bytes".utf8).write(to: fakeVideoURL)
+        let vidAsset = try store.recordVideoAsset(sourceURL: fakeVideoURL, title: "v1", width: 640, height: 480, durationSeconds: 12, sourceApp: "Chrome")
+
+        _ = try store.addAssetToProjectKit(kitID: kit.id, assetID: imgAsset.id, label: "首页*入口", note: "右上角按钮位置已调整")
+        _ = try store.addAssetToProjectKit(kitID: kit.id, assetID: vidAsset.id, label: "", note: "完整演示流程")
+        let items = try store.fetchProjectKitItems(kitID: kit.id)
+
+        // Default preset (.orderedProject) sanitizes illegal characters and uses kind+app fallback when label is empty.
+        let name1 = ProjectKitExporter.formatFilename(kit: kit, item: items[0], position: 1, totalCount: items.count)
+        let name2 = ProjectKitExporter.formatFilename(kit: kit, item: items[1], position: 2, totalCount: items.count)
+        XCTAssertEqual(name1, "01_登录-注册-改版_首页-入口.png")
+        XCTAssertEqual(name2, "02_登录-注册-改版_录屏_Chrome.mp4")
+
+        // Compact dash preset omits trailing separator cleanly when label is empty.
+        kit.namingPreset = .compactDash
+        let compact2 = ProjectKitExporter.formatFilename(kit: kit, item: items[1], position: 2, totalCount: items.count)
+        XCTAssertEqual(compact2, "登录-注册-改版-02.mp4")
+
+        // Grouped folder export + Markdown manifest
+        kit.namingPreset = .orderedProject
+        let exportDir = root.appending(path: "ExportedKit", directoryHint: .isDirectory)
+        let entries = try ProjectKitExporter.exportFolder(
+            kit: kit, items: items, store: store, to: exportDir,
+            layout: .groupedByMedia, includeMarkdownManifest: true
+        )
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(entries[0].relativePath, "images/01_登录-注册-改版_首页-入口.png")
+        XCTAssertEqual(entries[1].relativePath, "videos/02_登录-注册-改版_录屏_Chrome.mp4")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: exportDir.appending(path: entries[0].relativePath).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: exportDir.appending(path: entries[1].relativePath).path))
+
+        let readme = try String(contentsOf: exportDir.appending(path: "README.md"), encoding: .utf8)
+        XCTAssertTrue(readme.contains("右上角按钮位置已调整"))
+        XCTAssertTrue(readme.contains("images/01_"))
+        XCTAssertTrue(readme.contains("videos/02_"))
+
+        // ZIP export produces a non-empty valid PK zip archive
+        let zipURL = root.appending(path: "KitBundle.zip")
+        _ = try ProjectKitExporter.exportZip(kit: kit, items: items, store: store, to: zipURL, layout: .flat, includeMarkdownManifest: true)
+        let zipData = try Data(contentsOf: zipURL)
+        XCTAssertGreaterThan(zipData.count, 100)
+        XCTAssertEqual(Array(zipData.prefix(2)), [0x50, 0x4B]) // "PK"
+    }
+
     private func makeSolidImage(width: Int, height: Int, r: CGFloat, g: CGFloat, b: CGFloat) throws -> CGImage {
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(

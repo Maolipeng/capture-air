@@ -4,8 +4,8 @@
 基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「标注美化、OCR/脱敏、长截图、资料库管理、录屏步骤稿、实时镜像与 AI 交付」的完整桌面工作流。
 
 > **官网下载页（可选 M 系列专用 / 通用版）**：https://maolipeng.github.io/capture-air/  
-> **Apple Silicon（M 系列专用 · v0.1.8）**：[下载 DMG（1.8 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg) ｜ [下载 ZIP（1.5 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.zip)  
-> **Universal（Apple Silicon + Intel 通用版 · v0.1.8）**：[下载通用 DMG（3.2 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-universal.dmg) ｜ [下载通用 ZIP（3.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-universal.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
+> **Apple Silicon（M 系列专用 · v0.1.9）**：[下载 DMG（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.dmg) ｜ [下载 ZIP（1.7 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.zip)  
+> **Universal（Apple Silicon + Intel 通用版 · v0.1.9）**：[下载通用 DMG（3.5 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-universal.dmg) ｜ [下载通用 ZIP（3.4 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-universal.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -22,12 +22,12 @@
 
 | 维度 | 核心能力 |
 | --- | --- |
-| **一屏直达体验** | 按 `⌥⇧A` 唤起**可拖动、可自定义位置与按钮的模式切换条**（支持数字键 `1–5` 快切），首击即起框零延迟，同一张定格画面内无缝切换截图、长截图、录屏、GIF、提取文字、窗口、取色、测量、演示画板与镜像；支持**先框选再切模式**；全量深浅双模式高对比度磨砂视觉，状态栏与悬浮条固定尺寸零抖动 |
+| **一屏直达与高对比悬浮条** | 按 `⌥⇧A` 唤起**加大高对比度可拖动模式切换条**（支持数字键 `1–5` 快切，浅/深模式高不透明瓷白/曜石玻璃与深钴蓝选中态零发灰），首击即起框零延迟，支持**先框选再切模式**；全应用 5 级窗口置顶优先级确保任意弹窗、文件选择框与告警绝不被其他程序遮挡；录屏条、长截图浮窗、演示画板、选区标注条与实时镜像均支持**原生拖拽 + 一键/双击折叠为迷你胶囊** |
 | **原生图像标注与 Studio 预览** | 11 种标注工具（含 **2× 圆形局部放大镜**、聚光灯、自动序号、实色遮盖、马赛克、画笔、荧光高亮）、**一键内联快选色板与工具独立配色记忆**（箭头/画笔/高亮/遮盖各自记住常用色，选中图层实时换色）、撤销/重做、**智能自适应缩放预览**（常规图完整居中 / 超长图自动适宽、触控板捏合与 `⌘+滚轮` 锚点缩放、空格拖动画布、原图对比、可折叠右侧栏）、8 种渐变美化背景、**自动亮暗对比水印**、胶片质感、Display P3 色域保留 |
 | **滚动长截图** | 支持**一键自动滚动截屏**（平滑翻页拼接、触底自动停止、手动操作随时接管）与自然手动滚动；自动探测并剔除 Safari 导航栏/固定底栏等粘性元素、局部动效防卡死、浮窗内置**实时接缝预览条**与 ±4px 微调、完成后直入智能适宽 Studio 编辑器 |
 | **本机 OCR / 脱敏 / 翻译** | 单遍 Vision 同时识别文字与二维码；支持 **`⌥⇧O` 静默框选 OCR 直拷**、**代码缩进保留**与 **Markdown / TSV 表格导出**；**子串级智能遮盖**邮箱/手机号/API Key/JWT；macOS 15+ 本机离线 `TranslationSession` 翻译（支持源语言自动检测/手动指定与逐行排版保留） |
 | **研发与验收利器** | 屏幕取色（11×11 像素放大镜 + 方向键微调）、像素距离测量、**截图差异对比**（**直导 PNG / JPG / PSD 基准图与拖放对比**、按基准图尺寸缩放对齐、**差异高亮 / 叠加透明 / 卷帘滑块 / 并排四模式**）、**问题反馈包**（隐私精简 Markdown + PNG 文件夹 / ZIP）、复制临时路径与 Markdown 引用 |
-| **多贴图、剪贴板浮窗与资料库** | 多张 Retina 1:1 置顶贴图（**`⌥⇧P` 剪贴板图片一键贴图**、**悬停微工具栏**、滚轮缩放、透明度、**鼠标穿透 Ghost Mode**）、**`⌥⇧V` 可拖动可调大小剪贴板悬浮窗**（窗口 Pin 钉住、**一键/双击收起成桌面小图标**、四边四角缩放、单击复制、双击直粘、右键编辑/单条置顶/断行合并/JSON 格式化/网址直达、零读秒省电静态时间）、**角落快捷拖拽浮窗**、SQLite 全文检索资料库、晾衣架与 **2–4 图对比拼图** |
+| **项目物料集、多贴图与资料库** | **项目物料集（Material Kit）**一键开启全链路自动归集（截图、编辑器标注成品自动替换初稿、长截图、录屏与 GIF 自动按序入库、右下角缩略卡顺手打备注、资料库拖拽换序重编号、4 套智能命名模板、一键导出整洁目录 / ZIP / 图文 `README.md` 清单）；多张 Retina 1:1 置顶贴图（`⌥⇧P`、`Ghost Mode`）、**`⌥⇧V` 剪贴板悬浮窗**（Pin / 8 向缩放 / 收起小图标 / 双击直粘 / 原地编辑）、SQLite 全文检索资料库、晾衣架与 **2–4 图对比拼图** |
 | **录屏、GIF 与图文步骤稿** | MP4（H.264 + AAC）暂停/恢复无感拼接、**系统声音 + 麦克风（可选设备 + 悬浮条实时开关 + 双音轨自动混音）**、**60fps 鼠标轨迹拖尾 & 左右键点击波纹**（直接录进画面）、**一键复制视频/GIF (`⌘C`)**、首尾无损裁剪、`⌥⇧M` 动态打标生成 **Markdown 图文步骤稿**、联动姊妹应用「拾音」 |
 | **演示与自动化** | **`⌥⇧D` 全局一键呼出/切换**全屏透明**演示画板**（自由笔/箭头/高亮/自动淡出激光点 + 一键桌面穿透）、**实时区域/窗口画中画镜像**、钥匙串加密与发送前预览确认的 **AI 助手面板**、幂等防重的**超级动作编排**、macOS **快捷指令（App Intents）** |
 
@@ -175,7 +175,8 @@ capture-air/
 │   │   ├── VisionService.swift          # 单遍 OCR/二维码、代码缩进/表格格式化、子串级智能遮盖
 │   │   ├── ImageDiff.swift              # 像素差异对比与容差高亮
 │   │   ├── FeedbackBundle.swift         # 隐私精简问题反馈包（文件夹 / ZIP / Markdown）
-│   │   ├── LibraryStore.swift           # 原生 SQLite3 历史/剪贴板/晾衣架存储与引用计数淘汰
+│   │   ├── LibraryStore.swift           # 原生 SQLite3 历史/剪贴板/晾衣架/项目物料集存储与引用保护
+│   │   ├── ProjectKitExporter.swift     # 项目物料集智能命名、平铺/分目录导出、ZIP 与 Markdown 清单
 │   │   ├── ImageCollage.swift           # 2–4 图横向/纵向/2×2 对比拼图渲染
 │   │   ├── MediaExporter.swift          # GIF 编码、分段拼接、无损首尾裁剪、步骤稿与字幕导出
 │   │   ├── AIService.swift              # Keychain 密钥、图片脱敏缩放与 SSE 流式客户端
@@ -196,7 +197,8 @@ capture-air/
 │       ├── QuickOverlayPanel.swift      # 角落快捷缩略浮窗（NSDraggingSource 直拖发送）
 │       ├── ClipboardMonitor.swift       # 可配置敏感过滤、一键暂停与锁屏适配剪贴板监测
 │       ├── ClipboardFloatingPanel.swift # 可拖动剪贴板快捷悬浮窗（Pin / 单击复制 / 双击直粘 / 编辑）
-│       ├── LibraryWindow.swift          # 毛玻璃侧边栏资料库、晾衣架与多图拼图界面
+│       ├── LibraryWindow.swift          # 毛玻璃侧边栏资料库、项目物料集入口、晾衣架与多图拼图
+│       ├── ProjectKitWorkbenchView.swift # 项目物料集工作台（自动采集、拖拽重排、命名预览与打包导出）
 │       ├── ScreenRecorder.swift         # MP4/GIF 录屏、暂停分段、音频、点击波纹与动态打标
 │       ├── RecordingStudioWindow.swift  # 录屏预览、首尾无损裁剪、图文步骤稿与拾音联动
 │       ├── PresentationOverlay.swift    # 全屏演示画板（激光点、底部工具栏与桌面穿透切换）
@@ -208,7 +210,7 @@ capture-air/
 │       └── Shortcuts.swift              # Carbon 全局热键原子注册与冲突检测
 └── Tests/
     └── CaptureAirTests/
-        └── CaptureAirCoreTests.swift    # 27 项核心单元测试覆盖全部算法、工具默认色、水印、预览缩放、超级动作与剪贴板契约
+        └── CaptureAirCoreTests.swift    # 29 项核心单元测试覆盖全部算法、项目物料集、工具默认色、水印、预览缩放、超级动作与剪贴板契约
 ```
 
 ---

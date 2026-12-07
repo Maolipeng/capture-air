@@ -49,6 +49,7 @@ final class ImageEditorModel {
     let getBaseline: () -> DiffBaseline?
     let resolveToolColor: (AnnotationTool) -> AnnotationColor
     let onToolColorChanged: (AnnotationTool, AnnotationColor) -> Void
+    let onDidExportImage: (CGImage) -> Void
 
     init(
         document: ImageDocument,
@@ -62,7 +63,8 @@ final class ImageEditorModel {
         onSetBaseline: @escaping (DiffBaseline) -> Void,
         getBaseline: @escaping () -> DiffBaseline?,
         resolveToolColor: @escaping (AnnotationTool) -> AnnotationColor = { $0.defaultColor },
-        onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in }
+        onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in },
+        onDidExportImage: @escaping (CGImage) -> Void = { _ in }
     ) {
         self.document = document
         self.exportScale = defaultScale
@@ -76,6 +78,7 @@ final class ImageEditorModel {
         self.getBaseline = getBaseline
         self.resolveToolColor = resolveToolColor
         self.onToolColorChanged = onToolColorChanged
+        self.onDidExportImage = onDidExportImage
         self.color = resolveToolColor(.arrow)
     }
 
@@ -228,10 +231,11 @@ final class ImageEditorModel {
             appName: document.sourceAppName
         ) + "." + exportFormat.fileExtension
         panel.canCreateDirectories = true
-        panel.begin { [weak self] result in
+        AirTheme.presentDialog(panel) { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }
             do {
                 try data.write(to: url, options: .atomic)
+                self.onDidExportImage(image)
                 self.statusMessage = "已导出：\(url.lastPathComponent)"
             } catch {
                 self.statusMessage = "导出失败：\(error.localizedDescription)"
@@ -332,7 +336,7 @@ final class ImageEditorModel {
         panel.title = "导入对比基准图（支持 PNG / JPG / WebP / PSD）"
         panel.allowedContentTypes = Self.supportedBaselineTypes
         panel.allowsMultipleSelection = false
-        panel.begin { [weak self] result in
+        AirTheme.presentDialog(panel) { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }
             self.loadBaseline(from: url, openDiffAfter: openDiffAfter)
         }
@@ -428,12 +432,11 @@ final class ImageEditorWindowManager: NSObject, NSWindowDelegate {
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.isReleasedWhenClosed = false
         win.setContentSize(NSSize(width: 1160, height: 760))
-        AirTheme.styleWindow(win, unifiedToolbar: true)
+        AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.workspace)
         win.center()
         win.delegate = self
         windows[id] = win
-        NSApp.activate()
-        win.makeKeyAndOrderFront(nil)
+        AirTheme.presentWindow(win, level: AirTheme.WindowPriority.workspace)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -1647,7 +1650,7 @@ private struct FeedbackBundleSheet: View {
         panel.title = "导出反馈包文件夹"
         panel.nameFieldStringValue = ImageDocument.formatFilename(template: "反馈包-{date}-{time}")
         panel.canCreateDirectories = true
-        panel.begin { res in
+        AirTheme.presentDialog(panel) { res in
             guard res == .OK, let url = panel.url else { return }
             do {
                 _ = try FeedbackBundleExporter.exportFolder(draft: draft, pngData: png, to: url)
@@ -1666,7 +1669,7 @@ private struct FeedbackBundleSheet: View {
         panel.title = "导出反馈包 ZIP"
         panel.allowedContentTypes = [.zip]
         panel.nameFieldStringValue = ImageDocument.formatFilename(template: "反馈包-{date}-{time}") + ".zip"
-        panel.begin { res in
+        AirTheme.presentDialog(panel) { res in
             guard res == .OK, let url = panel.url else { return }
             do {
                 _ = try FeedbackBundleExporter.exportZip(draft: draft, pngData: png, to: url)

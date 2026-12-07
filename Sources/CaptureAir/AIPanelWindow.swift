@@ -170,12 +170,13 @@ final class AIPanelController {
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.isReleasedWhenClosed = false
             win.setContentSize(NSSize(width: 880, height: 620))
-            AirTheme.styleWindow(win, unifiedToolbar: true)
+            AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.popup)
             win.center()
             window = win
         }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        if let window {
+            AirTheme.presentWindow(window, level: AirTheme.WindowPriority.popup)
+        }
     }
 }
 

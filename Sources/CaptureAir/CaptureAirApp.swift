@@ -143,6 +143,16 @@ private struct CaptureMenu: View {
             Divider()
         }
 
+        if let kit = controller.activeProjectKit {
+            Button("● 正在采集：\(kit.name)（\(kit.itemCount) 项）") {
+                controller.openLibrary(tab: .projectKits)
+            }
+            Button("暂停 / 结束本次物料采集") {
+                controller.activateProjectKit(nil)
+            }
+            Divider()
+        }
+
         Group {
             ForEach([ShortcutAction.region, .window, .scrolling, .silentOCR], id: \.self) { action in
                 Button(controller.shortcuts.unavailable.contains(action) ? action.title :
@@ -214,6 +224,23 @@ private struct CaptureMenu: View {
         }
 
         Divider()
+
+        Menu("项目物料集") {
+            Button("新建并开始采集…") { controller.promptCreateProjectKit() }
+            Button("打开项目物料集工作台…") { controller.openLibrary(tab: .projectKits) }
+            if controller.activeProjectKit != nil {
+                Button("暂停 / 结束当前采集") { controller.activateProjectKit(nil) }
+            }
+            if !controller.recentProjectKits.isEmpty {
+                Divider()
+                ForEach(controller.recentProjectKits.prefix(8)) { kit in
+                    let isActive = controller.activeProjectKit?.id == kit.id
+                    Button(isActive ? "✓ \(kit.name)（\(kit.itemCount) 项 · 采集中）" : "\(kit.name)（\(kit.itemCount) 项）") {
+                        controller.activateProjectKit(isActive ? nil : kit.id)
+                    }
+                }
+            }
+        }
 
         Button("资料库与历史…") { controller.openLibrary(tab: .history) }
             .keyboardShortcut("l", modifiers: .command)
@@ -477,7 +504,7 @@ struct CaptureSettings: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.directoryURL = preferences.quickSaveDirectoryURL
-        if panel.runModal() == .OK, let url = panel.url {
+        if AirTheme.runModalDialog(panel) == .OK, let url = panel.url {
             preferences.quickSaveDirectoryPath = url.path
         }
     }

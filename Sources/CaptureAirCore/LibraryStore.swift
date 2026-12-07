@@ -510,12 +510,13 @@ public final class LibraryStore: @unchecked Sendable {
 
     public func deleteAsset(id: UUID, forceRemoveFromStash: Bool = false) throws {
         try withLock {
-            if !forceRemoveFromStash && isAssetReferencedByStashLocked(id: id) {
-                // Keep file intact if stashed; caller can explicitly force-delete if desired.
+            if !forceRemoveFromStash && isAssetProtectedLocked(id: id) {
+                // Keep file intact if held in Stash or any Project Kit; caller can explicitly force-delete if desired.
                 return
             }
             if forceRemoveFromStash {
                 try executeLocked("DELETE FROM stash_items WHERE asset_id = '\(id.uuidString)';")
+                try executeLocked("DELETE FROM project_kit_items WHERE asset_id = '\(id.uuidString)';")
             }
             if let fileName = assetFileNameLocked(id: id) {
                 try? FileManager.default.removeItem(at: assetsDirectory.appending(path: fileName))
@@ -530,10 +531,14 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
-    /// Removes unreferenced history entries while preserving assets actively held in the Stash (晾衣架).
+    /// Removes unreferenced history entries while preserving assets actively held in the Stash (晾衣架) or Project Kits (项目物料集).
     public func clearUnreferencedHistory() throws {
         try withLock {
-            let sql = "SELECT id, file_name FROM assets WHERE id NOT IN (SELECT asset_id FROM stash_items WHERE asset_id IS NOT NULL);"
+            let protectedClause = """
+                id NOT IN (SELECT asset_id FROM stash_items WHERE asset_id IS NOT NULL)
+                AND id NOT IN (SELECT asset_id FROM project_kit_items WHERE asset_id IS NOT NULL)
+            """
+            let sql = "SELECT id, file_name FROM assets WHERE \(protectedClause);"
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
             var toDelete: [(String, String)] = []
@@ -546,7 +551,7 @@ public final class LibraryStore: @unchecked Sendable {
 
             try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
             do {
-                try executeLocked("DELETE FROM assets WHERE id NOT IN (SELECT asset_id FROM stash_items WHERE asset_id IS NOT NULL);")
+                try executeLocked("DELETE FROM assets WHERE \(protectedClause);")
                 try executeLocked("COMMIT;")
             } catch {
                 try? executeLocked("ROLLBACK;")
@@ -568,6 +573,7 @@ public final class LibraryStore: @unchecked Sendable {
         let sql = """
             SELECT id, file_name, byte_size, created_at FROM assets
             WHERE id NOT IN (SELECT asset_id FROM stash_items WHERE asset_id IS NOT NULL)
+              AND id NOT IN (SELECT asset_id FROM project_kit_items WHERE asset_id IS NOT NULL)
             ORDER BY created_at DESC;
         """
         var stmt: OpaquePointer?
@@ -915,6 +921,382 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
+    // MARK: - Project Material Kits (项目物料集)
+
+    /// Copies an arbitrary external file (image, video, GIF, PDF, doc) into managed library storage.
+    @discardableResult
+    public func recordImportedFileAsset(sourceURL: URL, title: String? = nil) throws -> LibraryAsset {
+        let id = UUID()
+        let ext = sourceURL.pathExtension.lowercased()
+        let fileName = ext.isEmpty ? id.uuidString : "\(id.uuidString).\(ext)"
+        let staged = stagingDirectory.appending(path: fileName)
+        let finalURL = assetsDirectory.appending(path: fileName)
+
+        do {
+            try FileManager.default.copyItem(at: sourceURL, to: staged)
+            try FileManager.default.moveItem(at: staged, to: finalURL)
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+            throw LibraryStoreError.fileWriteFailed(error.localizedDescription)
+        }
+
+        var width = 0
+        var height = 0
+        if let cg = try? ImageDocument.loadNormalizedImage(from: finalURL) {
+            width = cg.width
+            height = cg.height
+            writeThumbnail(from: cg, assetID: id)
+        }
+
+        let isVideo = ["mp4", "mov", "m4v", "gif"].contains(ext)
+        let attrs = try? FileManager.default.attributesOfItem(atPath: finalURL.path)
+        let byteSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        let resolvedTitle = title ?? sourceURL.deletingPathExtension().lastPathComponent
+        let asset = LibraryAsset(
+            id: id,
+            kind: isVideo ? .recording : .imported,
+            title: resolvedTitle.isEmpty ? "外部素材" : resolvedTitle,
+            fileName: fileName,
+            width: width,
+            height: height,
+            durationSeconds: 0,
+            byteSize: byteSize,
+            sourceApp: "Finder",
+            ocrText: nil,
+            createdAt: .now
+        )
+
+        try withLock {
+            let sql = """
+                INSERT INTO assets (id, kind, title, file_name, width, height, duration_seconds, byte_size, source_app, ocr_text, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, asset.id.uuidString)
+            bindText(stmt, 2, asset.kind.rawValue)
+            bindText(stmt, 3, asset.title)
+            bindText(stmt, 4, asset.fileName)
+            sqlite3_bind_int(stmt, 5, Int32(asset.width))
+            sqlite3_bind_int(stmt, 6, Int32(asset.height))
+            sqlite3_bind_double(stmt, 7, asset.durationSeconds)
+            sqlite3_bind_int64(stmt, 8, asset.byteSize)
+            bindOptionalText(stmt, 9, asset.sourceApp)
+            bindOptionalText(stmt, 10, asset.ocrText)
+            sqlite3_bind_double(stmt, 11, asset.createdAt.timeIntervalSince1970)
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                try? FileManager.default.removeItem(at: finalURL)
+                throw lastError()
+            }
+        }
+        return asset
+    }
+
+    @discardableResult
+    public func createProjectKit(
+        name: String,
+        namingPreset: ProjectKitNamingPreset = .orderedProject,
+        customTemplate: String = "{index}_{project}_{label}"
+    ) throws -> ProjectKit {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let now = Date()
+        let kit = ProjectKit(
+            name: trimmed.isEmpty ? "未命名物料集" : trimmed,
+            namingPreset: namingPreset,
+            customTemplate: customTemplate,
+            isArchived: false,
+            createdAt: now,
+            updatedAt: now
+        )
+        try withLock {
+            let sql = """
+                INSERT INTO project_kits (id, name, naming_preset, custom_template, is_archived, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 0, ?, ?);
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, kit.id.uuidString)
+            bindText(stmt, 2, kit.name)
+            bindText(stmt, 3, kit.namingPreset.rawValue)
+            bindText(stmt, 4, kit.customTemplate)
+            sqlite3_bind_double(stmt, 5, kit.createdAt.timeIntervalSince1970)
+            sqlite3_bind_double(stmt, 6, kit.updatedAt.timeIntervalSince1970)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+        }
+        return kit
+    }
+
+    public func fetchProjectKits(includeArchived: Bool = true) throws -> [ProjectKit] {
+        try withLock {
+            let whereSQL = includeArchived ? "" : "WHERE k.is_archived = 0"
+            let sql = """
+                SELECT k.id, k.name, k.naming_preset, k.custom_template, k.is_archived, k.created_at, k.updated_at,
+                       COUNT(i.id) AS item_count,
+                       IFNULL(SUM(a.byte_size), 0) AS total_bytes
+                FROM project_kits k
+                LEFT JOIN project_kit_items i ON i.kit_id = k.id
+                LEFT JOIN assets a ON a.id = i.asset_id
+                \(whereSQL)
+                GROUP BY k.id
+                ORDER BY k.is_archived ASC, k.updated_at DESC;
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            var kits: [ProjectKit] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let kit = readProjectKitRow(stmt) { kits.append(kit) }
+            }
+            return kits
+        }
+    }
+
+    public func fetchProjectKit(id: UUID) throws -> ProjectKit? {
+        try withLock {
+            let sql = """
+                SELECT k.id, k.name, k.naming_preset, k.custom_template, k.is_archived, k.created_at, k.updated_at,
+                       COUNT(i.id) AS item_count,
+                       IFNULL(SUM(a.byte_size), 0) AS total_bytes
+                FROM project_kits k
+                LEFT JOIN project_kit_items i ON i.kit_id = k.id
+                LEFT JOIN assets a ON a.id = i.asset_id
+                WHERE k.id = ?
+                GROUP BY k.id
+                LIMIT 1;
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, id.uuidString)
+            guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+            return readProjectKitRow(stmt)
+        }
+    }
+
+    public func renameProjectKit(id: UUID, name: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        try withLock {
+            let sql = "UPDATE project_kits SET name = ?, updated_at = ? WHERE id = ?;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, trimmed)
+            sqlite3_bind_double(stmt, 2, Date().timeIntervalSince1970)
+            bindText(stmt, 3, id.uuidString)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+        }
+    }
+
+    public func updateProjectKitNaming(id: UUID, preset: ProjectKitNamingPreset, customTemplate: String) throws {
+        try withLock {
+            let sql = "UPDATE project_kits SET naming_preset = ?, custom_template = ?, updated_at = ? WHERE id = ?;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, preset.rawValue)
+            bindText(stmt, 2, customTemplate)
+            sqlite3_bind_double(stmt, 3, Date().timeIntervalSince1970)
+            bindText(stmt, 4, id.uuidString)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+        }
+    }
+
+    public func setProjectKitArchived(id: UUID, archived: Bool) throws {
+        try withLock {
+            let sql = "UPDATE project_kits SET is_archived = ?, updated_at = ? WHERE id = ?;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int(stmt, 1, archived ? 1 : 0)
+            sqlite3_bind_double(stmt, 2, Date().timeIntervalSince1970)
+            bindText(stmt, 3, id.uuidString)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+        }
+    }
+
+    public func deleteProjectKit(id: UUID) throws {
+        try withLock {
+            try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                var delItems: OpaquePointer?
+                guard sqlite3_prepare_v2(db, "DELETE FROM project_kit_items WHERE kit_id = ?;", -1, &delItems, nil) == SQLITE_OK else {
+                    throw lastError()
+                }
+                defer { sqlite3_finalize(delItems) }
+                bindText(delItems, 1, id.uuidString)
+                guard sqlite3_step(delItems) == SQLITE_DONE else { throw lastError() }
+
+                var delKit: OpaquePointer?
+                guard sqlite3_prepare_v2(db, "DELETE FROM project_kits WHERE id = ?;", -1, &delKit, nil) == SQLITE_OK else {
+                    throw lastError()
+                }
+                defer { sqlite3_finalize(delKit) }
+                bindText(delKit, 1, id.uuidString)
+                guard sqlite3_step(delKit) == SQLITE_DONE else { throw lastError() }
+                try executeLocked("COMMIT;")
+            } catch {
+                try? executeLocked("ROLLBACK;")
+                throw error
+            }
+        }
+    }
+
+    /// Adds an asset to a Project Kit. When `replacingAssetID` is provided and already belongs to `kitID`,
+    /// replaces that slot in-place (preserving sortOrder & label) so Studio edits supersede unannotated drafts cleanly.
+    @discardableResult
+    public func addAssetToProjectKit(
+        kitID: UUID,
+        assetID: UUID,
+        label: String = "",
+        note: String = "",
+        replacingAssetID: UUID? = nil
+    ) throws -> ProjectKitItem {
+        try withLock {
+            let now = Date()
+
+            if let sourceID = replacingAssetID {
+                let findSQL = "SELECT id, sort_order, label, note, created_at FROM project_kit_items WHERE kit_id = ? AND asset_id = ? LIMIT 1;"
+                var findStmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, findSQL, -1, &findStmt, nil) == SQLITE_OK {
+                    defer { sqlite3_finalize(findStmt) }
+                    bindText(findStmt, 1, kitID.uuidString)
+                    bindText(findStmt, 2, sourceID.uuidString)
+                    if sqlite3_step(findStmt) == SQLITE_ROW,
+                       let existingIDStr = columnText(findStmt, 0),
+                       let existingID = UUID(uuidString: existingIDStr) {
+                        let existingOrder = Int(sqlite3_column_int(findStmt, 1))
+                        let existingLabel = columnText(findStmt, 2) ?? ""
+                        let existingNote = columnText(findStmt, 3) ?? ""
+                        let existingCreated = Date(timeIntervalSince1970: sqlite3_column_double(findStmt, 4))
+                        let finalLabel = label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existingLabel : label
+                        let finalNote = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existingNote : note
+
+                        let updSQL = "UPDATE project_kit_items SET asset_id = ?, label = ?, note = ? WHERE id = ?;"
+                        var updStmt: OpaquePointer?
+                        guard sqlite3_prepare_v2(db, updSQL, -1, &updStmt, nil) == SQLITE_OK else { throw lastError() }
+                        defer { sqlite3_finalize(updStmt) }
+                        bindText(updStmt, 1, assetID.uuidString)
+                        bindText(updStmt, 2, finalLabel)
+                        bindText(updStmt, 3, finalNote)
+                        bindText(updStmt, 4, existingID.uuidString)
+                        guard sqlite3_step(updStmt) == SQLITE_DONE else { throw lastError() }
+                        touchProjectKitLocked(id: kitID, at: now)
+
+                        guard let asset = fetchAssetLocked(id: assetID) else {
+                            throw LibraryStoreError.sqlFailed("Asset not found")
+                        }
+                        return ProjectKitItem(
+                            id: existingID, kitID: kitID, assetID: assetID, sortOrder: existingOrder,
+                            label: finalLabel, note: finalNote, createdAt: existingCreated, asset: asset
+                        )
+                    }
+                }
+            }
+
+            let nextOrder = nextProjectKitOrderLocked(kitID: kitID)
+            let itemID = UUID()
+            let sql = """
+                INSERT INTO project_kit_items (id, kit_id, asset_id, sort_order, label, note, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, itemID.uuidString)
+            bindText(stmt, 2, kitID.uuidString)
+            bindText(stmt, 3, assetID.uuidString)
+            sqlite3_bind_int(stmt, 4, Int32(nextOrder))
+            bindText(stmt, 5, label)
+            bindText(stmt, 6, note)
+            sqlite3_bind_double(stmt, 7, now.timeIntervalSince1970)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+            touchProjectKitLocked(id: kitID, at: now)
+
+            guard let asset = fetchAssetLocked(id: assetID) else {
+                throw LibraryStoreError.sqlFailed("Asset not found")
+            }
+            return ProjectKitItem(
+                id: itemID, kitID: kitID, assetID: assetID, sortOrder: nextOrder,
+                label: label, note: note, createdAt: now, asset: asset
+            )
+        }
+    }
+
+    public func fetchProjectKitItems(kitID: UUID) throws -> [ProjectKitItem] {
+        try withLock {
+            let sql = """
+                SELECT i.id, i.kit_id, i.asset_id, i.sort_order, i.label, i.note, i.created_at,
+                       a.id, a.kind, a.title, a.file_name, a.width, a.height, a.duration_seconds,
+                       a.byte_size, a.source_app, a.ocr_text, a.created_at
+                FROM project_kit_items i
+                INNER JOIN assets a ON a.id = i.asset_id
+                WHERE i.kit_id = ?
+                ORDER BY i.sort_order ASC, i.created_at ASC;
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, kitID.uuidString)
+            var results: [ProjectKitItem] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let item = readProjectKitItemRow(stmt) { results.append(item) }
+            }
+            return results
+        }
+    }
+
+    public func updateProjectKitItem(id: UUID, label: String, note: String) throws {
+        try withLock {
+            let sql = "UPDATE project_kit_items SET label = ?, note = ? WHERE id = ?;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, label)
+            bindText(stmt, 2, note)
+            bindText(stmt, 3, id.uuidString)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+        }
+    }
+
+    public func reorderProjectKitItems(kitID: UUID, orderedItemIDs: [UUID]) throws {
+        try withLock {
+            try executeLocked("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                let sql = "UPDATE project_kit_items SET sort_order = ? WHERE id = ? AND kit_id = ?;"
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+                defer { sqlite3_finalize(stmt) }
+                for (idx, itemID) in orderedItemIDs.enumerated() {
+                    sqlite3_reset(stmt)
+                    sqlite3_clear_bindings(stmt)
+                    sqlite3_bind_int(stmt, 1, Int32(idx + 1))
+                    bindText(stmt, 2, itemID.uuidString)
+                    bindText(stmt, 3, kitID.uuidString)
+                    guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+                }
+                touchProjectKitLocked(id: kitID, at: Date())
+                try executeLocked("COMMIT;")
+            } catch {
+                try? executeLocked("ROLLBACK;")
+                throw error
+            }
+        }
+    }
+
+    public func removeProjectKitItem(id: UUID) throws {
+        try withLock {
+            let sql = "DELETE FROM project_kit_items WHERE id = ?;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, id.uuidString)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+        }
+    }
+
     // MARK: - Stats & Reconciliation
 
     public func storageStats() -> StorageStats {
@@ -995,6 +1377,31 @@ public final class LibraryStore: @unchecked Sendable {
             _ = try? executeLocked("ALTER TABLE clipboard_items ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;")
             _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_clipboard_pinned_created ON clipboard_items(is_pinned DESC, created_at DESC);")
             _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_assets_kind_created ON assets(kind, created_at DESC);")
+
+            try executeLocked("""
+                CREATE TABLE IF NOT EXISTS project_kits (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    naming_preset TEXT NOT NULL DEFAULT 'orderedProject',
+                    custom_template TEXT NOT NULL DEFAULT '{index}_{project}_{label}',
+                    is_archived INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_project_kits_updated ON project_kits(is_archived ASC, updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS project_kit_items (
+                    id TEXT PRIMARY KEY,
+                    kit_id TEXT NOT NULL,
+                    asset_id TEXT NOT NULL,
+                    sort_order INTEGER NOT NULL DEFAULT 1,
+                    label TEXT NOT NULL DEFAULT '',
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_project_kit_items_order ON project_kit_items(kit_id, sort_order ASC);
+                CREATE INDEX IF NOT EXISTS idx_project_kit_items_asset ON project_kit_items(asset_id);
+            """)
             try executeLocked("COMMIT;")
         } catch {
             try? executeLocked("ROLLBACK;")
@@ -1022,13 +1429,101 @@ public final class LibraryStore: @unchecked Sendable {
         return .sqlFailed(msg)
     }
 
-    private func isAssetReferencedByStashLocked(id: UUID) -> Bool {
-        let sql = "SELECT 1 FROM stash_items WHERE asset_id = ? LIMIT 1;"
+    private func isAssetProtectedLocked(id: UUID) -> Bool {
+        let sql = """
+            SELECT 1 FROM stash_items WHERE asset_id = ?
+            UNION ALL
+            SELECT 1 FROM project_kit_items WHERE asset_id = ?
+            LIMIT 1;
+        """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, id.uuidString)
+        bindText(stmt, 2, id.uuidString)
         return sqlite3_step(stmt) == SQLITE_ROW
+    }
+
+    private func fetchAssetLocked(id: UUID) -> LibraryAsset? {
+        let sql = """
+            SELECT id, kind, title, file_name, width, height, duration_seconds, byte_size, source_app, ocr_text, created_at
+            FROM assets WHERE id = ? LIMIT 1;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, id.uuidString)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return readAssetRow(stmt)
+    }
+
+    private func nextProjectKitOrderLocked(kitID: UUID) -> Int {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT IFNULL(MAX(sort_order), 0) + 1 FROM project_kit_items WHERE kit_id = ?;", -1, &stmt, nil) == SQLITE_OK else {
+            return 1
+        }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, kitID.uuidString)
+        return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int(stmt, 0)) : 1
+    }
+
+    private func touchProjectKitLocked(id: UUID, at date: Date) {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "UPDATE project_kits SET updated_at = ? WHERE id = ?;", -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_double(stmt, 1, date.timeIntervalSince1970)
+        bindText(stmt, 2, id.uuidString)
+        _ = sqlite3_step(stmt)
+    }
+
+    private func readProjectKitRow(_ stmt: OpaquePointer?) -> ProjectKit? {
+        guard let idStr = columnText(stmt, 0), let id = UUID(uuidString: idStr),
+              let name = columnText(stmt, 1) else { return nil }
+        let preset = columnText(stmt, 2).flatMap(ProjectKitNamingPreset.init(rawValue:)) ?? .orderedProject
+        let custom = columnText(stmt, 3) ?? "{index}_{project}_{label}"
+        return ProjectKit(
+            id: id,
+            name: name,
+            namingPreset: preset,
+            customTemplate: custom,
+            isArchived: sqlite3_column_int(stmt, 4) != 0,
+            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 5)),
+            updatedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)),
+            itemCount: Int(sqlite3_column_int(stmt, 7)),
+            totalBytes: sqlite3_column_int64(stmt, 8)
+        )
+    }
+
+    private func readProjectKitItemRow(_ stmt: OpaquePointer?) -> ProjectKitItem? {
+        guard let idStr = columnText(stmt, 0), let id = UUID(uuidString: idStr),
+              let kitStr = columnText(stmt, 1), let kitID = UUID(uuidString: kitStr),
+              let assetStr = columnText(stmt, 2), let assetID = UUID(uuidString: assetStr),
+              let aIDStr = columnText(stmt, 7), let aID = UUID(uuidString: aIDStr),
+              let kindStr = columnText(stmt, 8), let kind = AssetKind(rawValue: kindStr),
+              let title = columnText(stmt, 9), let fileName = columnText(stmt, 10) else { return nil }
+        let asset = LibraryAsset(
+            id: aID,
+            kind: kind,
+            title: title,
+            fileName: fileName,
+            width: Int(sqlite3_column_int(stmt, 11)),
+            height: Int(sqlite3_column_int(stmt, 12)),
+            durationSeconds: sqlite3_column_double(stmt, 13),
+            byteSize: sqlite3_column_int64(stmt, 14),
+            sourceApp: columnText(stmt, 15),
+            ocrText: columnText(stmt, 16),
+            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 17))
+        )
+        return ProjectKitItem(
+            id: id,
+            kitID: kitID,
+            assetID: assetID,
+            sortOrder: Int(sqlite3_column_int(stmt, 3)),
+            label: columnText(stmt, 4) ?? "",
+            note: columnText(stmt, 5) ?? "",
+            createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 6)),
+            asset: asset
+        )
     }
 
     private func assetFileNameLocked(id: UUID) -> String? {

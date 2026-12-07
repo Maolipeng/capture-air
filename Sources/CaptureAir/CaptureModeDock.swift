@@ -64,6 +64,7 @@ final class CaptureModeDockState {
     var activeTab: QuickCaptureTab? = .region
     var secondaryLabel: String? = nil
     var visibleTabs: [QuickCaptureTab] = QuickCaptureTab.allCases
+    var activeProjectKitBadge: String? = nil
     var isDimmed = false
 }
 
@@ -74,9 +75,11 @@ struct CaptureModeDock: View {
 
     @Namespace private var activePillNS
     @Environment(\.colorScheme) private var scheme
+    @State private var hoveredTab: QuickCaptureTab?
 
     var body: some View {
-        HStack(spacing: 4) {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        HStack(spacing: 5) {
             // Tactile 6-dot drag grip so the user can reposition the dock anywhere on screen.
             DragGripHandle(onDragDelta: onDragDelta)
                 .help("拖动移动模式切换条")
@@ -85,9 +88,25 @@ struct CaptureModeDock: View {
                 tabButton(tab)
             }
 
-            Divider()
-                .frame(height: 18)
-                .padding(.horizontal, 3)
+            if let badge = state.activeProjectKitBadge {
+                HStack(spacing: 5) {
+                    AirLiveDot(color: .green, size: 6.5, pulsing: true)
+                    Text(badge)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(AirTheme.floatingInk(scheme))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .background(Color.green.opacity(scheme == .dark ? 0.22 : 0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.green.opacity(0.45), lineWidth: 0.9))
+                .help("当前正在自动归集到该项目物料集")
+            }
+
+            Rectangle()
+                .fill(AirTheme.floatingInk(scheme).opacity(0.18))
+                .frame(width: 1, height: 22)
+                .padding(.horizontal, 4)
 
             Menu {
                 let hiddenPrimary = QuickCaptureTab.allCases.filter { !state.visibleTabs.contains($0) }
@@ -146,37 +165,39 @@ struct CaptureModeDock: View {
                     }
                 }
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: state.secondaryLabel != nil ? "sparkles" : "ellipsis.circle")
-                        .font(.system(size: 12.5, weight: .medium))
+                let hasSecondary = state.secondaryLabel != nil
+                HStack(spacing: 5) {
+                    Image(systemName: hasSecondary ? "sparkles" : "ellipsis.circle")
+                        .font(.system(size: 14, weight: hasSecondary ? .semibold : .medium))
                     Text(state.secondaryLabel ?? "更多")
-                        .font(.system(size: 12.5, weight: state.secondaryLabel != nil ? .semibold : .medium))
+                        .font(.system(size: 14, weight: hasSecondary ? .semibold : .medium))
                         .lineLimit(1)
                 }
-                .foregroundStyle(state.secondaryLabel != nil ? AirTheme.glacialBlue : .primary.opacity(0.86))
-                .frame(width: 82, height: 30)
+                .foregroundStyle(hasSecondary ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.90))
+                .frame(width: 94, height: 36)
                 .background {
-                    if state.secondaryLabel != nil {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(AirTheme.glacialBlue.opacity(0.18))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(AirTheme.glacialBlue.opacity(0.42), lineWidth: 1)
-                            )
+                    if hasSecondary {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(AirTheme.selectedPillFill(scheme))
+                            .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
                     }
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help("切换到窗口截图、取色、测量或实时镜像")
 
-            AirIconButton(icon: "xmark", title: "取消 (Esc)", size: CGSize(width: 28, height: 28)) {
+            AirIconButton(icon: "xmark", title: "取消 (Esc)", size: CGSize(width: 34, height: 34), iconSize: 14) {
                 onAction(.cancel)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(AirTheme.floatingSurfaceFill(scheme), in: shape)
+        .overlay(
+            shape.strokeBorder(AirTheme.floatingBorder(scheme), lineWidth: 1)
+        )
         .fixedSize()
         .opacity(state.isDimmed ? 0.22 : 1.0)
         .animation(AirTheme.gentleEase, value: state.isDimmed)
@@ -186,53 +207,55 @@ struct CaptureModeDock: View {
 
     private func tabButton(_ tab: QuickCaptureTab) -> some View {
         let isActive = state.activeTab == tab
+        let isHovered = hoveredTab == tab
         return Button {
             withAnimation(AirTheme.quickSpring) {
                 onAction(.tab(tab))
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: tab.icon)
-                    .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                    .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
                 Text(tab.title)
-                    .font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
+                    .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
             }
-            .foregroundStyle(isActive ? activeForeground : .primary.opacity(0.86))
-            .padding(.horizontal, 10)
-            .frame(height: 30)
+            .foregroundStyle(isActive ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(isHovered ? 1.0 : 0.90))
+            .padding(.horizontal, 13)
+            .frame(height: 36)
             .background {
                 if isActive {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(activeFill)
-                        .shadow(color: AirTheme.glacialBlue.opacity(0.28), radius: 5, y: 1)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(AirTheme.selectedPillFill(scheme))
+                        .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.15), radius: 2, y: 1)
                         .matchedGeometryEffect(id: "ActiveModePill", in: activePillNS)
+                } else if isHovered {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(AirPressButtonStyle())
+        .onHover { hovering in
+            withAnimation(AirTheme.gentleEase) {
+                hoveredTab = hovering ? tab : (hoveredTab == tab ? nil : hoveredTab)
+            }
+        }
         .help("\(tab.title)（快捷键 \(tab.shortcutDigit)）")
-    }
-
-    private var activeFill: Color {
-        scheme == .dark ? AirTheme.iceAction : Color(red: 0.18, green: 0.50, blue: 0.96)
-    }
-
-    private var activeForeground: Color {
-        scheme == .dark ? AirTheme.iceActionInk : .white
     }
 }
 
 private struct DragGripHandle: View {
     let onDragDelta: (CGSize) -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var lastTranslation: CGSize = .zero
 
     var body: some View {
         Image(systemName: "line.3.horizontal")
             .rotationEffect(.degrees(90))
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.secondary.opacity(0.75))
-            .frame(width: 20, height: 30)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.48))
+            .frame(width: 22, height: 36)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 1)

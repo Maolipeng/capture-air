@@ -20,9 +20,36 @@ enum AirTheme {
             : NSColor(srgbRed: 0.76, green: 0.35, blue: 0.0, alpha: 1.0)
     })
 
-    static let iceAction = Color(red: 0.55, green: 0.76, blue: 1.0)
-    static let iceActionHover = Color(red: 0.67, green: 0.84, blue: 1.0)
-    static let iceActionInk = Color(red: 0.06, green: 0.14, blue: 0.24)
+    static let iceAction = Color(red: 0.78, green: 0.90, blue: 1.0)
+    static let iceActionHover = Color(red: 0.85, green: 0.94, blue: 1.0)
+    static let iceActionInk = Color(red: 0.04, green: 0.10, blue: 0.22)
+
+    /// High-contrast solid fill for active toolbar tabs & selected tool buttons (> 7:1 in Light, > 13:1 in Dark).
+    static func selectedPillFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? iceAction : Color(red: 0.05, green: 0.33, blue: 0.82)
+    }
+
+    /// High-contrast ink paired with `selectedPillFill`.
+    static func selectedPillInk(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? iceActionInk : .white
+    }
+
+    /// Crisp near-black / near-white primary ink for floating toolbars & HUDs.
+    static func floatingInk(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.95, green: 0.97, blue: 1.0) : Color(red: 0.08, green: 0.10, blue: 0.14)
+    }
+
+    /// High-opacity frosted glass tint so floating toolbars never turn muddy gray over dark or bright screens.
+    static func floatingSurfaceFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.10, green: 0.12, blue: 0.16).opacity(0.94)
+            : Color(red: 0.985, green: 0.99, blue: 1.0).opacity(0.95)
+    }
+
+    /// Crisp adaptive border for floating toolbars & HUD pills.
+    static func floatingBorder(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.20) : Color.black.opacity(0.14)
+    }
     static let deepHudFill = NSColor(srgbRed: 0.08, green: 0.12, blue: 0.19, alpha: 0.92)
     static let selectionBlue = NSColor(srgbRed: 0.37, green: 0.65, blue: 1.0, alpha: 1.0)
 
@@ -139,14 +166,105 @@ extension AirTheme {
         return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// Unified macOS window Z-order hierarchy so Capture Air windows, popups, HUDs,
+    /// and system file/alert dialogs stay cleanly above other apps and never occlude each other.
+    enum WindowPriority {
+        /// Tool / workspace windows (Studio Image Editor, Recording Studio, Library, Super Actions, Pins, Live Mirror).
+        static let workspace = NSWindow.Level.floating
+        /// Instant utility popups (OCR & Translate, AI Assistant, Settings, Recording Setup, Clipboard HUD & Orb).
+        static let popup = NSWindow.Level.modalPanel
+        /// Floating HUDs & drag cards (Quick Overlay, Toast, Countdown, Scroll/Recording controls).
+        static let hud = NSWindow.Level.statusBar
+        /// System file pickers (NSOpenPanel / NSSavePanel) and NSAlert modals — strictly above all popups & HUDs.
+        static let modalDialog = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        /// Full-screen interactive overlays (Capture Canvas, Presentation Whiteboard, Recording Mouse Trail).
+        static let overlay = NSWindow.Level.screenSaver
+    }
+
     @MainActor
-    static func styleWindow(_ window: NSWindow, unifiedToolbar: Bool = false) {
+    static func styleWindow(
+        _ window: NSWindow,
+        unifiedToolbar: Bool = false,
+        level: NSWindow.Level = WindowPriority.workspace
+    ) {
         window.titlebarAppearsTransparent = unifiedToolbar
         window.isMovableByWindowBackground = false
         window.backgroundColor = .windowBackgroundColor
         if unifiedToolbar {
             window.toolbarStyle = .unified
         }
+        applyPriority(to: window, level: level, joinAllSpaces: false)
+    }
+
+    @MainActor
+    static func applyPriority(
+        to window: NSWindow,
+        level: NSWindow.Level,
+        joinAllSpaces: Bool = false
+    ) {
+        window.level = level
+        window.hidesOnDeactivate = false
+        var behavior = window.collectionBehavior
+        behavior.remove(.canJoinAllSpaces)
+        behavior.remove(.moveToActiveSpace)
+        behavior.insert(joinAllSpaces ? .canJoinAllSpaces : .moveToActiveSpace)
+        behavior.insert(.fullScreenAuxiliary)
+        window.collectionBehavior = behavior
+    }
+
+    /// Elevates and focuses a Capture Air window reliably even from a menu-bar (LSUIElement)
+    /// context or global hotkey while another app or full-screen Space is active.
+    @MainActor
+    static func presentWindow(
+        _ window: NSWindow,
+        level: NSWindow.Level = WindowPriority.workspace,
+        joinAllSpaces: Bool = false
+    ) {
+        applyPriority(to: window, level: level, joinAllSpaces: joinAllSpaces)
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.orderFrontRegardless()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Presents an NSSavePanel / NSOpenPanel asynchronously above all normal apps and floating windows.
+    @MainActor
+    static func presentDialog(
+        _ panel: NSSavePanel,
+        completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
+    ) {
+        applyPriority(to: panel, level: WindowPriority.modalDialog, joinAllSpaces: false)
+        NSApp.activate()
+        panel.begin { response in
+            Task { @MainActor in
+                completion(response)
+            }
+        }
+        panel.orderFrontRegardless()
+    }
+
+    /// Runs an NSSavePanel / NSOpenPanel modally above all normal apps and floating windows.
+    @MainActor
+    static func runModalDialog(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
+        applyPriority(to: panel, level: WindowPriority.modalDialog, joinAllSpaces: false)
+        panel.orderFrontRegardless()
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+        return panel.runModal()
+    }
+
+    /// Runs an NSAlert modally above all normal apps, workspace windows, popups, and HUDs.
+    @MainActor
+    @discardableResult
+    static func runAlert(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        alert.layout()
+        applyPriority(to: alert.window, level: WindowPriority.modalDialog, joinAllSpaces: false)
+        alert.window.orderFrontRegardless()
+        NSApp.activate()
+        alert.window.makeKeyAndOrderFront(nil)
+        return alert.runModal()
     }
 
     @MainActor private static let timeOnlyFormatter: DateFormatter = {
@@ -191,31 +309,40 @@ struct AirIconButton: View {
     let title: String
     var isSelected: Bool = false
     var isDisabled: Bool = false
-    var size: CGSize = CGSize(width: 30, height: 30)
+    var size: CGSize = CGSize(width: 34, height: 34)
+    var iconSize: CGFloat? = nil
     var tint: Color = AirTheme.glacialBlue
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
     @State private var isHovered = false
 
+    private var resolvedIconSize: CGFloat {
+        iconSize ?? max(13.5, min(16.5, (size.height * 0.46).rounded()))
+    }
+
+    private var cornerRadius: CGFloat {
+        size.height >= 33 ? 9 : 7
+    }
+
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
+                .font(.system(size: resolvedIconSize, weight: isSelected ? .semibold : .medium))
                 .foregroundStyle(foregroundColor)
                 .frame(width: size.width, height: size.height)
                 .background(backgroundShape)
                 .overlay {
                     if isSelected {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(tint.opacity(scheme == .dark ? 0.52 : 0.38), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(Color.white.opacity(scheme == .dark ? 0.30 : 0.18), lineWidth: 0.75)
                     }
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
         .buttonStyle(AirPressButtonStyle())
         .disabled(isDisabled)
-        .opacity(isDisabled ? 0.36 : 1)
+        .opacity(isDisabled ? 0.34 : 1)
         .onHover { hovering in
             withAnimation(AirTheme.gentleEase) { isHovered = hovering }
         }
@@ -225,29 +352,30 @@ struct AirIconButton: View {
     }
 
     private var foregroundColor: Color {
-        if isSelected { return tint }
-        return isHovered ? .primary : .primary.opacity(0.88)
+        if isSelected { return AirTheme.selectedPillInk(scheme) }
+        return isHovered ? AirTheme.floatingInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.86)
     }
 
     @ViewBuilder
     private var backgroundShape: some View {
         if isSelected {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(tint.opacity(scheme == .dark ? 0.24 : 0.14))
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(AirTheme.selectedPillFill(scheme))
+                .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
         } else if isHovered && !isDisabled {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(Color.primary.opacity(scheme == .dark ? 0.14 : 0.08))
         } else {
             Color.clear
         }
     }
 }
 
-/// Signature Capture Air primary CTA button (crisp ice-blue on dark, rich azure on light).
+/// Signature Capture Air primary CTA button (crisp ice-blue on dark, rich high-contrast cobalt on light).
 struct AirPrimaryCTA: View {
     let title: String
     var icon: String? = nil
-    var height: CGFloat = 30
+    var height: CGFloat = 32
     var compact: Bool = false
     let action: () -> Void
 
@@ -255,31 +383,34 @@ struct AirPrimaryCTA: View {
     @State private var isHovered = false
 
     var body: some View {
+        let fontSize: CGFloat = height >= 33 ? 14 : 13
+        let iconSize: CGFloat = height >= 33 ? 13.5 : 12.5
+        let radius: CGFloat = height >= 33 ? 9.5 : 8
         Button(action: action) {
             HStack(spacing: 5) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: iconSize, weight: .semibold))
                 }
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: fontSize, weight: .semibold))
             }
-            .foregroundStyle(scheme == .dark ? AirTheme.iceActionInk : .white)
-            .padding(.horizontal, compact ? 11 : 14)
+            .foregroundStyle(AirTheme.selectedPillInk(scheme))
+            .padding(.horizontal, compact ? 13 : 15)
             .frame(height: height)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(fillGradient)
-                    .shadow(color: AirTheme.glacialBlue.opacity(isHovered ? 0.40 : 0.22), radius: isHovered ? 7 : 3.5, y: isHovered ? 2 : 1)
+                    .shadow(color: Color.black.opacity(isHovered ? 0.24 : 0.14), radius: isHovered ? 4 : 2, y: 1)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
-                            colors: [Color.white.opacity(scheme == .dark ? 0.48 : 0.34), Color.white.opacity(0.06)],
+                            colors: [Color.white.opacity(scheme == .dark ? 0.45 : 0.24), Color.white.opacity(0.05)],
                             startPoint: .top, endPoint: .bottom
                         ),
-                        lineWidth: 0.8
+                        lineWidth: 0.75
                     )
             )
         }
@@ -291,12 +422,12 @@ struct AirPrimaryCTA: View {
 
     private var fillGradient: LinearGradient {
         if scheme == .dark {
-            let top = isHovered ? Color(red: 0.72, green: 0.87, blue: 1.0) : Color(red: 0.62, green: 0.81, blue: 1.0)
-            let bot = isHovered ? Color(red: 0.54, green: 0.77, blue: 1.0) : Color(red: 0.46, green: 0.70, blue: 0.98)
+            let top = isHovered ? Color(red: 0.84, green: 0.93, blue: 1.0) : Color(red: 0.78, green: 0.90, blue: 1.0)
+            let bot = isHovered ? Color(red: 0.68, green: 0.84, blue: 1.0) : Color(red: 0.62, green: 0.80, blue: 0.99)
             return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
         } else {
-            let top = isHovered ? Color(red: 0.14, green: 0.49, blue: 0.98) : Color(red: 0.18, green: 0.53, blue: 0.99)
-            let bot = isHovered ? Color(red: 0.06, green: 0.36, blue: 0.86) : Color(red: 0.09, green: 0.41, blue: 0.90)
+            let top = isHovered ? Color(red: 0.04, green: 0.30, blue: 0.78) : Color(red: 0.06, green: 0.35, blue: 0.85)
+            let bot = isHovered ? Color(red: 0.03, green: 0.23, blue: 0.68) : Color(red: 0.04, green: 0.28, blue: 0.75)
             return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
         }
     }
@@ -365,6 +496,45 @@ struct AirWindowDragArea: NSViewRepresentable {
     }
 }
 
+/// Visual 3-bar drag grip paired with native `AirWindowDragArea` for borderless floating HUDs.
+struct AirPanelDragGrip: View {
+    var height: CGFloat = 30
+    var onDoubleClick: (() -> Void)? = nil
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            AirWindowDragArea(onDoubleClick: onDoubleClick)
+            Image(systemName: "line.3.horizontal")
+                .rotationEffect(.degrees(90))
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.45))
+                .allowsHitTesting(false)
+        }
+        .frame(width: 20, height: height)
+        .help("拖动移动控制条（双击折叠/展开）")
+    }
+}
+
+extension AirTheme {
+    /// Smoothly resizes a floating HUD panel while anchoring to the nearest horizontal edge
+    /// and preserving its top edge inside the visible screen area.
+    @MainActor
+    static func resizeFloatingPanel(_ panel: NSPanel, to newSize: CGSize, margin: CGFloat = 10) {
+        let current = panel.frame
+        let screen = NSScreen.screens.first(where: { $0.frame.intersects(current) }) ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let anchorRight = current.midX >= visible.midX
+        let rawX = anchorRight ? current.maxX - newSize.width : current.minX
+        let rawY = current.maxY - newSize.height
+        let x = min(max(visible.minX + margin, rawX), max(visible.minX + margin, visible.maxX - newSize.width - margin))
+        let y = min(max(visible.minY + margin, rawY), max(visible.minY + margin, visible.maxY - newSize.height - margin))
+        let target = CGRect(x: x.rounded(), y: y.rounded(), width: newSize.width, height: newSize.height)
+        panel.contentView?.frame = CGRect(origin: .zero, size: newSize)
+        panel.setFrame(target, display: true)
+    }
+}
+
 /// Refined frosted floating container with high-contrast Light/Dark glass,
 /// specular hairline edge, and layered ambient shadow.
 struct AirFloatingChrome<Content: View>: View {
@@ -381,11 +551,7 @@ struct AirFloatingChrome<Content: View>: View {
             .background {
                 ZStack {
                     AirVisualEffectBacking(material: .popover)
-                    shape.fill(
-                        scheme == .dark
-                            ? Color(red: 0.11, green: 0.13, blue: 0.17).opacity(0.84)
-                            : Color(red: 0.98, green: 0.985, blue: 0.995).opacity(0.93)
-                    )
+                    shape.fill(AirTheme.floatingSurfaceFill(scheme))
                 }
                 .clipShape(shape)
             }
@@ -524,23 +690,25 @@ struct AirKeycap: View {
 /// Pulsing live indicator dot for active recording / mirror sessions.
 struct AirLiveDot: View {
     let color: Color
+    var size: CGFloat = 8
     var pulsing: Bool = true
     @State private var pulse = false
 
     var body: some View {
+        let halo = max(size + 6, size * 1.75)
         ZStack {
             if pulsing {
                 Circle()
                     .fill(color.opacity(0.38))
-                    .frame(width: 14, height: 14)
+                    .frame(width: halo, height: halo)
                     .scaleEffect(pulse ? 1.35 : 0.75)
                     .opacity(pulse ? 0 : 0.8)
             }
             Circle()
                 .fill(color)
-                .frame(width: 8, height: 8)
+                .frame(width: size, height: size)
         }
-        .frame(width: 14, height: 14)
+        .frame(width: halo, height: halo)
         .onAppear {
             guard pulsing else { return }
             withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) {

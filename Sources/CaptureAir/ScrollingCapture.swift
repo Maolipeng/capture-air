@@ -11,6 +11,7 @@ final class ScrollControlsState {
     var isAutoScrolling = false
     var needsAccessibilityPrompt = false
     var autoScrollNotice: String? = nil
+    var isCollapsed = false
 }
 
 @MainActor
@@ -62,8 +63,9 @@ final class ScrollingCapture {
         border.ignoresMouseEvents = true
         border.contentView = ScrollCaptureBorder(frame: CGRect(origin: .zero, size: border.frame.size))
 
-        let initialSize = CGSize(width: 404, height: 204)
+        let initialSize = Self.expandedControlsSize
         controls = Self.panel(at: Self.controlsFrame(size: initialSize, around: desktopRegion, visible: visibleFrame))
+        controls.isMovable = true
         controls.isMovableByWindowBackground = true
         controls.hasShadow = true
 
@@ -80,11 +82,21 @@ final class ScrollingCapture {
             },
             moveSeam: { [weak collector] in collector?.adjustSeam($0) },
             toggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
+            toggleCollapse: { [weak self] in self?.toggleCollapsed() },
             requestAccessibility: { [weak self] in self?.requestAccessibilityPermission() }
         ))
         view.sizingOptions = []
         view.frame = CGRect(origin: .zero, size: initialSize)
         controls.contentView = view
+    }
+
+    private static let expandedControlsSize = CGSize(width: 422, height: 210)
+    private static let collapsedControlsSize = CGSize(width: 262, height: 46)
+
+    func toggleCollapsed() {
+        let next = !state.isCollapsed
+        state.isCollapsed = next
+        AirTheme.resizeFloatingPanel(controls, to: next ? Self.collapsedControlsSize : Self.expandedControlsSize)
     }
 
     func start() async throws {
@@ -308,48 +320,108 @@ private struct ScrollControls: View {
     let undo: () -> Void
     let moveSeam: (Int) -> Void
     let toggleAutoScroll: () -> Void
+    let toggleCollapse: () -> Void
     let requestAccessibility: () -> Void
 
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        AirFloatingChrome(cornerRadius: 14, padding: 13) {
-            VStack(alignment: .leading, spacing: 9) {
+        if state.isCollapsed {
+            collapsedBody
+        } else {
+            expandedBody
+        }
+    }
+
+    private var collapsedBody: some View {
+        AirFloatingChrome(cornerRadius: 23, padding: 7) {
+            ZStack {
+                AirWindowDragArea(onDoubleClick: toggleCollapse)
                 HStack(spacing: 7) {
+                    AirPanelDragGrip(height: 30, onDoubleClick: toggleCollapse)
                     AirLiveDot(
                         color: state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue,
                         pulsing: !state.isFinishing
                     )
-                    Text("滚动长截图").font(AirType.panelTitle)
-                    Spacer()
-                    if state.progress.frames > 0 {
-                        Text("\(state.progress.frames) 段 · \(state.progress.height) px")
-                            .font(AirType.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(AirTheme.trayFill(scheme), in: Capsule())
-                    }
-                    Button(action: toggleAutoScroll) {
-                        Label(
-                            state.isAutoScrolling ? "停止自动" : "自动滚动",
-                            systemImage: state.isAutoScrolling ? "stop.circle.fill" : "play.circle.fill"
-                        )
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue)
-                        .padding(.horizontal, 9)
-                        .frame(height: 24)
-                        .background(
-                            (state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue)
-                                .opacity(scheme == .dark ? 0.22 : 0.13),
-                            in: Capsule()
-                        )
-                    }
-                    .buttonStyle(AirPressButtonStyle())
-                    .disabled(state.isFinishing)
-                    .help(state.isAutoScrolling ? "停止自动滚动" : "自动向下滚动并拼接，滚到底部自动停止")
+                    .allowsHitTesting(false)
+                    Text(state.progress.frames > 0 ? "\(state.progress.frames) 段 · \(state.progress.height) px" : "滚动长截图")
+                        .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(AirTheme.floatingInk(scheme))
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                    Spacer(minLength: 2)
+                    AirIconButton(
+                        icon: "chevron.down.circle",
+                        title: "展开长截图面板",
+                        size: CGSize(width: 28, height: 28),
+                        iconSize: 14,
+                        action: toggleCollapse
+                    )
+                    AirPrimaryCTA(title: "完成", height: 28, compact: true, action: finish)
+                        .disabled(state.progress.frames == 0 || state.isFinishing)
+                        .opacity(state.progress.frames == 0 ? 0.45 : 1)
                 }
-                .frame(height: 24)
+            }
+            .frame(width: 248, height: 32)
+        }
+        .fixedSize()
+    }
+
+    private var expandedBody: some View {
+        AirFloatingChrome(cornerRadius: 14, padding: 13) {
+            VStack(alignment: .leading, spacing: 9) {
+                ZStack {
+                    AirWindowDragArea(onDoubleClick: toggleCollapse)
+                    HStack(spacing: 6) {
+                        AirPanelDragGrip(height: 26, onDoubleClick: toggleCollapse)
+                        AirLiveDot(
+                            color: state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue,
+                            pulsing: !state.isFinishing
+                        )
+                        .allowsHitTesting(false)
+                        Text("滚动长截图")
+                            .font(AirType.panelTitle)
+                            .foregroundStyle(AirTheme.floatingInk(scheme))
+                            .allowsHitTesting(false)
+                        Spacer()
+                        if state.progress.frames > 0 {
+                            Text("\(state.progress.frames) 段 · \(state.progress.height) px")
+                                .font(AirType.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(AirTheme.trayFill(scheme), in: Capsule())
+                                .allowsHitTesting(false)
+                        }
+                        Button(action: toggleAutoScroll) {
+                            Label(
+                                state.isAutoScrolling ? "停止自动" : "自动滚动",
+                                systemImage: state.isAutoScrolling ? "stop.circle.fill" : "play.circle.fill"
+                            )
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue)
+                            .padding(.horizontal, 9)
+                            .frame(height: 25)
+                            .background(
+                                (state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue)
+                                    .opacity(scheme == .dark ? 0.22 : 0.13),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(AirPressButtonStyle())
+                        .disabled(state.isFinishing)
+                        .help(state.isAutoScrolling ? "停止自动滚动" : "自动向下滚动并拼接，滚到底部自动停止")
+
+                        AirIconButton(
+                            icon: "minus",
+                            title: "收起为迷你胶囊（可拖动）",
+                            size: CGSize(width: 24, height: 24),
+                            iconSize: 12,
+                            action: toggleCollapse
+                        )
+                    }
+                }
+                .frame(height: 26)
 
                 HStack(spacing: 6) {
                     let statusText = state.isFinishing
@@ -414,8 +486,9 @@ private struct ScrollControls: View {
                 }
                 .disabled(state.isFinishing)
             }
-            .frame(width: 378)
+            .frame(width: 396)
         }
+        .fixedSize()
     }
 
     private func canMoveSeam(_ delta: Int) -> Bool {

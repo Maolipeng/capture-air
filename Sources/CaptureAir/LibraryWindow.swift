@@ -4,12 +4,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum LibraryTab: String, CaseIterable, Identifiable {
-    case history, clipboard, stash
+    case projectKits, history, clipboard, stash
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .projectKits: "项目物料集"
         case .history: "截图历史"
         case .clipboard: "剪贴板"
         case .stash: "晾衣架"
@@ -18,6 +19,7 @@ enum LibraryTab: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .projectKits: "shippingbox.fill"
         case .history: "photo.on.rectangle.angled"
         case .clipboard: "doc.on.clipboard"
         case .stash: "tray.full"
@@ -38,6 +40,9 @@ final class LibraryViewModel {
     var assets: [LibraryAsset] = []
     var clipboardItems: [ClipboardEntry] = []
     var stashItems: [StashEntry] = []
+    var projectKits: [ProjectKit] = []
+    var selectedProjectKitID: UUID? = nil
+    var selectedKitItems: [ProjectKitItem] = []
     var stats = StorageStats(historyCount: 0, historyBytes: 0, clipboardCount: 0, clipboardBytes: 0, stashCount: 0)
     var selectedAssetIDs: Set<UUID> = []
     var showCollageSheet = false
@@ -51,6 +56,8 @@ final class LibraryViewModel {
     var onRecognizeImage: ((CGImage, UUID?) -> Void)?
     var onSaveCollage: ((CGImage) -> Void)?
     var onOpenFloatingClipboard: (() -> Void)?
+    var onActiveProjectKitChanged: ((UUID?) -> Void)?
+    var onProjectKitsMutated: (() -> Void)?
 
     @ObservationIgnored private let assetThumbnailCache: NSCache<NSUUID, NSImage> = {
         let c = NSCache<NSUUID, NSImage>()
@@ -76,7 +83,239 @@ final class LibraryViewModel {
         assets = (try? store.fetchAssets(search: searchText, kind: kindFilter)) ?? []
         clipboardItems = (try? store.fetchClipboardEntries(search: searchText)) ?? []
         stashItems = (try? store.fetchStashEntries()) ?? []
+        projectKits = (try? store.fetchProjectKits(includeArchived: true)) ?? []
+        if let activeID = preferences.activeProjectKitID, selectedProjectKitID == nil,
+           projectKits.contains(where: { $0.id == activeID }) {
+            selectedProjectKitID = activeID
+        } else if let current = selectedProjectKitID, !projectKits.contains(where: { $0.id == current }) {
+            selectedProjectKitID = projectKits.first?.id
+        } else if selectedProjectKitID == nil {
+            selectedProjectKitID = projectKits.first?.id
+        }
+        if let kitID = selectedProjectKitID {
+            selectedKitItems = (try? store.fetchProjectKitItems(kitID: kitID)) ?? []
+        } else {
+            selectedKitItems = []
+        }
         stats = store.storageStats()
+    }
+
+    // MARK: - Project Kit Actions
+
+    func isProjectKitActive(_ id: UUID) -> Bool {
+        preferences.activeProjectKitID == id
+    }
+
+    func selectProjectKit(_ id: UUID) {
+        selectedProjectKitID = id
+        selectedKitItems = (try? store.fetchProjectKitItems(kitID: id)) ?? []
+    }
+
+    func setActiveProjectKit(_ id: UUID?) {
+        preferences.activeProjectKitID = id
+        onActiveProjectKitChanged?(id)
+        if let id, let kit = projectKits.first(where: { $0.id == id }) {
+            selectedProjectKitID = id
+            statusMessage = "已开启「\(kit.name)」自动归集"
+        } else {
+            statusMessage = "已暂停项目物料自动归集"
+        }
+        reloadAll()
+    }
+
+    func createAndActivateProjectKit(name: String) {
+        do {
+            let kit = try store.createProjectKit(name: name)
+            selectedProjectKitID = kit.id
+            preferences.activeProjectKitID = kit.id
+            onActiveProjectKitChanged?(kit.id)
+            onProjectKitsMutated?()
+            statusMessage = "已创建并开启「\(kit.name)」自动归集"
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func renameProjectKit(_ id: UUID, to newName: String) {
+        do {
+            try store.renameProjectKit(id: id, name: newName)
+            onProjectKitsMutated?()
+            statusMessage = "已重命名项目物料集"
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func updateProjectKitNaming(_ id: UUID, preset: ProjectKitNamingPreset, customTemplate: String) {
+        do {
+            try store.updateProjectKitNaming(id: id, preset: preset, customTemplate: customTemplate)
+            onProjectKitsMutated?()
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func setProjectKitArchived(_ id: UUID, archived: Bool) {
+        do {
+            try store.setProjectKitArchived(id: id, archived: archived)
+            if archived && preferences.activeProjectKitID == id {
+                preferences.activeProjectKitID = nil
+                onActiveProjectKitChanged?(nil)
+            }
+            onProjectKitsMutated?()
+            statusMessage = archived ? "已归档物料集" : "已恢复物料集"
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func deleteProjectKit(_ id: UUID) {
+        do {
+            try store.deleteProjectKit(id: id)
+            if preferences.activeProjectKitID == id {
+                preferences.activeProjectKitID = nil
+                onActiveProjectKitChanged?(nil)
+            }
+            if selectedProjectKitID == id {
+                selectedProjectKitID = nil
+            }
+            onProjectKitsMutated?()
+            statusMessage = "已删除项目物料集"
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func addHistoryAsset(_ asset: LibraryAsset, toKit kitID: UUID) {
+        do {
+            _ = try store.addAssetToProjectKit(kitID: kitID, assetID: asset.id)
+            onProjectKitsMutated?()
+            let kitName = projectKits.first(where: { $0.id == kitID })?.name ?? "项目物料集"
+            statusMessage = "已加入「\(kitName)」"
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func updateProjectKitItem(_ itemID: UUID, kitID: UUID, label: String, note: String) {
+        do {
+            try store.updateProjectKitItem(id: itemID, label: label, note: note)
+            selectedKitItems = (try? store.fetchProjectKitItems(kitID: kitID)) ?? []
+            statusMessage = "已更新素材备注"
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func moveProjectKitItem(in kitID: UUID, from sourceIndex: Int, to destIndex: Int) {
+        guard sourceIndex != destIndex,
+              sourceIndex >= 0, sourceIndex < selectedKitItems.count,
+              destIndex >= 0, destIndex < selectedKitItems.count else { return }
+        var list = selectedKitItems
+        let moved = list.remove(at: sourceIndex)
+        list.insert(moved, at: destIndex)
+        do {
+            try store.reorderProjectKitItems(kitID: kitID, orderedItemIDs: list.map(\.id))
+            selectedKitItems = (try? store.fetchProjectKitItems(kitID: kitID)) ?? []
+            statusMessage = "已调整顺序并重新编号"
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func moveProjectKitItem(in kitID: UUID, draggedID: UUID, targetID: UUID) {
+        guard let from = selectedKitItems.firstIndex(where: { $0.id == draggedID }),
+              let to = selectedKitItems.firstIndex(where: { $0.id == targetID }) else { return }
+        moveProjectKitItem(in: kitID, from: from, to: to)
+    }
+
+    func removeProjectKitItem(_ itemID: UUID, from kitID: UUID) {
+        do {
+            try store.removeProjectKitItem(id: itemID)
+            onProjectKitsMutated?()
+            statusMessage = "已从物料集移除"
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func importFilesIntoProjectKit(_ kitID: UUID) {
+        let panel = NSOpenPanel()
+        panel.title = "导入本地素材到项目物料集"
+        panel.allowsMultipleSelection = true
+        AirTheme.presentDialog(panel) { [weak self] res in
+            guard let self, res == .OK else { return }
+            self.importExternalURLs(panel.urls, into: kitID)
+        }
+    }
+
+    func importExternalURLs(_ urls: [URL], into kitID: UUID) {
+        var added = 0
+        for url in urls where url.isFileURL {
+            if let asset = try? store.recordImportedFileAsset(sourceURL: url),
+               (try? store.addAssetToProjectKit(kitID: kitID, assetID: asset.id, label: url.deletingPathExtension().lastPathComponent)) != nil {
+                added += 1
+            }
+        }
+        if added > 0 {
+            onProjectKitsMutated?()
+            statusMessage = "已导入 \(added) 份素材到当前物料集"
+            reloadAll()
+        }
+    }
+
+    func exportProjectKitFolder(_ kit: ProjectKit, layout: ProjectKitExportLayout, includeMarkdown: Bool) {
+        let items = selectedKitItems
+        guard !items.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.title = "导出项目物料文件夹"
+        let safeName = ProjectKitExporter.sanitizeSegment(kit.name)
+        panel.nameFieldStringValue = safeName.isEmpty ? "项目物料包" : safeName
+        panel.canCreateDirectories = true
+        AirTheme.presentDialog(panel) { [weak self] res in
+            guard let self, res == .OK, let dest = panel.url else { return }
+            do {
+                let exported = try ProjectKitExporter.exportFolder(
+                    kit: kit, items: items, store: self.store, to: dest,
+                    layout: layout, includeMarkdownManifest: includeMarkdown
+                )
+                self.statusMessage = "已导出 \(exported.count) 份物料至「\(dest.lastPathComponent)」"
+                NSWorkspace.shared.activateFileViewerSelecting([dest])
+            } catch {
+                self.statusMessage = "导出失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func exportProjectKitZip(_ kit: ProjectKit, layout: ProjectKitExportLayout, includeMarkdown: Bool) {
+        let items = selectedKitItems
+        guard !items.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.title = "打包导出项目物料 ZIP"
+        panel.allowedContentTypes = [.zip]
+        let safeName = ProjectKitExporter.sanitizeSegment(kit.name)
+        panel.nameFieldStringValue = (safeName.isEmpty ? "项目物料包" : safeName) + ".zip"
+        panel.canCreateDirectories = true
+        AirTheme.presentDialog(panel) { [weak self] res in
+            guard let self, res == .OK, let dest = panel.url else { return }
+            do {
+                let exported = try ProjectKitExporter.exportZip(
+                    kit: kit, items: items, store: self.store, to: dest,
+                    layout: layout, includeMarkdownManifest: includeMarkdown
+                )
+                self.statusMessage = "已打包 \(exported.count) 份物料为 \(dest.lastPathComponent)"
+                NSWorkspace.shared.activateFileViewerSelecting([dest])
+            } catch {
+                self.statusMessage = "打包失败：\(error.localizedDescription)"
+            }
+        }
     }
 
     func loadImage(for asset: LibraryAsset) -> CGImage? {
@@ -167,7 +406,7 @@ final class LibraryViewModel {
         let panel = NSOpenPanel()
         panel.title = "重新定位「\(entry.title)」"
         panel.allowsMultipleSelection = false
-        panel.begin { [weak self] res in
+        AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let url = panel.url else { return }
             do {
                 try self.store.relocateStashFile(id: entry.id, newURL: url)
@@ -235,12 +474,13 @@ final class LibraryWindowController {
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.isReleasedWhenClosed = false
             win.setContentSize(NSSize(width: 1040, height: 680))
-            AirTheme.styleWindow(win, unifiedToolbar: true)
+            AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.workspace)
             win.center()
             window = win
         }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        if let window {
+            AirTheme.presentWindow(window, level: AirTheme.WindowPriority.workspace)
+        }
     }
 }
 
@@ -258,6 +498,7 @@ private struct LibraryRootView: View {
                 topBar
                 Divider()
                 switch vm.activeTab {
+                case .projectKits: ProjectKitWorkbenchView(vm: vm)
                 case .history: historyView
                 case .clipboard: clipboardView
                 case .stash: stashView
@@ -326,6 +567,7 @@ private struct LibraryRootView: View {
     private func sidebarRow(_ tab: LibraryTab) -> some View {
         let active = vm.activeTab == tab
         let count: Int = switch tab {
+        case .projectKits: vm.projectKits.filter { !$0.isArchived }.count
         case .history: vm.stats.historyCount
         case .clipboard: vm.stats.clipboardCount
         case .stash: vm.stats.stashCount
@@ -344,6 +586,9 @@ private struct LibraryRootView: View {
                 Spacer()
                 if tab == .clipboard && vm.clipboardMonitor.isRunning {
                     AirLiveDot(color: .green, pulsing: false)
+                }
+                if tab == .projectKits && vm.preferences.activeProjectKitID != nil {
+                    AirLiveDot(color: .green, pulsing: true)
                 }
                 if count > 0 {
                     Text("\(count)")
@@ -777,7 +1022,7 @@ private struct LibraryRootView: View {
         let panel = NSOpenPanel()
         panel.title = "收纳文件到晾衣架"
         panel.allowsMultipleSelection = true
-        panel.begin { res in
+        AirTheme.presentDialog(panel) { res in
             guard res == .OK else { return }
             vm.addFileBookmarks(panel.urls)
         }
@@ -911,6 +1156,26 @@ private struct HistoryAssetCard: View {
         .scaleEffect(hovered ? 1.008 : 1.0)
         .onHover { flag in
             withAnimation(AirTheme.quickSpring) { hovered = flag }
+        }
+        .contextMenu {
+            if let activeID = vm.preferences.activeProjectKitID,
+               let activeKit = vm.projectKits.first(where: { $0.id == activeID }) {
+                Button("加入当前物料集「\(activeKit.name)」") {
+                    vm.addHistoryAsset(asset, toKit: activeID)
+                }
+                Divider()
+            }
+            let openKits = vm.projectKits.filter { !$0.isArchived }
+            if !openKits.isEmpty {
+                Menu("加入项目物料集") {
+                    ForEach(openKits) { kit in
+                        Button(kit.name) { vm.addHistoryAsset(asset, toKit: kit.id) }
+                    }
+                }
+                Divider()
+            }
+            Button("收纳到晾衣架") { vm.stash(asset: asset) }
+            Button("删除", role: .destructive) { vm.deleteAsset(asset) }
         }
     }
 

@@ -34,12 +34,11 @@ final class RecordingStudioWindowManager: NSObject, NSWindowDelegate {
 
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.isReleasedWhenClosed = false
-        AirTheme.styleWindow(win, unifiedToolbar: true)
+        AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.workspace)
         win.center()
         win.delegate = self
         windows[id] = win
-        NSApp.activate()
-        win.makeKeyAndOrderFront(nil)
+        AirTheme.presentWindow(win, level: AirTheme.WindowPriority.workspace)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -172,7 +171,7 @@ final class MP4StudioModel {
         panel.title = "导出 MP4 录屏"
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.nameFieldStringValue = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: sourceAppName) + ".mp4"
-        panel.begin { [weak self] res in
+        AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let dest = panel.url else { return }
             self.isWorking = true
             self.statusMessage = "正在无损裁剪导出 MP4…"
@@ -241,7 +240,7 @@ final class MP4StudioModel {
         panel.title = "导出图文步骤稿文件夹"
         panel.nameFieldStringValue = ImageDocument.formatFilename(template: "图文步骤-{date}-{time}")
         panel.canCreateDirectories = true
-        panel.begin { [weak self] res in
+        AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let dir = panel.url else { return }
             do {
                 let mdURL = try MediaExporter.exportStepGuide(title: self.guideTitle, steps: pairs, to: dir)
@@ -524,7 +523,7 @@ final class GIFStudioModel {
         panel.title = "导出 GIF 动图"
         panel.allowedContentTypes = [.gif]
         panel.nameFieldStringValue = ImageDocument.formatFilename(template: "拾屏动图-{date}-{time}") + ".gif"
-        panel.begin { [weak self] res in
+        AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let url = panel.url else { return }
             self.isExporting = true
             self.statusMessage = "正在用 ImageIO 编码 GIF…"

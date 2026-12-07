@@ -12,6 +12,7 @@ final class LiveMirrorState {
     var isFrozen = false
     var statusText = "实时镜像中（静音）"
     var sourceLost = false
+    var isCollapsed = false
 }
 
 private final class LiveMirrorSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
@@ -53,6 +54,7 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
     private(set) var isActive = false
 
     private var panel: NSPanel?
+    private var expandedFrameSize: CGSize?
     private var stream: SCStream?
     private var sink: LiveMirrorSink?
 
@@ -142,6 +144,7 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
         let root = LiveMirrorView(
             state: state,
             toggleFreeze: { [weak self] in self?.toggleFreeze() },
+            toggleCollapse: { [weak self] in self?.toggleCollapsed() },
             grabFrame: { [weak self] in
                 if let img = self?.state.latestFrame { self?.onSnapshot?(img) }
             },
@@ -153,6 +156,23 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
         p.contentView = NSHostingView(rootView: root)
         panel = p
         p.orderFrontRegardless()
+    }
+
+    func toggleCollapsed() {
+        guard let p = panel else { return }
+        let next = !state.isCollapsed
+        if next {
+            expandedFrameSize = p.frame.size
+            state.isCollapsed = true
+            let barHeight = p.frameRect(forContentRect: CGRect(x: 0, y: 0, width: p.contentLayoutRect.width, height: 42)).height
+            p.contentMinSize = CGSize(width: 240, height: 42)
+            AirTheme.resizeFloatingPanel(p, to: CGSize(width: p.frame.width, height: barHeight))
+        } else {
+            state.isCollapsed = false
+            p.contentMinSize = CGSize(width: 240, height: 150)
+            let restored = expandedFrameSize ?? CGSize(width: max(320, p.frame.width), height: 240)
+            AirTheme.resizeFloatingPanel(p, to: restored)
+        }
     }
 
     private func startStream(filter: SCContentFilter, config: SCStreamConfiguration) async throws {
@@ -185,23 +205,26 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
 private struct LiveMirrorView: View {
     let state: LiveMirrorState
     let toggleFreeze: () -> Void
+    let toggleCollapse: () -> Void
     let grabFrame: () -> Void
     let close: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Color.black
-                if let img = state.latestFrame {
-                    Image(decorative: img, scale: 2)
-                        .resizable()
-                        .scaledToFit()
-                } else {
-                    ProgressView("正在连接镜像画面…")
-                        .tint(.white)
+            if !state.isCollapsed {
+                ZStack {
+                    Color.black
+                    if let img = state.latestFrame {
+                        Image(decorative: img, scale: 2)
+                            .resizable()
+                            .scaledToFit()
+                    } else {
+                        ProgressView("正在连接镜像画面…")
+                            .tint(.white)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             HStack(spacing: 8) {
                 AirLiveDot(
@@ -219,7 +242,14 @@ private struct LiveMirrorView: View {
                 AirPrimaryCTA(title: "抓帧", icon: "camera", height: 24, compact: true, action: grabFrame)
                     .disabled(state.latestFrame == nil)
                     .opacity(state.latestFrame == nil ? 0.45 : 1)
-                AirIconButton(icon: "xmark", title: "关闭", size: CGSize(width: 24, height: 24), action: close)
+                AirIconButton(
+                    icon: state.isCollapsed ? "chevron.down" : "minus",
+                    title: state.isCollapsed ? "展开镜像画面" : "收起为细条",
+                    size: CGSize(width: 24, height: 24),
+                    iconSize: 12,
+                    action: toggleCollapse
+                )
+                AirIconButton(icon: "xmark", title: "关闭", size: CGSize(width: 24, height: 24), iconSize: 12, action: close)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

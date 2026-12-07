@@ -300,7 +300,7 @@ final class ClipboardFloatingController {
             let orb = ensureOrbPanel(frame: orbRect)
             orb.setFrame(orbRect, display: true)
             orb.hidesOnDeactivate = false
-            orb.level = .floating
+            orb.level = AirTheme.WindowPriority.popup
 
             removeMonitors()
             p.orderOut(nil)
@@ -323,7 +323,7 @@ final class ClipboardFloatingController {
             let p = ensureExpandedPanel(frame: rect)
             p.setFrame(rect, display: true)
             p.hidesOnDeactivate = false
-            p.level = .floating
+            p.level = AirTheme.WindowPriority.popup
 
             orbPanel?.orderOut(nil)
             p.orderFrontRegardless()
@@ -371,7 +371,7 @@ final class ClipboardFloatingController {
         created.isMovableByWindowBackground = true
         created.minSize = Self.minExpandedSize
         created.maxSize = Self.maxExpandedSize
-        created.level = .floating
+        created.level = AirTheme.WindowPriority.popup
         created.isReleasedWhenClosed = false
         created.hidesOnDeactivate = false
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -399,7 +399,7 @@ final class ClipboardFloatingController {
         created.isFloatingPanel = true
         created.isMovable = true
         created.isMovableByWindowBackground = false
-        created.level = .floating
+        created.level = AirTheme.WindowPriority.popup
         created.isReleasedWhenClosed = false
         created.hidesOnDeactivate = false
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -437,7 +437,7 @@ final class ClipboardFloatingController {
             }
         }
         p.hidesOnDeactivate = false
-        p.level = .floating
+        p.level = AirTheme.WindowPriority.popup
         p.orderFrontRegardless()
         installMonitors()
     }

@@ -74,6 +74,7 @@ final class RecordingHUDState {
     var isMicrophoneEnabled = false
     var isMouseTrailEnabled = false
     var isAudioToggling = false
+    var isCollapsed = false
 }
 
 // MARK: - Serial Segment Writer (MP4 + GIF)
@@ -804,9 +805,10 @@ final class ScreenRecorder {
         border.contentView = RecordingBorderView(frame: CGRect(origin: .zero, size: border.frame.size))
         mouseEffects = MouseEffectsController(desktopRegion: desktopRegion)
 
-        let hudPanelWidth: CGFloat = isMP4 ? 525 : 457
-        let controlsRect = Self.controlsFrame(size: CGSize(width: hudPanelWidth, height: 54), around: desktopRegion, visible: visibleFrame)
+        let expandedSize = Self.expandedHUDSize(isMP4: isMP4)
+        let controlsRect = Self.controlsFrame(size: expandedSize, around: desktopRegion, visible: visibleFrame)
         controls = Self.panel(at: controlsRect)
+        controls.isMovable = true
         controls.isMovableByWindowBackground = true
         controls.hasShadow = true
 
@@ -822,12 +824,28 @@ final class ScreenRecorder {
             togglePause: { [weak self] in self?.togglePause() },
             addMarker: { [weak self] in self?.addStepMarker() },
             takeSnapshot: { [weak self] in self?.captureQuickSnapshot() },
+            toggleCollapse: { [weak self] in self?.toggleCollapsed() },
             stop: { [weak self] in self?.stopAndDeliver() },
             cancel: { [weak self] in self?.cancel() }
         )
         let host = NSHostingView(rootView: hudView)
         host.sizingOptions = []
+        host.frame = CGRect(origin: .zero, size: expandedSize)
         controls.contentView = host
+    }
+
+    func toggleCollapsed() {
+        let next = !hudState.isCollapsed
+        hudState.isCollapsed = next
+        let size = next
+            ? Self.collapsedHUDSize
+            : Self.expandedHUDSize(isMP4: options.format == .mp4)
+        AirTheme.resizeFloatingPanel(controls, to: size)
+    }
+
+    private static let collapsedHUDSize = CGSize(width: 204, height: 46)
+    private static func expandedHUDSize(isMP4: Bool) -> CGSize {
+        CGSize(width: isMP4 ? 610 : 514, height: 56)
     }
 
     func start() async throws {
@@ -1160,85 +1178,166 @@ private struct RecordingHUDView: View {
     let togglePause: () -> Void
     let addMarker: () -> Void
     let takeSnapshot: () -> Void
+    let toggleCollapse: () -> Void
     let stop: () -> Void
     let cancel: () -> Void
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        AirFloatingChrome(cornerRadius: 14, padding: 10) {
-            HStack(spacing: 7) {
-                AirLiveDot(color: state.isPaused ? AirTheme.adaptiveAmber : .red, pulsing: !state.isPaused && !state.isFinalizing)
-                Text(MediaExporter.formatShortTime(state.elapsedSeconds))
-                    .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
-                    .frame(width: 46, alignment: .leading)
-                Text(state.statusNote ?? state.phase)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        if state.isCollapsed {
+            collapsedBody
+        } else {
+            expandedBody
+        }
+    }
 
-                if state.format == .mp4 {
+    private var collapsedBody: some View {
+        AirFloatingChrome(cornerRadius: 23, padding: 7) {
+            ZStack {
+                AirWindowDragArea(onDoubleClick: toggleCollapse)
+                HStack(spacing: 7) {
+                    AirPanelDragGrip(height: 30, onDoubleClick: toggleCollapse)
+                    AirLiveDot(color: state.isPaused ? AirTheme.adaptiveAmber : .red, pulsing: !state.isPaused && !state.isFinalizing)
+                        .allowsHitTesting(false)
+                    Text(MediaExporter.formatShortTime(state.elapsedSeconds))
+                        .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(AirTheme.floatingInk(scheme))
+                        .frame(width: 46, alignment: .leading)
+                        .allowsHitTesting(false)
+
                     AirIconButton(
-                        icon: state.isSystemAudioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                        title: state.isSystemAudioEnabled ? "系统声音：录制中（点击静音）" : "系统声音：已关闭（点击开启）",
-                        isSelected: state.isSystemAudioEnabled,
-                        size: CGSize(width: 26, height: 26),
-                        action: toggleSystemAudio
+                        icon: "chevron.down.circle",
+                        title: "展开录屏控制条",
+                        size: CGSize(width: 28, height: 28),
+                        iconSize: 14,
+                        action: toggleCollapse
                     )
 
-                    AirIconButton(
-                        icon: state.isMicrophoneEnabled ? "mic.fill" : "mic.slash.fill",
-                        title: state.isMicrophoneEnabled ? "麦克风：录制中（点击静音）" : "麦克风：已关闭（点击开启）",
-                        isSelected: state.isMicrophoneEnabled,
-                        isDisabled: state.isAudioToggling,
-                        size: CGSize(width: 26, height: 26),
-                        action: toggleMicrophone
-                    )
-                }
-
-                AirIconButton(
-                    icon: "cursorarrow.motionlines",
-                    title: state.isMouseTrailEnabled ? "鼠标轨迹：已开启（点击关闭）" : "鼠标轨迹：已关闭（点击开启）",
-                    isSelected: state.isMouseTrailEnabled,
-                    size: CGSize(width: 26, height: 26),
-                    action: toggleMouseTrail
-                )
-
-                AirIconButton(
-                    icon: state.isPaused ? "play.fill" : "pause.fill",
-                    title: state.isPaused ? "恢复录制" : "暂停录制",
-                    size: CGSize(width: 26, height: 26),
-                    action: togglePause
-                )
-
-                if state.format == .mp4 {
-                    Button(action: addMarker) {
-                        HStack(spacing: 3) {
-                            Image(systemName: "flag.fill").font(.system(size: 10.5))
-                            Text("\(state.markerCount)")
-                                .font(.caption.monospacedDigit())
-                                .frame(minWidth: 12, alignment: .trailing)
-                        }
-                        .padding(.horizontal, 7)
-                        .frame(height: 26)
-                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    Button(action: stop) {
+                        Text("完成")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(Color(red: 0.84, green: 0.16, blue: 0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(AirPressButtonStyle())
-                    .help("添加步骤标记 (⌥⇧M)")
+                    .disabled(state.isFinalizing)
+                    .help("结束录屏")
                 }
+            }
+            .frame(width: 190, height: 32)
+        }
+        .fixedSize()
+    }
 
-                AirIconButton(icon: "camera", title: "抓取当前帧截图", size: CGSize(width: 26, height: 26), action: takeSnapshot)
+    private var expandedBody: some View {
+        AirFloatingChrome(cornerRadius: 15, padding: 10) {
+            ZStack {
+                AirWindowDragArea(onDoubleClick: toggleCollapse)
+                HStack(spacing: 7) {
+                    AirPanelDragGrip(height: 32, onDoubleClick: toggleCollapse)
 
-                Button("取消", action: cancel)
-                    .controlSize(.small)
+                    AirLiveDot(color: state.isPaused ? AirTheme.adaptiveAmber : .red, pulsing: !state.isPaused && !state.isFinalizing)
+                        .allowsHitTesting(false)
+                    Text(MediaExporter.formatShortTime(state.elapsedSeconds))
+                        .font(.system(size: 14.5, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(AirTheme.floatingInk(scheme))
+                        .frame(width: 48, alignment: .leading)
+                        .allowsHitTesting(false)
+                    Text(state.statusNote ?? state.phase)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.68))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .allowsHitTesting(false)
 
-                Button("完成", action: stop)
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
-                    .controlSize(.small)
+                    if state.format == .mp4 {
+                        AirIconButton(
+                            icon: state.isSystemAudioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                            title: state.isSystemAudioEnabled ? "系统声音：录制中（点击静音）" : "系统声音：已关闭（点击开启）",
+                            isSelected: state.isSystemAudioEnabled,
+                            size: CGSize(width: 30, height: 30),
+                            action: toggleSystemAudio
+                        )
+
+                        AirIconButton(
+                            icon: state.isMicrophoneEnabled ? "mic.fill" : "mic.slash.fill",
+                            title: state.isMicrophoneEnabled ? "麦克风：录制中（点击静音）" : "麦克风：已关闭（点击开启）",
+                            isSelected: state.isMicrophoneEnabled,
+                            isDisabled: state.isAudioToggling,
+                            size: CGSize(width: 30, height: 30),
+                            action: toggleMicrophone
+                        )
+                    }
+
+                    AirIconButton(
+                        icon: "cursorarrow.motionlines",
+                        title: state.isMouseTrailEnabled ? "鼠标轨迹：已开启（点击关闭）" : "鼠标轨迹：已关闭（点击开启）",
+                        isSelected: state.isMouseTrailEnabled,
+                        size: CGSize(width: 30, height: 30),
+                        action: toggleMouseTrail
+                    )
+
+                    AirIconButton(
+                        icon: state.isPaused ? "play.fill" : "pause.fill",
+                        title: state.isPaused ? "恢复录制" : "暂停录制",
+                        size: CGSize(width: 30, height: 30),
+                        action: togglePause
+                    )
+
+                    if state.format == .mp4 {
+                        Button(action: addMarker) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "flag.fill").font(.system(size: 11.5))
+                                Text("\(state.markerCount)")
+                                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                                    .frame(minWidth: 12, alignment: .trailing)
+                            }
+                            .foregroundStyle(AirTheme.floatingInk(scheme))
+                            .padding(.horizontal, 8)
+                            .frame(height: 30)
+                            .background(Color.primary.opacity(scheme == .dark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                        }
+                        .buttonStyle(AirPressButtonStyle())
+                        .help("添加步骤标记 (⌥⇧M)")
+                    }
+
+                    AirIconButton(icon: "camera", title: "抓取当前帧截图", size: CGSize(width: 30, height: 30), action: takeSnapshot)
+
+                    AirIconButton(
+                        icon: "minus",
+                        title: "收起为迷你胶囊（可拖动）",
+                        size: CGSize(width: 28, height: 30),
+                        iconSize: 13,
+                        action: toggleCollapse
+                    )
+
+                    Button(action: cancel) {
+                        Text("取消")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(AirTheme.floatingInk(scheme))
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .background(Color.primary.opacity(scheme == .dark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(AirPressButtonStyle())
+
+                    Button(action: stop) {
+                        Text("完成")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .frame(height: 30)
+                            .background(Color(red: 0.84, green: 0.16, blue: 0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(AirPressButtonStyle())
+                }
             }
             .disabled(state.isFinalizing)
-            .frame(width: state.format == .mp4 ? 505 : 437, height: 30)
+            .frame(width: state.format == .mp4 ? 590 : 494, height: 36)
         }
         .fixedSize()
     }

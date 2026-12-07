@@ -52,11 +52,11 @@
             <div class="arch-switch" role="group" aria-label="选择 Mac 芯片架构">
               <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
                 <span>Apple Silicon</span>
-                <span class="arch-switch__tag" data-arch-size="arm64">1.8 MB</span>
+                <span class="arch-switch__tag" data-arch-size="arm64">2.0 MB</span>
               </button>
               <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
                 <span>通用版 · M + Intel</span>
-                <span class="arch-switch__tag" data-arch-size="universal">3.2 MB</span>
+                <span class="arch-switch__tag" data-arch-size="universal">3.5 MB</span>
               </button>
             </div>
 
@@ -64,7 +64,7 @@
               <a
                 class="key key--primary"
                 data-download-dmg
-                href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg"
+                href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.dmg"
               >
                 <span>免费下载 <span data-arch-short>M 系列</span> DMG</span>
                 <span class="download-arrow" aria-hidden="true"></span>
@@ -76,7 +76,7 @@
                 rel="noopener"
               >GitHub 源码</a>
             </div>
-            <p class="hero__compat"><span data-version>v0.1.8</span> · macOS 14.0+ · 免费开源</p>
+            <p class="hero__compat"><span data-version>v0.1.9</span> · macOS 14.0+ · 免费开源</p>
           </div>
         </div>
 
@@ -198,8 +198,8 @@
             <div class="cap-panel__meta">H.264 + 48kHz AAC / AVAssetExportSession 无损裁剪</div>
           </div>
           <ul class="cap-points">
-            <li><strong>系统声 + 麦克风自动混音</strong><span>支持选择具体麦克风设备并在录制中动态开启/静音；双音轨自动混成单轨立体声，微信、飞书与 QuickTime 均可同时听到两种声音。</span></li>
-            <li><strong>60fps 鼠标轨迹与点击波纹</strong><span>渐隐冰川蓝光标拖尾与左蓝/右橙点击波纹通过过滤白名单精准录进视频画面，红框与控制条自动隐藏。</span></li>
+            <li><strong>可拖拽与一键折叠的悬浮控制条</strong><span>录屏控制条、滚动长截图浮窗、演示画板与实时镜像均支持任意跨屏拖动及双击/一键收起为迷你胶囊，绝不遮挡底层标签栏与操作区。</span></li>
+            <li><strong>双音轨混音与 60fps 鼠标轨迹</strong><span>系统声与麦克风自动混音为单轨立体声，60fps 冰川蓝光标拖尾与左蓝/右橙点击波纹直接入镜，停录一键 ⌘C 复制或按 ⌥⇧M 导出 Markdown 步骤稿。</span></li>
             <li><strong>暂停拼接与一键复制</strong><span>暂停或恢复录制时自动无感拼接并略过暂停段；后期交付台支持首尾无损裁剪并直接按 ⌘C 复制视频与动图文件。</span></li>
             <li><strong>⌥⇧M 图文步骤稿</strong><span>录屏期间按快捷键打标，停录自动围绕标记点提取最清晰帧，一键导出含相对图片链接的 Markdown 教程。</span></li>
           </ul>
@@ -221,15 +221,15 @@
 
         <div class="cut cap-panel" id="cap-panel-library" role="tabpanel" aria-labelledby="cap-tab-library" tabindex="0" hidden>
           <div class="cap-panel__summary">
-            <h3>多贴图、剪贴板悬浮窗与 SQLite 资料库</h3>
-            <p>截图与复制过的片段不再散落桌面。按 ⌥⇧V 呼出可拖动剪贴板悬浮窗，配合本地 SQLite 资料库按图片文字瞬间找回旧截图。</p>
-            <div class="cap-panel__meta">SQLite3 WAL / 剪贴板悬浮窗 Pin / Finder 书签重定位</div>
+            <h3>项目物料集、剪贴板悬浮窗与 SQLite 资料库</h3>
+            <p>为同一项目连续截图、标注、长截图与录屏时，一键开启「项目物料集」自动按序归集并智能命名，随时一键打包文件夹、ZIP 或图文 Markdown 清单交付。</p>
+            <div class="cap-panel__meta">SQLite3 WAL / 项目物料集自动归集 / 剪贴板悬浮窗 Pin</div>
           </div>
           <ul class="cap-points">
+            <li><strong>项目物料集（自动归集与一键打包）</strong><span>开启后截图、标注成品（自动替换初稿）、长截图、录屏与 GIF 自动按序入库；右下角缩略卡可顺手打备注，资料库内拖拽换序自动重编号，一键导出整洁目录、ZIP 与 README.md 图文清单。</span></li>
             <li><strong>剪贴板快捷悬浮窗（⌥⇧V）</strong><span>可跨屏拖动、上下左右自由缩放并一键收起成桌面小图标；支持窗口 Pin、单击复制、双击直粘，右键原地编辑、置顶防过期、合并断行、格式化 JSON 与直达链接。</span></li>
-            <li><strong>Retina 1:1 多贴图与悬停工具条</strong><span>按 ⌥⇧P 可将剪贴板图片一键贴图到桌面；悬停底部浮现微工具栏快切复制、透明度与鼠标穿透（Ghost Mode）。</span></li>
-            <li><strong>角落快捷拖拽浮窗</strong><span>复制或保存后右下角浮现 5.5 秒缩略卡，可直接把图片拖进飞书、Slack、浏览器或终端。</span></li>
-            <li><strong>文字全文检索与对比拼图</strong><span>默认保留 30 天按引用计数清理，已收藏进晾衣架的素材永不误删，支持多选 2 至 4 张图一键生成横向或网格对比拼图。</span></li>
+            <li><strong>Retina 1:1 多贴图与角落快捷拖拽卡</strong><span>按 ⌥⇧P 可将剪贴板图片一键贴图并悬停快切透明度与鼠标穿透（Ghost Mode）；右下角 5.5 秒缩略卡可直接拖进飞书、Slack、浏览器或终端。</span></li>
+            <li><strong>文字全文检索与对比拼图</strong><span>默认保留 30 天按引用计数清理，已收纳进项目物料集与晾衣架的素材永不误删，支持多选 2 至 4 张图一键生成横向或网格对比拼图。</span></li>
           </ul>
         </div>
 
@@ -336,11 +336,11 @@
           </div>
           <div class="spec-strip__item">
             <dt>安装包体积</dt>
-            <dd data-dmg-size>1.8 MB</dd>
+            <dd data-dmg-size>2.0 MB</dd>
           </div>
           <div class="spec-strip__item">
             <dt>核心单测</dt>
-            <dd>27 项通过</dd>
+            <dd>29 项通过</dd>
           </div>
         </dl>
 
@@ -448,11 +448,11 @@
           <div class="arch-switch arch-switch--graphite" role="group" aria-label="选择安装包芯片版本">
             <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
               <span>Apple Silicon · M 系列专用</span>
-              <span class="arch-switch__tag" data-arch-size="arm64">1.8 MB</span>
+              <span class="arch-switch__tag" data-arch-size="arm64">2.0 MB</span>
             </button>
             <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
               <span>通用版 · M 系列 + Intel</span>
-              <span class="arch-switch__tag" data-arch-size="universal">3.2 MB</span>
+              <span class="arch-switch__tag" data-arch-size="universal">3.5 MB</span>
             </button>
           </div>
 
@@ -460,12 +460,12 @@
             <a
               class="key key--primary"
               data-download-dmg
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg"
-            ><span>下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.8</span>）</span></a>
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.dmg"
+            ><span>下载 <span data-arch-short>M 系列</span> DMG（<span data-version>v0.1.9</span>）</span></a>
             <a
               class="key key--graphite"
               data-download-zip
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.zip"
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.zip"
             ><span>下载 <span data-arch-short>M 系列</span> ZIP</span></a>
             <a
               class="key key--graphite"
@@ -478,7 +478,7 @@
           <dl class="download-meta">
             <div>
               <dt>当前版本</dt>
-              <dd data-version>v0.1.8</dd>
+              <dd data-version>v0.1.9</dd>
             </div>
             <div>
               <dt>已选芯片版本</dt>
@@ -486,7 +486,7 @@
             </div>
             <div>
               <dt>安装包体积</dt>
-              <dd data-dmg-size>1.8 MB</dd>
+              <dd data-dmg-size>2.0 MB</dd>
             </div>
             <div>
               <dt>源码仓库</dt>
@@ -689,16 +689,16 @@
         arm64: {
           shortLabel: 'M 系列',
           fullLabel: 'Apple Silicon (M 系列 · arm64)',
-          dmgUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.dmg',
-          zipUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-arm64.zip',
-          dmgSize: '1.8 MB'
+          dmgUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.dmg',
+          zipUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.zip',
+          dmgSize: '2.0 MB'
         },
         universal: {
           shortLabel: '通用版',
           fullLabel: 'Universal (Apple Silicon + Intel)',
-          dmgUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-universal.dmg',
-          zipUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.8/CaptureAir-v0.1.8-universal.zip',
-          dmgSize: '3.2 MB'
+          dmgUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-universal.dmg',
+          zipUrl: 'https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-universal.zip',
+          dmgSize: '3.5 MB'
         }
       };
 

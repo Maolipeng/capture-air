@@ -33,7 +33,8 @@ private final class CaptureSession {
         showModeDock: Bool,
         modeDockPosition: CaptureModeDockPosition,
         visibleModeDockTabs: [QuickCaptureTab],
-        initialModeDockOriginRatio: CGPoint?
+        initialModeDockOriginRatio: CGPoint?,
+        activeProjectKitBadge: String?
     ) {
         self.snapshot = snapshot
         self.previousApp = previousApp
@@ -51,7 +52,8 @@ private final class CaptureSession {
             showModeDock: showModeDock,
             modeDockPosition: modeDockPosition,
             visibleModeDockTabs: visibleModeDockTabs,
-            initialModeDockOriginRatio: initialModeDockOriginRatio
+            initialModeDockOriginRatio: initialModeDockOriginRatio,
+            activeProjectKitBadge: activeProjectKitBadge
         )
         panel = CapturePanel(
             contentRect: snapshot.screenFrame,
@@ -107,6 +109,8 @@ final class CaptureController: NSObject {
     private(set) var isWhiteboardActive = false
     private(set) var isMirrorActive = false
     private(set) var countdownSeconds: Int?
+    private(set) var activeProjectKit: ProjectKit?
+    private(set) var recentProjectKits: [ProjectKit] = []
 
     @ObservationIgnored private var session: CaptureSession?
     @ObservationIgnored private var scrolling: ScrollingCapture?
@@ -162,7 +166,14 @@ final class CaptureController: NSObject {
             vm.onOpenFloatingClipboard = { [weak self] in
                 self?.toggleClipboardFloatingPanel()
             }
+            vm.onActiveProjectKitChanged = { [weak self] kitID in
+                self?.activateProjectKit(kitID, silent: true)
+            }
+            vm.onProjectKitsMutated = { [weak self] in
+                self?.refreshProjectKitState()
+            }
             libraryWindow = LibraryWindowController(viewModel: vm)
+            refreshProjectKitState()
 
             let floating = ClipboardFloatingController(store: store, preferences: preferences, monitor: monitor)
             floating.model.onCopyImage = { [weak self] img in try? self?.copyImageToClipboard(img) }
@@ -202,7 +213,12 @@ final class CaptureController: NSObject {
         }
 
         whiteboard.onSnapshot = { [weak self] image, scale in
-            self?.openEditor(document: ImageDocument(sourceImage: image, sourceScale: scale, sourceAppName: "演示画板"))
+            guard let self else { return }
+            let recorded = self.recordCaptureAsset(image, kind: .screenshot, appName: "演示画板")
+            self.openEditor(
+                document: ImageDocument(sourceImage: image, sourceScale: scale, sourceAppName: "演示画板"),
+                sourceAssetID: recorded.asset?.id
+            )
         }
         whiteboard.onClosed = { [weak self] in
             self?.isWhiteboardActive = false
@@ -307,7 +323,8 @@ final class CaptureController: NSObject {
                     showModeDock: preferences.showCaptureModeDock,
                     modeDockPosition: preferences.captureModeDockPosition,
                     visibleModeDockTabs: preferences.visibleCaptureModeTabs,
-                    initialModeDockOriginRatio: preferences.captureModeDockRememberDrag ? preferences.captureModeDockCustomOriginRatio : nil
+                    initialModeDockOriginRatio: preferences.captureModeDockRememberDrag ? preferences.captureModeDockCustomOriginRatio : nil,
+                    activeProjectKitBadge: activeProjectKit.map { "\($0.name) · \($0.itemCount)" }
                 )
                 connect(next)
                 session = next
@@ -375,8 +392,7 @@ final class CaptureController: NSObject {
         }
         panel.allowedContentTypes = types
         panel.allowsMultipleSelection = false
-        NSApp.activate()
-        panel.begin { [weak self] result in
+        AirTheme.presentDialog(panel) { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }
             do {
                 let image = try ImageDocument.loadNormalizedImage(from: url)
@@ -397,7 +413,68 @@ final class CaptureController: NSObject {
     }
 
     func openLibrary(tab: LibraryTab? = nil) {
+        refreshProjectKitState()
         libraryWindow?.present(tab: tab)
+    }
+
+    // MARK: - Project Material Kits (项目物料集)
+
+    func refreshProjectKitState() {
+        guard let store = libraryStore else {
+            activeProjectKit = nil
+            recentProjectKits = []
+            return
+        }
+        let kits = (try? store.fetchProjectKits(includeArchived: false)) ?? []
+        recentProjectKits = kits
+        if let activeID = preferences.activeProjectKitID {
+            if let match = kits.first(where: { $0.id == activeID }) {
+                activeProjectKit = match
+            } else {
+                preferences.activeProjectKitID = nil
+                activeProjectKit = nil
+            }
+        } else {
+            activeProjectKit = nil
+        }
+    }
+
+    func activateProjectKit(_ id: UUID?, silent: Bool = false) {
+        preferences.activeProjectKitID = id
+        refreshProjectKitState()
+        libraryWindow?.reloadIfVisible()
+        guard !silent else { return }
+        if let kit = activeProjectKit {
+            showToast("已开启物料集「\(kit.name)」，截图与录屏将自动归集")
+        } else {
+            showToast("已暂停项目物料自动归集")
+        }
+    }
+
+    func promptCreateProjectKit() {
+        guard let store = libraryStore else { return }
+        let alert = NSAlert()
+        alert.messageText = "新建项目物料集"
+        alert.informativeText = "开启后，后续所有截图、标注成品、长截图与录屏都将自动按序归集并智能命名，随时一键打包交付。"
+        alert.addButton(withTitle: "创建并开始采集")
+        alert.addButton(withTitle: "取消")
+
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        input.placeholderString = "例如：登录页改版 / v0.1.9发版物料"
+        let df = DateFormatter()
+        df.dateFormat = "MMdd"
+        input.stringValue = "项目物料-\(df.string(from: .now))"
+        alert.accessoryView = input
+        alert.window.initialFirstResponder = input
+
+        if AirTheme.runAlert(alert) == .alertFirstButtonReturn {
+            let name = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return }
+            if let created = try? store.createProjectKit(name: name) {
+                activateProjectKit(created.id)
+                libraryWindow?.reloadIfVisible()
+            }
+        }
     }
 
     func syncClipboardMonitoring() {
@@ -430,11 +507,13 @@ final class CaptureController: NSObject {
             window.title = "拾屏设置"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            AirTheme.styleWindow(window, unifiedToolbar: false, level: AirTheme.WindowPriority.popup)
             window.center()
             settingsWindow = window
         }
-        NSApp.activate()
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        if let settingsWindow {
+            AirTheme.presentWindow(settingsWindow, level: AirTheme.WindowPriority.popup)
+        }
     }
 
     func completeScrollFromMenu() {
@@ -766,8 +845,12 @@ final class CaptureController: NSObject {
                     sourceAppName: appName,
                     sourceAppVersion: appVersion
                 )
-                _ = self.recordHistoryAssetIfEnabled(image, kind: .scrolling, appName: appName)
-                self.openEditor(document: doc, title: "拾屏 · 滚动长截图（\(image.width) × \(image.height) px）")
+                let recorded = self.recordCaptureAsset(image, kind: .scrolling, appName: appName)
+                self.openEditor(
+                    document: doc,
+                    title: "拾屏 · 滚动长截图（\(image.width) × \(image.height) px）",
+                    sourceAssetID: recorded.asset?.id
+                )
             } catch {
                 // Progress panel retains accepted segments so user can retry or undo.
             }
@@ -838,10 +921,10 @@ final class CaptureController: NSObject {
         win.title = format == .gif ? "录制 GIF 设置" : "屏幕录制设置"
         win.styleMask = [.titled, .closable]
         win.isReleasedWhenClosed = false
+        AirTheme.styleWindow(win, unifiedToolbar: false, level: AirTheme.WindowPriority.popup)
         win.center()
         recordSetupWindow = win
-        NSApp.activate()
-        win.makeKeyAndOrderFront(nil)
+        AirTheme.presentWindow(win, level: AirTheme.WindowPriority.popup)
     }
 
     private func launchRecording(
@@ -868,6 +951,7 @@ final class CaptureController: NSObject {
                 rec.onSnapshot = { [weak self] img in
                     guard let self else { return }
                     try? self.copyImageToClipboard(img)
+                    _ = self.recordCaptureAsset(img, kind: .screenshot, appName: previousApp?.localizedName)
                     self.showToast("已截取当前录制帧并复制到剪贴板")
                 }
                 rec.onAudioStateChanged = { [weak self] in
@@ -891,13 +975,23 @@ final class CaptureController: NSObject {
                     self.isRecordingSystemAudioOn = false
                     self.isRecordingMicrophoneOn = false
                     self.isRecordingMouseTrailOn = false
+                    let autoCollectedAssetID = self.autoCollectRecordedMediaIntoActiveKit(media)
+                    var trackedVideoAssetID = autoCollectedAssetID
                     self.recordingStudio.open(media: media) { [weak self] url, w, h, dur, thumb, app in
                         guard let self, let store = self.libraryStore else { return }
                         let title = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: app)
-                        _ = try? store.recordVideoAsset(
+                        if let asset = try? store.recordVideoAsset(
                             sourceURL: url, title: title, width: w, height: h,
                             durationSeconds: dur, sourceApp: app, thumbnailImage: thumb
-                        )
+                        ) {
+                            if let kit = self.activeProjectKit {
+                                _ = try? store.addAssetToProjectKit(
+                                    kitID: kit.id, assetID: asset.id, replacingAssetID: trackedVideoAssetID
+                                )
+                                trackedVideoAssetID = asset.id
+                                self.refreshProjectKitState()
+                            }
+                        }
                         self.libraryWindow?.reloadIfVisible()
                     }
                 }
@@ -956,16 +1050,22 @@ final class CaptureController: NSObject {
                 if preferences.copyAlsoSaves {
                     savedURL = quickSaveImage(rendered, format: .png, appName: document.sourceAppName)
                 }
-                let recorded = recordHistoryAssetIfEnabled(rendered, kind: .screenshot, appName: document.sourceAppName)
+                let recorded = recordCaptureAsset(rendered, kind: .screenshot, appName: document.sourceAppName)
                 finish()
-                presentQuickOverlayIfEnabled(image: rendered, document: document, fileURL: savedURL, asset: recorded, subtitle: "已复制 · 拖动可发送")
+                presentQuickOverlayIfEnabled(
+                    image: rendered, document: document, fileURL: savedURL,
+                    asset: recorded.asset, kitItem: recorded.kitItem, subtitle: "已复制 · 拖动可发送"
+                )
 
             case .quickSave:
                 let rendered = try document.renderComposite(scale: preferences.saveScale)
                 if let url = quickSaveImage(rendered, format: .png, appName: document.sourceAppName) {
-                    let recorded = recordHistoryAssetIfEnabled(rendered, kind: .screenshot, appName: document.sourceAppName)
+                    let recorded = recordCaptureAsset(rendered, kind: .screenshot, appName: document.sourceAppName)
                     finish()
-                    presentQuickOverlayIfEnabled(image: rendered, document: document, fileURL: url, asset: recorded, subtitle: "已保存 · 拖动可发送")
+                    presentQuickOverlayIfEnabled(
+                        image: rendered, document: document, fileURL: url,
+                        asset: recorded.asset, kitItem: recorded.kitItem, subtitle: "已保存 · 拖动可发送"
+                    )
                 } else {
                     session.canvas.show("无法写入预设目录，请改用另存为。")
                 }
@@ -977,13 +1077,19 @@ final class CaptureController: NSObject {
             case .pin:
                 let rendered = try document.renderComposite(scale: .original2x)
                 let point = NSEvent.mouseLocation
-                _ = recordHistoryAssetIfEnabled(rendered, kind: .screenshot, appName: document.sourceAppName)
+                _ = recordCaptureAsset(rendered, kind: .screenshot, appName: document.sourceAppName)
                 finish()
                 pins.addPin(image: rendered, scale: document.sourceScale, near: point)
 
             case .openEditor:
+                let draftAssetID: UUID?
+                if activeProjectKit != nil, let rendered = try? document.renderComposite(scale: .original2x) {
+                    draftAssetID = recordCaptureAsset(rendered, kind: .screenshot, appName: document.sourceAppName).asset?.id
+                } else {
+                    draftAssetID = nil
+                }
                 finish(restorePreviousApp: false)
-                openEditor(document: document)
+                openEditor(document: document, sourceAssetID: draftAssetID)
 
             case .recognizeText:
                 let clean = try document.renderForAnalysis()
@@ -1025,18 +1131,34 @@ final class CaptureController: NSObject {
         }
     }
 
-    func openEditor(document: ImageDocument, title: String = "拾屏 · 图片编辑器") {
+    func openEditor(document: ImageDocument, title: String = "拾屏 · 图片编辑器", sourceAssetID: UUID? = nil) {
+        var trackedKitAssetID = sourceAssetID
+        let syncEditedToKit: (CGImage) -> Void = { [weak self] img in
+            guard let self, self.activeProjectKit != nil else { return }
+            let result = self.recordCaptureAsset(
+                img,
+                kind: .screenshot,
+                appName: document.sourceAppName,
+                replacingKitAssetID: trackedKitAssetID
+            )
+            if let newID = result.asset?.id {
+                trackedKitAssetID = newID
+            }
+        }
         let model = ImageEditorModel(
             document: document,
             defaultScale: preferences.copyScale,
             onCopyImage: { [weak self] img in
                 try? self?.copyImageToClipboard(img)
+                syncEditedToKit(img)
             },
             onPinImage: { [weak self] img, scale in
                 self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
             },
             onQuickSave: { [weak self] img, format, appName in
-                self?.quickSaveImage(img, format: format, appName: appName)
+                let url = self?.quickSaveImage(img, format: format, appName: appName)
+                if url != nil { syncEditedToKit(img) }
+                return url
             },
             onRecognize: { [weak self] img in
                 self?.ocrPanel.presentForImage(img)
@@ -1058,6 +1180,9 @@ final class CaptureController: NSObject {
             },
             onToolColorChanged: { [weak self] tool, color in
                 self?.preferences.setPreferredColor(color, for: tool)
+            },
+            onDidExportImage: { img in
+                syncEditedToKit(img)
             }
         )
         editorManager.open(model: model, title: title)
@@ -1084,12 +1209,78 @@ final class CaptureController: NSObject {
         clipboardMonitor?.ignoreCurrentChangeCount()
     }
 
-    private func recordHistoryAssetIfEnabled(_ image: CGImage, kind: AssetKind, appName: String?) -> LibraryAsset? {
-        guard preferences.historyEnabled, let store = libraryStore else { return nil }
+    private func recordCaptureAsset(
+        _ image: CGImage,
+        kind: AssetKind,
+        appName: String?,
+        replacingKitAssetID: UUID? = nil
+    ) -> (asset: LibraryAsset?, kitItem: ProjectKitItem?) {
+        guard (preferences.historyEnabled || activeProjectKit != nil), let store = libraryStore else {
+            return (nil, nil)
+        }
         let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
-        let asset = try? store.recordImageAsset(image: image, kind: kind, title: title, sourceApp: appName)
+        guard let asset = try? store.recordImageAsset(image: image, kind: kind, title: title, sourceApp: appName) else {
+            return (nil, nil)
+        }
+        var kitItem: ProjectKitItem?
+        if let kit = activeProjectKit {
+            kitItem = try? store.addAssetToProjectKit(
+                kitID: kit.id,
+                assetID: asset.id,
+                replacingAssetID: replacingKitAssetID
+            )
+            refreshProjectKitState()
+        }
         libraryWindow?.reloadIfVisible()
-        return asset
+        return (asset, kitItem)
+    }
+
+    private func recordHistoryAssetIfEnabled(_ image: CGImage, kind: AssetKind, appName: String?) -> LibraryAsset? {
+        recordCaptureAsset(image, kind: kind, appName: appName).asset
+    }
+
+    private func autoCollectRecordedMediaIntoActiveKit(_ media: RecordedMedia) -> UUID? {
+        guard let kit = activeProjectKit, let store = libraryStore else { return nil }
+        switch media.payload {
+        case .mp4(let url, let duration, let width, let height, _):
+            let title = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: media.sourceAppName)
+            guard let asset = try? store.recordVideoAsset(
+                sourceURL: url, title: title, width: width, height: height,
+                durationSeconds: duration, sourceApp: media.sourceAppName, thumbnailImage: media.thumbnail
+            ) else { return nil }
+            _ = try? store.addAssetToProjectKit(kitID: kit.id, assetID: asset.id)
+            refreshProjectKitState()
+            libraryWindow?.reloadIfVisible()
+            showToast("录屏已自动归入「\(kit.name)」")
+            return asset.id
+
+        case .gif(let frames, let width, let height):
+            guard !frames.isEmpty else { return nil }
+            let kitID = kit.id
+            let kitName = kit.name
+            let appName = media.sourceAppName
+            let thumb = media.thumbnail ?? frames.first?.image
+            Task.detached(priority: .utility) {
+                guard let data = try? MediaExporter.encodeGIF(frames: frames, maxLongEdge: 960, loopCount: 0) else { return }
+                let tmp = FileManager.default.temporaryDirectory.appending(path: "capture-air-kit-\(UUID().uuidString).gif")
+                defer { try? FileManager.default.removeItem(at: tmp) }
+                guard (try? data.write(to: tmp, options: .atomic)) != nil else { return }
+                await MainActor.run { [weak self] in
+                    guard let self, let store = self.libraryStore else { return }
+                    let title = ImageDocument.formatFilename(template: "拾屏动图-{date}-{time}", appName: appName)
+                    if let asset = try? store.recordVideoAsset(
+                        sourceURL: tmp, title: title, width: width, height: height,
+                        durationSeconds: Double(frames.count) / 10.0, sourceApp: appName, thumbnailImage: thumb
+                    ) {
+                        _ = try? store.addAssetToProjectKit(kitID: kitID, assetID: asset.id)
+                        self.refreshProjectKitState()
+                        self.libraryWindow?.reloadIfVisible()
+                        self.showToast("GIF 已自动归入「\(kitName)」")
+                    }
+                }
+            }
+            return nil
+        }
     }
 
     private func presentQuickOverlayIfEnabled(
@@ -1097,6 +1288,7 @@ final class CaptureController: NSObject {
         document: ImageDocument,
         fileURL: URL?,
         asset: LibraryAsset?,
+        kitItem: ProjectKitItem? = nil,
         subtitle: String
     ) {
         guard preferences.quickOverlayEnabled else {
@@ -1116,11 +1308,28 @@ final class CaptureController: NSObject {
             dragURL = temp
         }
 
+        let kitContext: QuickOverlayKitContext? = {
+            guard let kit = activeProjectKit, let kitItem, let store = libraryStore else { return nil }
+            let position = max(1, kit.itemCount)
+            return QuickOverlayKitContext(
+                kitName: kit.name,
+                position: position,
+                onSaveLabel: { [weak self] newLabel in
+                    try? store.updateProjectKitItem(id: kitItem.id, label: newLabel, note: kitItem.note)
+                    self?.libraryWindow?.reloadIfVisible()
+                    var updatedItem = kitItem
+                    updatedItem.label = newLabel
+                    return ProjectKitExporter.formatFilename(kit: kit, item: updatedItem, position: position)
+                }
+            )
+        }()
+
         quickOverlay.present(
             image: image,
             fileURL: dragURL,
             subtitle: subtitle,
-            onEdit: { [weak self] in self?.openEditor(document: document) },
+            kitContext: kitContext,
+            onEdit: { [weak self] in self?.openEditor(document: document, sourceAssetID: asset?.id) },
             onPin: { [weak self] in self?.pins.addPin(image: image, scale: document.sourceScale, near: NSEvent.mouseLocation) },
             onStash: { [weak self] in
                 guard let self, let store = self.libraryStore else { return }
@@ -1175,7 +1384,7 @@ final class CaptureController: NSObject {
         panel.canCreateDirectories = true
         session.savePanel = panel
         session.panel.orderOut(nil)
-        panel.begin { [weak self, weak session] result in
+        AirTheme.presentDialog(panel) { [weak self, weak session] result in
             guard let self, let session, self.session === session else { return }
             defer { session.savePanel = nil }
 
@@ -1223,7 +1432,8 @@ final class CaptureController: NSObject {
             p.isOpaque = false
             p.hasShadow = true
             p.ignoresMouseEvents = true
-            p.level = .statusBar
+            p.hidesOnDeactivate = false
+            p.level = AirTheme.WindowPriority.hud
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             countdownPanel = p
             return p
@@ -1270,7 +1480,8 @@ final class CaptureController: NSObject {
             p.isOpaque = false
             p.hasShadow = true
             p.ignoresMouseEvents = true
-            p.level = .statusBar
+            p.hidesOnDeactivate = false
+            p.level = AirTheme.WindowPriority.hud
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             toastPanel = p
             return p
@@ -1309,8 +1520,7 @@ final class CaptureController: NSObject {
         alert.informativeText = "请在系统设置的「隐私与安全性」中允许拾屏录制屏幕。授权后重新发起截图，若系统提示退出，请重新打开拾屏。"
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
-        NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { openPermissionSettings() }
+        if AirTheme.runAlert(alert) == .alertFirstButtonReturn { openPermissionSettings() }
         return false
     }
 
@@ -1320,7 +1530,6 @@ final class CaptureController: NSObject {
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: "好")
-        NSApp.activate()
-        alert.runModal()
+        AirTheme.runAlert(alert)
     }
 }

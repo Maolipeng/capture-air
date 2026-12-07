@@ -156,7 +156,7 @@ final class SuperActionsViewModel {
         }
         panel.allowedContentTypes = types
         panel.allowsMultipleSelection = false
-        panel.begin { [weak self] res in
+        AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let url = panel.url else { return }
             self.loadImage(from: url)
         }
@@ -217,12 +217,13 @@ final class SuperActionsWindowController {
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.isReleasedWhenClosed = false
             win.setContentSize(NSSize(width: 900, height: 600))
-            AirTheme.styleWindow(win, unifiedToolbar: true)
+            AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.workspace)
             win.center()
             window = win
         }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        if let window {
+            AirTheme.presentWindow(window, level: AirTheme.WindowPriority.workspace)
+        }
     }
 }
 

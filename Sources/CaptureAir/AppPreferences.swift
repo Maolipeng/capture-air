@@ -187,6 +187,15 @@ final class AppPreferences {
         didSet { defaults.set(toolColors, forKey: "annotationToolColorsV1") }
     }
 
+    var activeProjectKitIDString: String {
+        didSet { defaults.set(activeProjectKitIDString, forKey: "activeProjectKitID") }
+    }
+
+    var activeProjectKitID: UUID? {
+        get { UUID(uuidString: activeProjectKitIDString) }
+        set { activeProjectKitIDString = newValue?.uuidString ?? "" }
+    }
+
     @ObservationIgnored private var lastSelections: [String: CGRect] = [:]
 
     init() {
@@ -222,6 +231,7 @@ final class AppPreferences {
         recordShowMouseTrail = defaults.bool(forKey: "recordShowMouseTrail")
         recordCountdownSeconds = defaults.object(forKey: "recordCountdownSeconds") as? Int ?? 3
         toolColors = defaults.dictionary(forKey: "annotationToolColorsV1") as? [String: String] ?? [:]
+        activeProjectKitIDString = defaults.string(forKey: "activeProjectKitID") ?? ""
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 

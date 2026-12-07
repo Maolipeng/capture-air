@@ -196,13 +196,14 @@ final class OCRPanelController {
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.isReleasedWhenClosed = false
             win.setContentSize(NSSize(width: 820, height: 550))
-            AirTheme.styleWindow(win, unifiedToolbar: true)
+            AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.popup)
             win.center()
             window = win
         }
         window?.title = title
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        if let window {
+            AirTheme.presentWindow(window, level: AirTheme.WindowPriority.popup)
+        }
     }
 }
 
@@ -401,7 +402,7 @@ private struct OCRAndTranslateView: View {
         alert.informativeText = url.absoluteString
         alert.addButton(withTitle: "在浏览器打开")
         alert.addButton(withTitle: "取消")
-        if alert.runModal() == .alertFirstButtonReturn {
+        if AirTheme.runAlert(alert) == .alertFirstButtonReturn {
             NSWorkspace.shared.open(url)
         }
     }
@@ -411,7 +412,7 @@ private struct OCRAndTranslateView: View {
         panel.title = "导出识别文本"
         panel.allowedContentTypes = [.plainText]
         panel.nameFieldStringValue = "拾屏识别文本.txt"
-        panel.begin { res in
+        AirTheme.presentDialog(panel) { res in
             guard res == .OK, let url = panel.url else { return }
             try? Data(text.utf8).write(to: url, options: .atomic)
         }
