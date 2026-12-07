@@ -1353,19 +1353,28 @@ struct RecordingSetupView: View {
 
     @State private var microphones: [AudioInputDevice] = AudioInputDevice.availableMicrophones()
     @State private var micAuthStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: options.format == .gif ? "photo.stack" : "record.circle.fill")
-                    .foregroundStyle(options.format == .gif ? AirTheme.glacialBlue : .red)
-                    .font(.system(size: 24, weight: .semibold))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(options.format == .gif ? "准备录制 GIF" : "屏幕录制控制台")
-                        .font(.system(size: 15, weight: .semibold))
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill((options.format == .gif ? AirTheme.glacialBlue : Color.red).opacity(0.14))
+                        .frame(width: 40, height: 40)
+                    Image(systemName: options.format == .gif ? "photo.stack" : "record.circle.fill")
+                        .foregroundStyle(options.format == .gif ? AirTheme.glacialBlue : .red)
+                        .font(.system(size: 20, weight: .semibold))
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(options.format == .gif ? "准备录制 GIF 动图" : "屏幕录制控制台")
+                        .font(AirType.windowTitle)
                     Text(targetSummary)
-                        .font(.caption)
+                        .font(AirType.captionMedium.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(AirTheme.trayFill(scheme), in: Capsule())
                 }
                 Spacer()
             }

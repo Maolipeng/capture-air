@@ -20,6 +20,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private enum Drag {
         case select(CGPoint)
         case move(CGPoint, CGRect)
+        case moveLayer(startPixel: CGPoint, original: AnnotationLayer)
         case resize(handle: HandleKind, original: CGRect)
         case mark(startPixel: CGPoint, points: [CGPoint])
         case measure(start: CGPoint, end: CGPoint)
@@ -44,8 +45,16 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     var onModeDockOriginRatioChanged: ((CGPoint) -> Void)?
     var resolveToolColor: ((AnnotationTool) -> AnnotationColor)?
     var onToolColorChanged: ((AnnotationTool, AnnotationColor) -> Void)?
+    var onGlobalSelectionChanged: ((CGRect?) -> Void)?
+    var onGlobalSelectionFinished: ((CGRect, Bool, Bool) -> Bool)?
+    var onSingleScreenEditingBegan: (() -> Void)?
+    var onModeSynced: ((QuickCaptureSwitchAction) -> Void)?
 
     private var toolbarHosting: NSHostingView<CaptureToolbar>?
+
+    private let screenFrame: CGRect
+    private var globalDragStart: CGPoint?
+    private var externalGlobalSelection: CGRect?
 
     private var selectsScrollRegion: Bool
     private var recordRegionFormat: RecordingFormat?
@@ -62,6 +71,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var selection: CGRect?
     private var hoveredWindow: WindowTarget?
     private var previewLayer: AnnotationLayer?
+    private var selectedLayerID: UUID?
     private var pendingSuggestions: [RedactionSuggestion] = []
     private var drag: Drag?
     private var tracking: NSTrackingArea?
@@ -110,6 +120,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         activeProjectKitBadge: String? = nil
     ) {
         let frame = CGRect(origin: .zero, size: snapshot.screenFrame.size)
+        self.screenFrame = snapshot.screenFrame
         self.desktopImage = NSImage(cgImage: snapshot.image, size: frame.size)
         self.sourceViewRect = frame
         self.document = ImageDocument(
@@ -254,6 +265,42 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         positionModeDock()
     }
 
+    private var allowsCrossScreenDrag: Bool {
+        !selectsScrollRegion && recordRegionFormat == nil && !selectsMirrorRegion && !selectsMirrorWindow
+    }
+
+    /// Receives a live cross-screen selection rectangle in AppKit global coordinates from a sibling display.
+    func setExternalGlobalSelection(_ globalRect: CGRect?) {
+        guard let globalRect else {
+            if externalGlobalSelection != nil {
+                externalGlobalSelection = nil
+                needsDisplay = true
+            }
+            return
+        }
+        let inter = screenFrame.intersection(globalRect.standardized)
+        if inter.isNull || inter.width < 1 || inter.height < 1 {
+            if externalGlobalSelection != nil {
+                externalGlobalSelection = nil
+                needsDisplay = true
+            }
+            return
+        }
+        // Convert AppKit global bottom-left rect into this canvas's flipped top-left coordinates.
+        externalGlobalSelection = CGRect(
+            x: inter.minX - screenFrame.minX,
+            y: screenFrame.maxY - inter.maxY,
+            width: inter.width,
+            height: inter.height
+        )
+        needsDisplay = true
+    }
+
+    /// Synchronizes capture mode initiated from the dock on another connected display.
+    func applySyncedMode(_ action: QuickCaptureSwitchAction) {
+        switchMode(action, broadcast: false)
+    }
+
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {
@@ -269,7 +316,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             return
         }
 
-        let outline = stage == .choosingWindow || stage == .loadingWindow ? hoveredWindow?.rect : selection
+        let outline = stage == .choosingWindow || stage == .loadingWindow ? hoveredWindow?.rect : (selection ?? externalGlobalSelection)
         let mask = CGMutablePath()
         mask.addRect(bounds)
         if let outline { mask.addRect(outline) }
@@ -405,6 +452,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         for layer in allLayers {
             if case .stepNumber = layer.shape { stepCounter += 1 }
             ImageDocument.draw(layer: layer, stepIndex: stepCounter, in: context, sourceImage: document.sourceImage)
+            if layer.id == selectedLayerID {
+                context.saveGState()
+                context.setStrokeColor(CGColor(srgbRed: 0.15, green: 0.56, blue: 1.0, alpha: 0.95))
+                context.setLineWidth(max(2.5, 2.0 * document.sourceScale))
+                context.setLineDash(phase: 0, lengths: [8 * document.sourceScale, 5 * document.sourceScale])
+                context.stroke(layer.boundingBox.insetBy(dx: -4, dy: -4))
+                context.restoreGState()
+            }
         }
         context.restoreGState()
     }
@@ -607,6 +662,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         switch stage {
         case .selecting:
             drag = .select(point)
+            globalDragStart = allowsCrossScreenDrag ? NSEvent.mouseLocation : nil
             selection = CGRect(origin: point, size: .zero)
         case .choosingWindow:
             updateHoveredWindow(at: point)
@@ -633,17 +689,42 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             } else if selection.contains(point) {
                 switch toolbarState.tool {
                 case .move:
-                    drag = .move(point, selection)
-                case .text:
+                    let px = toPixel(point)
+                    if let hit = document.state.layers.reversed().first(where: { $0.hitTest(px, tolerance: 14 * document.sourceScale) }) {
+                        selectedLayerID = hit.id
+                        toolbarState.hasSelectedLayer = true
+                        toolbarState.color = hit.color
+                        drag = .moveLayer(startPixel: px, original: hit)
+                    } else {
+                        selectedLayerID = nil
+                        toolbarState.hasSelectedLayer = false
+                        drag = .move(point, selection)
+                    }
+                case .text, .callout:
+                    selectedLayerID = nil
+                    toolbarState.hasSelectedLayer = false
                     beginText(at: point)
                 case .stepNumber:
+                    selectedLayerID = nil
+                    toolbarState.hasSelectedLayer = false
                     let layer = AnnotationLayer(
                         shape: .stepNumber(toPixel(point)),
                         color: toolbarState.color,
                         strokeWidth: currentPixelStrokeWidth
                     )
                     document.appendLayer(layer)
+                case .stamp:
+                    selectedLayerID = nil
+                    toolbarState.hasSelectedLayer = false
+                    let layer = AnnotationLayer(
+                        shape: .stamp(kind: toolbarState.stampKind, center: toPixel(point)),
+                        color: toolbarState.color,
+                        strokeWidth: currentPixelStrokeWidth
+                    )
+                    document.appendLayer(layer)
                 default:
+                    selectedLayerID = nil
+                    toolbarState.hasSelectedLayer = false
                     let startPx = toPixel(point)
                     drag = .mark(startPixel: startPx, points: [startPx])
                 }
@@ -663,6 +744,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 window?.makeFirstResponder(self)
             }
             drag = .select(pt)
+            globalDragStart = allowsCrossScreenDrag ? NSEvent.mouseLocation : nil
             selection = CGRect(origin: pt, size: .zero)
             refresh()
             return
@@ -675,9 +757,21 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         let pt = convert(event.locationInWindow, from: nil)
         mousePosition = pt
         updateDrag(to: pt)
+        let pendingGlobalStart = globalDragStart
+        globalDragStart = nil
         switch drag {
         case .select:
+            if allowsCrossScreenDrag, let gStart = pendingGlobalStart {
+                let globalRect = CGRect(spanning: gStart, NSEvent.mouseLocation)
+                onGlobalSelectionChanged?(nil)
+                if globalRect.width >= 6, globalRect.height >= 6,
+                   onGlobalSelectionFinished?(globalRect, selectsOCRRegion, selectsSilentOCRRegion) == true {
+                    self.drag = nil
+                    return
+                }
+            }
             if let selection, selection.width >= 6, selection.height >= 6 {
+                onSingleScreenEditingBegan?()
                 if selectsScrollRegion {
                     self.selection = nil
                     if selection.width >= 48, selection.height >= 64 {
@@ -717,7 +811,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             if let previewLayer {
                 document.appendLayer(previewLayer)
             }
-        case .move, .resize, .measure:
+        case .move, .moveLayer, .resize, .measure:
             break
         }
 
@@ -734,6 +828,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 return
             }
             cancelOperation(nil)
+            return
+        }
+
+        if (event.keyCode == 51 || event.keyCode == 117), stage == .editing, !editingText, let selID = selectedLayerID {
+            document.removeLayer(id: selID)
+            selectedLayerID = nil
+            toolbarState.hasSelectedLayer = false
+            refresh()
             return
         }
 
@@ -907,9 +1009,29 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         let bounded = sourceViewRect.clampedPoint(point)
         switch drag {
         case .select(let start):
-            selection = CGRect(spanning: start, bounded)
+            if allowsCrossScreenDrag, let gStart = globalDragStart {
+                let globalRect = CGRect(spanning: gStart, NSEvent.mouseLocation)
+                let inter = screenFrame.intersection(globalRect)
+                if !inter.isNull && inter.width >= 1 && inter.height >= 1 {
+                    selection = CGRect(
+                        x: inter.minX - screenFrame.minX,
+                        y: screenFrame.maxY - inter.maxY,
+                        width: inter.width,
+                        height: inter.height
+                    )
+                } else {
+                    selection = CGRect(spanning: start, bounded)
+                }
+                onGlobalSelectionChanged?(globalRect)
+            } else {
+                selection = CGRect(spanning: start, bounded)
+            }
         case .move(let start, let rect):
             selection = moved(rect, dx: point.x - start.x, dy: point.y - start.y)
+        case .moveLayer(let startPixel, let original):
+            let endPixel = toPixel(bounded)
+            let movedLayer = original.translated(dx: endPixel.x - startPixel.x, dy: endPixel.y - startPixel.y)
+            document.updateLayer(movedLayer)
         case .resize(let handle, let orig):
             selection = resized(orig, handle: handle, to: bounded)
         case .measure(let start, _):
@@ -920,13 +1042,35 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             guard let selection else { return }
             let clampedView = selection.clampedPoint(point)
             let endPixel = toPixel(clampedView)
-            let rectPixel = CGRect(spanning: startPixel, endPixel)
+            let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+            let rectPixel: CGRect = {
+                if shiftHeld && (toolbarState.tool == .rectangle || toolbarState.tool == .ellipse) {
+                    let dx = endPixel.x - startPixel.x
+                    let dy = endPixel.y - startPixel.y
+                    let side = max(abs(dx), abs(dy))
+                    let target = CGPoint(x: startPixel.x + (dx >= 0 ? side : -side), y: startPixel.y + (dy >= 0 ? side : -side))
+                    return CGRect(spanning: startPixel, target)
+                }
+                return CGRect(spanning: startPixel, endPixel)
+            }()
+            let snappedEnd: CGPoint = {
+                guard shiftHeld && (toolbarState.tool == .line || toolbarState.tool == .arrow) else { return endPixel }
+                let dx = endPixel.x - startPixel.x
+                let dy = endPixel.y - startPixel.y
+                let dist = hypot(dx, dy)
+                let angle = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4)
+                return CGPoint(x: startPixel.x + cos(angle) * dist, y: startPixel.y + sin(angle) * dist)
+            }()
             let shape: AnnotationLayer.Shape?
             switch toolbarState.tool {
             case .arrow:
-                shape = hypot(rectPixel.width, rectPixel.height) >= 6 ? .arrow(start: startPixel, tip: endPixel) : nil
+                shape = hypot(snappedEnd.x - startPixel.x, snappedEnd.y - startPixel.y) >= 6 ? .arrow(start: startPixel, tip: snappedEnd) : nil
+            case .line:
+                shape = hypot(snappedEnd.x - startPixel.x, snappedEnd.y - startPixel.y) >= 6 ? .line(start: startPixel, end: snappedEnd) : nil
             case .rectangle:
                 shape = rectPixel.width >= 4 && rectPixel.height >= 4 ? .rectangle(rectPixel) : nil
+            case .ellipse:
+                shape = rectPixel.width >= 4 && rectPixel.height >= 4 ? .ellipse(rectPixel) : nil
             case .spotlight:
                 shape = rectPixel.width >= 8 && rectPixel.height >= 8 ? .spotlight(rectPixel) : nil
             case .loupe:
@@ -935,6 +1079,9 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     ? .loupe(center: startPixel, radius: radius, magnification: 2.0) : nil
             case .solidRedact:
                 shape = rectPixel.width >= 4 && rectPixel.height >= 4 ? .solidRedact(rectPixel) : nil
+            case .blur:
+                shape = rectPixel.width >= 4 && rectPixel.height >= 4
+                    ? .blur(rect: rectPixel, radius: max(10, 9 * document.sourceScale)) : nil
             case .mosaic:
                 shape = rectPixel.width >= 4 && rectPixel.height >= 4
                     ? .mosaic(rect: rectPixel, blockSize: max(12, 11 * document.sourceScale)) : nil
@@ -950,7 +1097,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     self.drag = .mark(startPixel: startPixel, points: points)
                 }
                 shape = points.count >= 2 ? .highlighter(points) : nil
-            case .move, .text, .stepNumber:
+            case .move, .text, .callout, .stepNumber, .stamp:
                 shape = nil
             }
             previewLayer = shape.map {
@@ -1013,11 +1160,16 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             y: min(max(8, point.y), bounds.maxY - fieldHeight - 8)
         )
         let field = NSTextField(frame: CGRect(origin: clampedOrigin, size: CGSize(width: fieldWidth, height: fieldHeight)))
-        field.placeholderString = "输入文字，回车确认"
+        field.placeholderString = toolbarState.tool == .callout ? "输入批注标签，回车确认" : "输入文字，回车确认"
         field.font = .systemFont(ofSize: displayFontSize, weight: .semibold)
-        field.textColor = toolbarState.color.nsColor
+        if toolbarState.tool == .callout {
+            field.textColor = (toolbarState.color == .white || toolbarState.color == .yellow) ? .black : .white
+            field.backgroundColor = toolbarState.color.nsColor
+        } else {
+            field.textColor = toolbarState.color.nsColor
+            field.backgroundColor = NSColor.black.withAlphaComponent(0.35)
+        }
         field.drawsBackground = true
-        field.backgroundColor = NSColor.black.withAlphaComponent(0.35)
         field.isBezeled = false
         field.focusRingType = .none
         field.delegate = self
@@ -1039,8 +1191,11 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         window?.makeFirstResponder(self)
         field.removeFromSuperview()
         if commit && !value.isEmpty {
+            let shape: AnnotationLayer.Shape = toolbarState.tool == .callout
+                ? .callout(content: value, origin: origin, fontSize: currentPixelFontSize)
+                : .text(content: value, origin: origin, fontSize: currentPixelFontSize)
             let layer = AnnotationLayer(
-                shape: .text(content: value, origin: origin, fontSize: currentPixelFontSize),
+                shape: shape,
                 color: toolbarState.color,
                 strokeWidth: currentPixelStrokeWidth
             )
@@ -1116,16 +1271,40 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         switch action {
         case .tool(let tool):
             toolbarState.tool = tool
+            if tool != .move {
+                selectedLayerID = nil
+                toolbarState.hasSelectedLayer = false
+            }
             if tool.supportsColor {
                 toolbarState.color = resolveToolColor?(tool) ?? tool.defaultColor
             }
         case .color(let color):
             toolbarState.color = color
-            onToolColorChanged?(toolbarState.tool, color)
+            if toolbarState.tool.supportsColor {
+                onToolColorChanged?(toolbarState.tool, color)
+            }
+            if let selID = selectedLayerID,
+               var layer = document.state.layers.first(where: { $0.id == selID }) {
+                layer.color = color
+                document.updateLayer(layer)
+            }
         case .stroke(let preset):
             toolbarState.stroke = preset
+            if let selID = selectedLayerID,
+               var layer = document.state.layers.first(where: { $0.id == selID }) {
+                layer.strokeWidth = currentPixelStrokeWidth
+                document.updateLayer(layer)
+            }
         case .fontSize(let preset):
             toolbarState.fontSize = preset
+        case .stampKind(let kind):
+            toolbarState.stampKind = kind
+        case .deleteSelectedLayer:
+            if let selID = selectedLayerID {
+                document.removeLayer(id: selID)
+                selectedLayerID = nil
+                toolbarState.hasSelectedLayer = false
+            }
         case .exportScale(let scale):
             toolbarState.exportScale = scale
         case .undo:
@@ -1305,7 +1484,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         selectsSilentOCRRegion = false
     }
 
-    private func switchMode(_ action: QuickCaptureSwitchAction) {
+    private func switchMode(_ action: QuickCaptureSwitchAction, broadcast: Bool = true) {
+        if broadcast {
+            onModeSynced?(action)
+        }
         if case .cancel = action {
             cancelOperation(nil)
             return

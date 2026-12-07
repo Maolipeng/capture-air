@@ -11,6 +11,7 @@ final class ImageEditorModel {
     var color: AnnotationColor = .red
     var stroke: StrokePreset = .medium
     var fontSize: FontSizePreset = .medium
+    var stampKind: StampKind = .check
     var exportFormat: ExportFormat = .png
     var exportScale: ExportScale
     var jpegQuality: Double = 0.88
@@ -505,159 +506,259 @@ private struct ImageEditorView: View {
     }
 
     private var topToolbar: some View {
-        HStack(spacing: 5) {
-            HStack(spacing: 2) {
-                ForEach(AnnotationTool.allCases) { tool in
-                    AirIconButton(
-                        icon: tool.symbol,
-                        title: tool.title,
-                        isSelected: model.tool == tool,
-                        size: CGSize(width: 28, height: 28)
-                    ) {
-                        model.selectTool(tool)
+        VStack(spacing: 0) {
+            // Band 1: Document operations & primary outputs
+            HStack(spacing: 8) {
+                HStack(spacing: 3) {
+                    AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !model.document.canUndo, size: CGSize(width: 28, height: 28)) {
+                        model.document.undo()
+                    }
+                    .keyboardShortcut("z", modifiers: .command)
+
+                    AirIconButton(icon: "arrow.uturn.forward", title: "重做 (⇧⌘Z)", isDisabled: !model.document.canRedo, size: CGSize(width: 28, height: 28)) {
+                        model.document.redo()
+                    }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+
+                    AirIconButton(icon: "rotate.right", title: "顺时针旋转 90°", size: CGSize(width: 28, height: 28)) {
+                        model.document.rotateClockwise()
                     }
                 }
-            }
-            .padding(3)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(2.5)
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
 
-            Divider().frame(height: 18).padding(.horizontal, 4)
-
-            // 1-click inline quick color dots (updates current tool color & any selected layer live).
-            AirColorSwatchGrid(
-                selected: model.color,
-                dotSize: 14,
-                spacing: 3.5
-            ) { chosen in
-                model.selectColor(chosen)
-            }
-            .padding(.horizontal, 6)
-            .frame(height: 28)
-            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
-
-            Button {
-                showColorPopover.toggle()
-            } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "lineweight")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Text("\(model.stroke.title)·\(model.fontSize.title)")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                    studioActionPill(icon: "eye.slash", title: "智能脱敏", disabled: model.isAnalyzing) {
+                        model.runSmartRedaction()
+                    }
+                    studioActionPill(icon: "text.viewfinder", title: "识字 / 翻译") {
+                        model.triggerOCR()
+                    }
+
+                    Menu {
+                        Button {
+                            if let clean = try? model.document.renderForAnalysis() { model.onSendToAI(clean) }
+                        } label: { Label("发给 AI 分析…", systemImage: "sparkles") }
+                        Button {
+                            model.onOpenSuperActions(model.document)
+                        } label: { Label("运行超级动作…", systemImage: "wand.and.stars") }
+                        Divider()
+                        Button { model.saveAsDiffBaseline() } label: { Label("设为对比基准", systemImage: "bookmark") }
+                        Button { model.importBaselineFromFile(openDiffAfter: true) } label: {
+                            Label("从文件导入基准图对比（PNG / PSD）…", systemImage: "doc.badge.plus")
+                        }
+                        Button { model.compareWithBaseline() } label: { Label("与基准图对比…", systemImage: "square.split.2x1") }
+                        Divider()
+                        Button { model.showFeedbackSheet = true } label: { Label("生成问题反馈包…", systemImage: "shippingbox") }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text("更多")
+                                .font(AirType.control)
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
                 }
-                .padding(.horizontal, 8)
-                .frame(height: 28)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
-            }
-            .buttonStyle(AirPressButtonStyle())
-            .help("调整标注线宽与文字字号")
-            .popover(isPresented: $showColorPopover, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("标注颜色（按工具独立记忆）").font(AirType.captionMedium).foregroundStyle(.secondary)
-                    AirColorSwatchGrid(selected: model.color) { model.selectColor($0) }
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("线宽").font(AirType.captionMedium).foregroundStyle(.secondary)
-                            Picker("线宽", selection: Binding(
-                                get: { model.stroke },
-                                set: { model.selectStroke($0) }
-                            )) {
-                                ForEach(StrokePreset.allCases) { Text($0.title).tag($0) }
-                            }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 108)
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("字号").font(AirType.captionMedium).foregroundStyle(.secondary)
-                            Picker("字号", selection: $model.fontSize) {
-                                ForEach(FontSizePreset.allCases) { Text($0.title).tag($0) }
-                            }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 108)
-                        }
+
+                Spacer(minLength: 8)
+
+                AirIconButton(icon: "pin", title: "置顶贴图", size: CGSize(width: 28, height: 28)) {
+                    model.pinCurrent()
+                }
+
+                AirIconButton(
+                    icon: "sidebar.right",
+                    title: model.showInspector ? "收起右侧美化与导出栏 (⌥⌘I)" : "展开右侧美化与导出栏 (⌥⌘I)",
+                    isSelected: model.showInspector,
+                    size: CGSize(width: 28, height: 28)
+                ) {
+                    withAnimation(AirTheme.smoothSpring) {
+                        model.showInspector.toggle()
                     }
                 }
-                .padding(14)
-            }
+                .keyboardShortcut("i", modifiers: [.command, .option])
 
-            AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !model.document.canUndo, size: CGSize(width: 28, height: 28)) {
-                model.document.undo()
-            }
-            .keyboardShortcut("z", modifiers: .command)
+                Divider().frame(height: 18).padding(.horizontal, 2)
 
-            AirIconButton(icon: "arrow.uturn.forward", title: "重做 (⇧⌘Z)", isDisabled: !model.document.canRedo, size: CGSize(width: 28, height: 28)) {
-                model.document.redo()
-            }
-            .keyboardShortcut("z", modifiers: [.command, .shift])
-
-            AirIconButton(icon: "rotate.right", title: "顺时针旋转 90°", size: CGSize(width: 28, height: 28)) {
-                model.document.rotateClockwise()
-            }
-
-            Spacer()
-
-            AirIconButton(icon: "eye.slash", title: "智能遮盖敏感信息", isDisabled: model.isAnalyzing, size: CGSize(width: 28, height: 28)) {
-                model.runSmartRedaction()
-            }
-            AirIconButton(icon: "text.viewfinder", title: "识别文字 / 二维码", size: CGSize(width: 28, height: 28)) {
-                model.triggerOCR()
-            }
-
-            Menu {
                 Button {
-                    if let clean = try? model.document.renderForAnalysis() { model.onSendToAI(clean) }
-                } label: { Label("发给 AI 分析…", systemImage: "sparkles") }
-                Button {
-                    model.onOpenSuperActions(model.document)
-                } label: { Label("运行超级动作…", systemImage: "wand.and.stars") }
-                Divider()
-                Button { model.saveAsDiffBaseline() } label: { Label("设为对比基准", systemImage: "bookmark") }
-                Button { model.importBaselineFromFile(openDiffAfter: true) } label: {
-                    Label("从文件导入基准图对比（PNG / PSD）…", systemImage: "doc.badge.plus")
+                    model.quickSave()
+                } label: {
+                    Label("保存", systemImage: "square.and.arrow.down")
+                        .font(AirType.control)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 }
-                Button { model.compareWithBaseline() } label: { Label("与基准图对比…", systemImage: "square.split.2x1") }
-                Divider()
-                Button { model.showFeedbackSheet = true } label: { Label("生成问题反馈包…", systemImage: "shippingbox") }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "sparkles")
-                    Text("更多")
-                }
-                .font(AirType.control)
-                .padding(.horizontal, 10)
-                .frame(height: 28)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-
-            AirIconButton(icon: "pin", title: "置顶贴图", size: CGSize(width: 28, height: 28)) {
-                model.pinCurrent()
-            }
-
-            AirIconButton(
-                icon: "sidebar.right",
-                title: model.showInspector ? "收起右侧美化与导出栏 (⌥⌘I)" : "展开右侧美化与导出栏 (⌥⌘I)",
-                isSelected: model.showInspector,
-                size: CGSize(width: 28, height: 28)
-            ) {
-                withAnimation(AirTheme.smoothSpring) {
-                    model.showInspector.toggle()
-                }
-            }
-            .keyboardShortcut("i", modifiers: [.command, .option])
-
-            Button("保存") { model.quickSave() }
-                .controlSize(.regular)
+                .buttonStyle(AirPressButtonStyle())
                 .keyboardShortcut("s", modifiers: .command)
 
-            AirPrimaryCTA(title: "复制", icon: "doc.on.doc", height: 28, compact: true) {
-                model.copyOutput()
+                AirPrimaryCTA(title: "复制图片", icon: "doc.on.doc", height: 28, compact: true) {
+                    model.copyOutput()
+                }
+                .keyboardShortcut("c", modifiers: .command)
             }
-            .keyboardShortcut("c", modifiers: .command)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.bar)
+
+            Divider().opacity(0.6)
+
+            // Band 2: All 16 annotation tools grouped semantically + inline color & style rail
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    toolGroup([.move])
+                    railDivider
+                    toolGroup([.arrow, .line, .rectangle, .ellipse, .brush, .highlighter])
+                    railDivider
+                    toolGroup([.text, .callout, .stepNumber, .stamp])
+                    railDivider
+                    toolGroup([.loupe, .spotlight, .blur, .mosaic, .solidRedact])
+                }
+                .padding(3)
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                // 1-click inline quick color dots (updates current tool color & any selected layer live).
+                AirColorSwatchGrid(
+                    selected: model.color,
+                    dotSize: 13.5,
+                    spacing: 3.5
+                ) { chosen in
+                    model.selectColor(chosen)
+                }
+                .padding(.horizontal, 7)
+                .frame(height: 30)
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                if model.tool == .stamp {
+                    HStack(spacing: 2) {
+                        ForEach(StampKind.allCases) { kind in
+                            let active = model.stampKind == kind
+                            Button {
+                                model.stampKind = kind
+                            } label: {
+                                Text(kind.glyph)
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
+                                    .frame(width: 24, height: 24)
+                                    .background(
+                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .help(kind.title)
+                        }
+                    }
+                    .padding(3)
+                    .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+
+                Button {
+                    showColorPopover.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "lineweight")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text("\(model.stroke.title)·\(model.fontSize.title)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 30)
+                    .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(AirPressButtonStyle())
+                .help("调整标注线宽与文字字号")
+                .popover(isPresented: $showColorPopover, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("标注颜色（按工具独立记忆）").font(AirType.captionMedium).foregroundStyle(.secondary)
+                        AirColorSwatchGrid(selected: model.color) { model.selectColor($0) }
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("线宽").font(AirType.captionMedium).foregroundStyle(.secondary)
+                                Picker("线宽", selection: Binding(
+                                    get: { model.stroke },
+                                    set: { model.selectStroke($0) }
+                                )) {
+                                    ForEach(StrokePreset.allCases) { Text($0.title).tag($0) }
+                                }
+                                .pickerStyle(.segmented).labelsHidden().frame(width: 108)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("字号").font(AirType.captionMedium).foregroundStyle(.secondary)
+                                Picker("字号", selection: $model.fontSize) {
+                                    ForEach(FontSizePreset.allCases) { Text($0.title).tag($0) }
+                                }
+                                .pickerStyle(.segmented).labelsHidden().frame(width: 108)
+                            }
+                        }
+                    }
+                    .padding(14)
+                }
+
+                if model.selectedLayerID != nil {
+                    Button {
+                        model.deleteSelectedLayer()
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.red)
+                            .frame(width: 28, height: 28)
+                            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                    }
+                    .buttonStyle(AirPressButtonStyle())
+                    .help("删除当前选中的标注 (Delete)")
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(scheme == .dark ? Color.white.opacity(0.025) : Color.black.opacity(0.018))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(.bar)
+    }
+
+    private func toolGroup(_ tools: [AnnotationTool]) -> some View {
+        ForEach(tools) { tool in
+            AirIconButton(
+                icon: tool.symbol,
+                title: tool.title,
+                isSelected: model.tool == tool,
+                size: CGSize(width: 27, height: 26)
+            ) {
+                model.selectTool(tool)
+            }
+        }
+    }
+
+    private var railDivider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.11))
+            .frame(width: 1, height: 15)
+            .padding(.horizontal, 3)
+    }
+
+    private func studioActionPill(icon: String, title: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(title)
+                    .font(AirType.control)
+            }
+            .foregroundStyle(disabled ? .tertiary : .primary)
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+        }
+        .buttonStyle(AirPressButtonStyle())
+        .disabled(disabled)
     }
 
     private var smartRedactionBar: some View {
@@ -1443,7 +1544,18 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             return
         }
 
-        if model.tool == .text {
+        if model.tool == .stamp {
+            let layer = AnnotationLayer(
+                shape: .stamp(kind: model.stampKind, center: px),
+                color: model.color,
+                strokeWidth: model.stroke.points * model.document.sourceScale
+            )
+            model.document.appendLayer(layer)
+            syncWithModel()
+            return
+        }
+
+        if model.tool.isTextBased {
             beginText(at: pt, pixelOrigin: px)
             return
         }
@@ -1468,18 +1580,39 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             return
         }
 
-        let rect = CGRect(spanning: start, end)
+        let shiftHeld = event.modifierFlags.contains(.shift)
+        let rect: CGRect = {
+            if shiftHeld && (model.tool == .rectangle || model.tool == .ellipse) {
+                let dx = end.x - start.x
+                let dy = end.y - start.y
+                let side = max(abs(dx), abs(dy))
+                let target = CGPoint(x: start.x + (dx >= 0 ? side : -side), y: start.y + (dy >= 0 ? side : -side))
+                return CGRect(spanning: start, target)
+            }
+            return CGRect(spanning: start, end)
+        }()
+        let snappedEnd: CGPoint = {
+            guard shiftHeld && (model.tool == .line || model.tool == .arrow) else { return end }
+            let dx = end.x - start.x
+            let dy = end.y - start.y
+            let dist = hypot(dx, dy)
+            let angle = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4)
+            return CGPoint(x: start.x + cos(angle) * dist, y: start.y + sin(angle) * dist)
+        }()
         let sw = model.stroke.points * model.document.sourceScale
         let shape: AnnotationLayer.Shape?
         switch model.tool {
-        case .arrow: shape = hypot(rect.width, rect.height) >= 6 ? .arrow(start: start, tip: end) : nil
+        case .arrow: shape = hypot(snappedEnd.x - start.x, snappedEnd.y - start.y) >= 6 ? .arrow(start: start, tip: snappedEnd) : nil
+        case .line: shape = hypot(snappedEnd.x - start.x, snappedEnd.y - start.y) >= 6 ? .line(start: start, end: snappedEnd) : nil
         case .rectangle: shape = rect.width >= 4 && rect.height >= 4 ? .rectangle(rect) : nil
+        case .ellipse: shape = rect.width >= 4 && rect.height >= 4 ? .ellipse(rect) : nil
         case .spotlight: shape = rect.width >= 8 && rect.height >= 8 ? .spotlight(rect) : nil
         case .loupe:
             let radius = hypot(end.x - start.x, end.y - start.y)
             shape = radius >= 18 * model.document.sourceScale
                 ? .loupe(center: start, radius: radius, magnification: 2.0) : nil
         case .solidRedact: shape = rect.width >= 4 && rect.height >= 4 ? .solidRedact(rect) : nil
+        case .blur: shape = rect.width >= 4 && rect.height >= 4 ? .blur(rect: rect, radius: max(10, 9 * model.document.sourceScale)) : nil
         case .mosaic: shape = rect.width >= 4 && rect.height >= 4 ? .mosaic(rect: rect, blockSize: max(12, 11 * model.document.sourceScale)) : nil
         case .brush:
             dragPoints.append(end)
@@ -1538,11 +1671,16 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let pixelFont = model.fontSize.points * model.document.sourceScale
         let viewFont = max(12, pixelFont * scaleToView)
         let field = NSTextField(frame: CGRect(x: viewPt.x, y: viewPt.y, width: 240, height: max(26, viewFont * 1.45)))
-        field.placeholderString = "输入文字，回车添加"
+        field.placeholderString = model.tool == .callout ? "输入批注标签，回车添加" : "输入文字，回车添加"
         field.font = .systemFont(ofSize: viewFont, weight: .semibold)
-        field.textColor = model.color.nsColor
+        if model.tool == .callout {
+            field.textColor = (model.color == .white || model.color == .yellow) ? .black : .white
+            field.backgroundColor = model.color.nsColor
+        } else {
+            field.textColor = model.color.nsColor
+            field.backgroundColor = NSColor.black.withAlphaComponent(0.35)
+        }
         field.drawsBackground = true
-        field.backgroundColor = NSColor.black.withAlphaComponent(0.35)
         field.isBezeled = false
         field.delegate = self
         textField = field
@@ -1560,8 +1698,12 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         window?.makeFirstResponder(self)
         field.removeFromSuperview()
         if commit && !value.isEmpty {
+            let fontPx = model.fontSize.points * model.document.sourceScale
+            let shape: AnnotationLayer.Shape = model.tool == .callout
+                ? .callout(content: value, origin: origin, fontSize: fontPx)
+                : .text(content: value, origin: origin, fontSize: fontPx)
             let layer = AnnotationLayer(
-                shape: .text(content: value, origin: origin, fontSize: model.fontSize.points * model.document.sourceScale),
+                shape: shape,
                 color: model.color,
                 strokeWidth: model.stroke.points * model.document.sourceScale
             )

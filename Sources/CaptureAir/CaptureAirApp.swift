@@ -270,65 +270,250 @@ private struct CaptureMenu: View {
     }
 }
 
+private enum SettingsSection: String, CaseIterable, Identifiable {
+    case general
+    case capture
+    case shortcuts
+    case export
+    case library
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "通用"
+        case .capture: return "捕捉与录屏"
+        case .shortcuts: return "快捷键"
+        case .export: return "导出与命名"
+        case .library: return "资料库与隐私"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: return "外观主题、开机启动、角落拖拽浮窗与取色偏好"
+        case .capture: return "模式切换条布局、多屏截取与录屏默认音轨设置"
+        case .shortcuts: return "自定义全局呼出热键与常用画布编辑快捷键"
+        case .export: return "Retina 分辨率缩放、自动保存位置与文件命名模板"
+        case .library: return "本地历史存储策略、剪贴板隐私保护与系统权限"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape.fill"
+        case .capture: return "viewfinder"
+        case .shortcuts: return "command"
+        case .export: return "square.and.arrow.up.fill"
+        case .library: return "lock.shield.fill"
+        }
+    }
+
+    var badgeColor: Color {
+        switch self {
+        case .general: return Color(red: 0.36, green: 0.42, blue: 0.52)
+        case .capture: return Color(red: 0.08, green: 0.46, blue: 0.92)
+        case .shortcuts: return Color(red: 0.48, green: 0.34, blue: 0.88)
+        case .export: return Color(red: 0.08, green: 0.62, blue: 0.44)
+        case .library: return Color(red: 0.86, green: 0.46, blue: 0.12)
+        }
+    }
+}
+
 struct CaptureSettings: View {
     @Bindable var preferences: AppPreferences
     let shortcuts: Shortcuts
     let openPermissions: () -> Void
     let onClipboardToggle: () -> Void
 
+    @State private var selectedSection: SettingsSection = .general
+    @Environment(\.colorScheme) private var scheme
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1"
+    }
+
     var body: some View {
-        TabView {
-            generalTab
-                .tabItem { Label("通用", systemImage: "gearshape") }
-            captureTab
-                .tabItem { Label("捕捉与录屏", systemImage: "viewfinder") }
-            shortcutsTab
-                .tabItem { Label("快捷键", systemImage: "command") }
-            exportTab
-                .tabItem { Label("导出", systemImage: "square.and.arrow.up") }
-            libraryTab
-                .tabItem { Label("资料库与权限", systemImage: "tray.full") }
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+            detailPane
         }
-        .frame(width: 580, height: 510)
+        .frame(width: 740, height: 560)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(red: 0.12, green: 0.48, blue: 0.96), Color(red: 0.24, green: 0.66, blue: 1.0)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 34, height: 34)
+                    Image(systemName: "viewfinder")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("拾屏")
+                        .font(.system(size: 14.5, weight: .bold))
+                    Text("v\(appVersion) · 原生离线")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+
+            VStack(spacing: 3) {
+                ForEach(SettingsSection.allCases) { section in
+                    let active = selectedSection == section
+                    Button {
+                        withAnimation(AirTheme.quickSpring) {
+                            selectedSection = section
+                        }
+                    } label: {
+                        HStack(spacing: 9) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(section.badgeColor)
+                                    .frame(width: 22, height: 22)
+                                Image(systemName: section.symbol)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            Text(section.title)
+                                .font(.system(size: 13, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? .primary : .secondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 7)
+                        .background(
+                            active
+                                ? (scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.065))
+                                : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 8)
+
+            Spacer()
+
+            let hasScreenPerm = CGPreflightScreenCaptureAccess()
+            Button(action: openPermissions) {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(hasScreenPerm ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text(hasScreenPerm ? "屏幕录制已授权" : "未授权 · 点击前往")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(hasScreenPerm ? .secondary : AirTheme.adaptiveAmber)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 12)
+        }
+        .frame(width: 196)
+        .background(.regularMaterial)
+    }
+
+    private var detailPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(selectedSection.title)
+                        .font(.system(size: 18, weight: .bold))
+                    Text(selectedSection.subtitle)
+                        .font(AirType.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.bottom, 2)
+
+                switch selectedSection {
+                case .general: generalTab
+                case .capture: captureTab
+                case .shortcuts: shortcutsTab
+                case .export: exportTab
+                case .library: libraryTab
+                }
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var generalTab: some View {
-        Form {
-            Section("外观与启动") {
-                Picker("应用外观", selection: $preferences.appearance) {
-                    ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+        VStack(spacing: 14) {
+            AirInspectorSection(title: "外观与启动", icon: "paintbrush") {
+                settingsRow("应用外观") {
+                    Picker("应用外观", selection: $preferences.appearance) {
+                        ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 210)
                 }
-                .pickerStyle(.segmented)
-
+                Divider()
                 Toggle("登录 macOS 时自动启动拾屏", isOn: $preferences.launchAtLogin)
+                    .font(AirType.rowTitle)
                 if let err = preferences.loginItemError {
-                    Text(err).font(.caption).foregroundStyle(AirTheme.adaptiveAmber)
+                    Text(err).font(AirType.caption).foregroundStyle(AirTheme.adaptiveAmber)
                 }
+                Divider()
                 Toggle("截图完成后显示角落快捷拖拽浮窗", isOn: $preferences.quickOverlayEnabled)
+                    .font(AirType.rowTitle)
             }
-            Section("取色偏好") {
-                Picker("默认复制颜色格式", selection: $preferences.colorFormat) {
-                    ForEach(ColorCopyFormat.allCases) { Text($0.title).tag($0) }
+
+            AirInspectorSection(title: "屏幕取色偏好", icon: "eyedropper") {
+                settingsRow("默认复制颜色格式") {
+                    Picker("默认复制颜色格式", selection: $preferences.colorFormat) {
+                        ForEach(ColorCopyFormat.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 190)
                 }
-                .pickerStyle(.segmented)
             }
         }
-        .formStyle(.grouped)
     }
 
     private var captureTab: some View {
-        Form {
-            Section("截图模式切换条") {
+        VStack(spacing: 14) {
+            AirInspectorSection(title: "截图模式切换条与多屏", icon: "dock.rectangle") {
                 Toggle("截图时显示快捷模式切换条", isOn: $preferences.showCaptureModeDock)
+                    .font(AirType.rowTitle)
 
                 if preferences.showCaptureModeDock {
-                    Picker("默认停靠位置", selection: $preferences.captureModeDockPosition) {
-                        ForEach(CaptureModeDockPosition.allCases) { Text($0.title).tag($0) }
+                    Divider()
+                    settingsRow("默认停靠位置") {
+                        Picker("默认停靠位置", selection: $preferences.captureModeDockPosition) {
+                            ForEach(CaptureModeDockPosition.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 200)
                     }
-                    .pickerStyle(.segmented)
-
+                    Divider()
                     HStack {
                         Toggle("记住手动拖动后的位置", isOn: $preferences.captureModeDockRememberDrag)
+                            .font(AirType.rowTitle)
                         Spacer()
                         if preferences.hasCustomModeDockOrigin {
                             Button("恢复默认位置") {
@@ -337,130 +522,181 @@ struct CaptureSettings: View {
                             .controlSize(.small)
                         }
                     }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("主菜单栏显示的模式（取消勾选后自动收纳进「更多 ▾」）")
-                            .font(.caption)
+                    Divider()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("主切换条显示的模式（取消勾选后自动收纳进「更多 ▾」）")
+                            .font(AirType.caption)
                             .foregroundStyle(.secondary)
-                        HStack(spacing: 12) {
+                        HStack(spacing: 14) {
                             ForEach(QuickCaptureTab.allCases) { tab in
                                 Toggle(tab.title, isOn: Binding(
                                     get: { preferences.isDockTabVisible(tab) },
                                     set: { preferences.setDockTab(tab, visible: $0) }
                                 ))
                                 .toggleStyle(.checkbox)
+                                .font(AirType.control)
                             }
                         }
                     }
+                }
+                Divider()
+                HStack(spacing: 8) {
+                    Image(systemName: "display.2")
+                        .foregroundStyle(AirTheme.glacialBlue)
+                    Text("已自动支持多屏同步冻结与跨屏拖选拼接（自动对齐 Retina 与外接屏 DPI）")
+                        .font(AirType.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            Section("屏幕录制默认项") {
+            AirInspectorSection(title: "屏幕录制默认项", icon: "record.circle") {
                 Toggle("默认录制系统声音", isOn: $preferences.recordSystemAudio)
+                    .font(AirType.rowTitle)
                 if #available(macOS 15.0, *) {
+                    Divider()
                     Toggle("默认录制麦克风旁白", isOn: $preferences.recordMicrophone)
+                        .font(AirType.rowTitle)
                     if preferences.recordMicrophone {
                         let mics = AudioInputDevice.availableMicrophones()
-                        Picker("默认麦克风设备", selection: $preferences.recordMicrophoneDeviceID) {
-                            Text("跟随系统默认").tag("")
-                            ForEach(mics) { mic in
-                                Text(mic.name).tag(mic.id)
+                        settingsRow("默认麦克风设备") {
+                            Picker("默认麦克风设备", selection: $preferences.recordMicrophoneDeviceID) {
+                                Text("跟随系统默认").tag("")
+                                ForEach(mics) { mic in
+                                    Text(mic.name).tag(mic.id)
+                                }
                             }
+                            .labelsHidden()
+                            .frame(width: 210)
                         }
                     }
                 }
+                Divider()
                 Toggle("默认显示鼠标移动轨迹", isOn: $preferences.recordShowMouseTrail)
+                    .font(AirType.rowTitle)
+                Divider()
                 Toggle("默认显示鼠标点击波纹", isOn: $preferences.recordShowClickRipple)
+                    .font(AirType.rowTitle)
             }
         }
-        .formStyle(.grouped)
     }
 
     private var shortcutsTab: some View {
-        Form {
-            Section("全局截图快捷键") {
-                ForEach(ShortcutAction.allCases, id: \.self) { action in
-                    HStack {
-                        Text(action.title)
-                        Spacer()
-                        AirKeycap(text: "⌥⇧")
-                        Picker("", selection: Binding(
-                            get: { shortcuts.key(for: action) },
-                            set: { shortcuts.change(action, to: $0) }
-                        )) {
-                            ForEach(Shortcuts.keys, id: \.self) { key in
-                                Text(key).tag(key)
+        VStack(spacing: 14) {
+            AirInspectorSection(title: "全局截图快捷键", icon: "command") {
+                ForEach(Array(ShortcutAction.allCases.enumerated()), id: \.element) { idx, action in
+                    if idx > 0 { Divider() }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(action.title).font(AirType.rowTitle)
+                            Spacer()
+                            AirKeycap(text: "⌥⇧")
+                            Picker("", selection: Binding(
+                                get: { shortcuts.key(for: action) },
+                                set: { shortcuts.change(action, to: $0) }
+                            )) {
+                                ForEach(Shortcuts.keys, id: \.self) { key in
+                                    Text(key).tag(key)
+                                }
                             }
+                            .labelsHidden()
+                            .frame(width: 72)
                         }
-                        .labelsHidden()
-                        .frame(width: 72)
-                    }
-                    if shortcuts.unavailable.contains(action) {
-                        Text("\(shortcuts.hint(for: action)) 已被其他应用占用，请更换按键。")
-                            .foregroundStyle(.orange)
-                            .font(.caption)
+                        if shortcuts.unavailable.contains(action) {
+                            Text("\(shortcuts.hint(for: action)) 已被其他应用占用，请更换按键。")
+                                .foregroundStyle(.orange)
+                                .font(AirType.caption)
+                        }
                     }
                 }
                 if let feedback = shortcuts.feedback {
+                    Divider()
                     Label(feedback, systemImage: "exclamationmark.circle")
-                        .font(.caption)
+                        .font(AirType.caption)
                         .foregroundStyle(.orange)
                 }
             }
-            Section("常用画布快捷键") {
+
+            AirInspectorSection(title: "常用画布与编辑器快捷键", icon: "keyboard") {
                 shortcutHintRow("快速保存 / 另存为", keys: "⌘S  /  ⇧⌘S")
+                Divider()
                 shortcutHintRow("复制截图 / 打开编辑器", keys: "⌘C  /  ⌘E")
+                Divider()
                 shortcutHintRow("撤销 / 重做标注", keys: "⌘Z  /  ⇧⌘Z")
+                Divider()
+                shortcutHintRow("删除当前选中标注", keys: "Delete")
+                Divider()
                 shortcutHintRow("录屏中添加步骤标记", keys: "⌥⇧M")
             }
         }
-        .formStyle(.grouped)
     }
 
     private func shortcutHintRow(_ label: String, keys: String) -> some View {
         HStack {
-            Text(label).foregroundStyle(.secondary)
+            Text(label).font(AirType.rowTitle).foregroundStyle(.secondary)
             Spacer()
             AirKeycap(text: keys)
         }
     }
 
     private var exportTab: some View {
-        Form {
-            Section("Retina 缩放") {
-                Picker("复制默认缩放", selection: $preferences.copyScale) {
-                    ForEach(ExportScale.allCases) { Text($0.title).tag($0) }
+        VStack(spacing: 14) {
+            AirInspectorSection(title: "Retina 分辨率缩放", icon: "display") {
+                settingsRow("复制默认缩放") {
+                    Picker("复制默认缩放", selection: $preferences.copyScale) {
+                        ForEach(ExportScale.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 210)
                 }
-                .pickerStyle(.segmented)
-                Picker("保存默认缩放", selection: $preferences.saveScale) {
-                    ForEach(ExportScale.allCases) { Text($0.title).tag($0) }
+                Divider()
+                settingsRow("保存默认缩放") {
+                    Picker("保存默认缩放", selection: $preferences.saveScale) {
+                        ForEach(ExportScale.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 210)
                 }
-                .pickerStyle(.segmented)
+                Divider()
                 Toggle("复制截图时同时快速保存到预设目录", isOn: $preferences.copyAlsoSaves)
+                    .font(AirType.rowTitle)
             }
-            Section("快速保存位置与命名") {
-                TextField("命名模板", text: $preferences.filenameTemplate)
-                Text("可用占位符：{date} 日期、{time} 时间、{app} 来源应用名")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                LabeledContent("保存目录") {
+
+            AirInspectorSection(title: "快速保存位置与命名", icon: "folder") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("文件命名模板").font(AirType.rowTitle)
+                    TextField("命名模板", text: $preferences.filenameTemplate)
+                        .textFieldStyle(.roundedBorder)
+                    Text("可用占位符：{date} 日期、{time} 时间、{app} 来源应用名")
+                        .font(AirType.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Divider()
+                settingsRow("保存目录") {
                     HStack(spacing: 8) {
                         Text(preferences.quickSaveDirectoryURL.lastPathComponent)
+                            .font(AirType.control)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         Button("更改目录…") { chooseSaveFolder() }
+                            .controlSize(.small)
                     }
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private var libraryTab: some View {
-        Form {
-            Section("本地历史与隐私") {
+        VStack(spacing: 14) {
+            AirInspectorSection(title: "本地历史与隐私", icon: "tray.full") {
                 Toggle("记录截图与录屏历史（默认保留 30 天 / 1 GB）", isOn: $preferences.historyEnabled)
+                    .font(AirType.rowTitle)
+                Divider()
                 Toggle("启用剪贴板历史（默认保留 7 天 / 200 条）", isOn: Binding(
                     get: { preferences.clipboardHistoryEnabled },
                     set: { enabled in
@@ -468,6 +704,8 @@ struct CaptureSettings: View {
                         onClipboardToggle()
                     }
                 ))
+                .font(AirType.rowTitle)
+                Divider()
                 Toggle("自动跳过密码管理器敏感 / 临时剪贴板标记", isOn: Binding(
                     get: { preferences.skipSensitiveClipboard },
                     set: { enabled in
@@ -475,26 +713,38 @@ struct CaptureSettings: View {
                         onClipboardToggle()
                     }
                 ))
+                .font(AirType.rowTitle)
                 if !preferences.skipSensitiveClipboard {
                     Text("已关闭敏感过滤：密码管理器或一次性验证码可能会被记录到本地剪贴板历史，请按需使用。")
-                        .font(.caption)
+                        .font(AirType.caption)
                         .foregroundStyle(AirTheme.adaptiveAmber)
                 }
             }
-            Section("系统权限") {
-                LabeledContent("屏幕录制与系统录音") {
+
+            AirInspectorSection(title: "系统权限管理", icon: "checkmark.shield") {
+                settingsRow("屏幕录制与系统录音") {
                     Button("打开系统设置…", action: openPermissions)
+                        .controlSize(.small)
                 }
-                LabeledContent("辅助功能（剪贴板双击直粘光标处）") {
+                Divider()
+                settingsRow("辅助功能（剪贴板双击直粘光标处）") {
                     Button("打开系统设置…") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                             NSWorkspace.shared.open(url)
                         }
                     }
+                    .controlSize(.small)
                 }
             }
         }
-        .formStyle(.grouped)
+    }
+
+    private func settingsRow<Content: View>(_ label: String, @ViewBuilder trailing: () -> Content) -> some View {
+        HStack {
+            Text(label).font(AirType.rowTitle)
+            Spacer()
+            trailing()
+        }
     }
 
     private func chooseSaveFolder() {

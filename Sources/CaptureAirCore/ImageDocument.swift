@@ -19,8 +19,35 @@ public enum CaptureError: LocalizedError, Sendable {
     }
 }
 
+public enum StampKind: String, CaseIterable, Codable, Sendable, Identifiable {
+    case check
+    case cross
+    case star
+    case question
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .check: "通过 ✓"
+        case .cross: "驳回 ✗"
+        case .star: "重点 ★"
+        case .question: "疑问 ?"
+        }
+    }
+
+    public var glyph: String {
+        switch self {
+        case .check: "✓"
+        case .cross: "✕"
+        case .star: "★"
+        case .question: "?"
+        }
+    }
+}
+
 public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiable {
-    case move, arrow, rectangle, brush, highlighter, spotlight, loupe, stepNumber, solidRedact, mosaic, text
+    case move, arrow, line, rectangle, ellipse, brush, highlighter, text, callout, stepNumber, stamp, loupe, spotlight, blur, mosaic, solidRedact
 
     public var id: String { rawValue }
 
@@ -28,15 +55,20 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiabl
         switch self {
         case .move: "移动 / 选择"
         case .arrow: "箭头"
+        case .line: "直线"
         case .rectangle: "矩形"
+        case .ellipse: "椭圆 / 圆圈"
         case .brush: "画笔"
         case .highlighter: "荧光高亮"
-        case .spotlight: "聚光灯"
-        case .loupe: "放大镜"
-        case .stepNumber: "序号"
-        case .solidRedact: "实色遮盖"
-        case .mosaic: "马赛克"
         case .text: "文字"
+        case .callout: "批注标签"
+        case .stepNumber: "自动序号"
+        case .stamp: "评审印章"
+        case .loupe: "2× 放大镜"
+        case .spotlight: "聚光灯"
+        case .blur: "高斯模糊"
+        case .mosaic: "马赛克"
+        case .solidRedact: "实色遮盖"
         }
     }
 
@@ -44,47 +76,73 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiabl
         switch self {
         case .move: "cursorarrow"
         case .arrow: "arrow.up.right"
+        case .line: "line.diagonal"
         case .rectangle: "rectangle"
+        case .ellipse: "circle"
         case .brush: "scribble"
         case .highlighter: "highlighter"
-        case .spotlight: "light.max"
-        case .loupe: "plus.magnifyingglass"
-        case .stepNumber: "1.circle"
-        case .solidRedact: "rectangle.fill"
-        case .mosaic: "square.grid.3x3"
         case .text: "textformat"
+        case .callout: "text.bubble.fill"
+        case .stepNumber: "1.circle"
+        case .stamp: "checkmark.seal.fill"
+        case .loupe: "plus.magnifyingglass"
+        case .spotlight: "light.max"
+        case .blur: "aqi.medium"
+        case .mosaic: "square.grid.3x3"
+        case .solidRedact: "rectangle.fill"
         }
     }
 
-    public static let primaryTools: [AnnotationTool] = [.move, .arrow, .rectangle, .brush, .text, .mosaic]
-    public static let secondaryTools: [AnnotationTool] = [.loupe, .spotlight, .highlighter, .stepNumber, .solidRedact]
+    public static let primaryTools: [AnnotationTool] = [.move, .arrow, .line, .rectangle, .ellipse, .brush, .text, .callout, .stepNumber, .stamp]
+    public static let secondaryTools: [AnnotationTool] = [.highlighter, .loupe, .spotlight, .blur, .mosaic, .solidRedact]
 
-    /// Semantic default color per tool (e.g. yellow highlighter, black solid redaction, blue brush, red arrow).
+    /// Semantic default color per tool (e.g. yellow highlighter, black solid redaction, blue brush/callout, green stamp, red arrow).
     public var defaultColor: AnnotationColor {
         switch self {
         case .highlighter: .yellow
         case .solidRedact: .black
         case .brush: .blue
+        case .callout: .blue
+        case .stamp: .green
         default: .red
         }
     }
 
     public var supportsColor: Bool {
         switch self {
-        case .arrow, .rectangle, .brush, .highlighter, .stepNumber, .solidRedact, .text: true
-        case .move, .spotlight, .loupe, .mosaic: false
+        case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .text, .callout, .stepNumber, .stamp, .solidRedact: true
+        case .move, .spotlight, .loupe, .blur, .mosaic: false
         }
     }
 
     public var supportsStroke: Bool {
         switch self {
-        case .arrow, .rectangle, .brush, .highlighter, .stepNumber: true
+        case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .stepNumber: true
         default: false
         }
     }
 
     public var supportsFontSize: Bool {
-        self == .text
+        self == .text || self == .callout
+    }
+
+    public var isTextBased: Bool {
+        self == .text || self == .callout
+    }
+
+    public var quickHint: String {
+        switch self {
+        case .move: "点选标注可拖动或按 Delete 删除，拖空白移动选区"
+        case .line: "按住 Shift 可吸附水平 / 垂直 / 45°"
+        case .ellipse: "按住 Shift 可绘制正圆"
+        case .stamp: "点击画面一键盖章（支持 ✓ / ✕ / ★ / ?）"
+        case .loupe: "拖动拉出 2× 圆形局部放大镜"
+        case .spotlight: "框选聚焦区域，其余自动压暗"
+        case .blur: "拖动绘制平滑高斯模糊打码"
+        case .mosaic: "拖动绘制像素马赛克打码"
+        case .callout: "点击画面输入带底色的清晰批注标签"
+        default: title
+        }
     }
 }
 
@@ -179,15 +237,20 @@ public enum FontSizePreset: String, CaseIterable, Codable, Sendable, Identifiabl
 public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
     public enum Shape: Codable, Equatable, Sendable {
         case arrow(start: CGPoint, tip: CGPoint)
+        case line(start: CGPoint, end: CGPoint)
         case rectangle(CGRect)
+        case ellipse(CGRect)
         case brush([CGPoint])
         case highlighter([CGPoint])
         case spotlight(CGRect)
         case loupe(center: CGPoint, radius: CGFloat, magnification: CGFloat)
         case stepNumber(CGPoint)
+        case stamp(kind: StampKind, center: CGPoint)
         case solidRedact(CGRect)
+        case blur(rect: CGRect, radius: CGFloat)
         case mosaic(rect: CGRect, blockSize: CGFloat)
         case text(content: String, origin: CGPoint, fontSize: CGFloat)
+        case callout(content: String, origin: CGPoint, fontSize: CGFloat)
     }
 
     public let id: UUID
@@ -209,7 +272,7 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
 
     public var isRedaction: Bool {
         switch shape {
-        case .solidRedact, .mosaic: true
+        case .solidRedact, .mosaic, .blur: true
         default: false
         }
     }
@@ -221,9 +284,9 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
 
     public var boundingBox: CGRect {
         switch shape {
-        case .arrow(let s, let t):
+        case .arrow(let s, let t), .line(let s, let t):
             return CGRect(spanning: s, t).insetBy(dx: -strokeWidth * 3, dy: -strokeWidth * 3)
-        case .rectangle(let r), .spotlight(let r), .solidRedact(let r), .mosaic(let r, _):
+        case .rectangle(let r), .ellipse(let r), .spotlight(let r), .solidRedact(let r), .mosaic(let r, _), .blur(let r, _):
             return r.insetBy(dx: -strokeWidth, dy: -strokeWidth)
         case .brush(let pts), .highlighter(let pts):
             guard let first = pts.first else { return .zero }
@@ -234,7 +297,7 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
             }
             let pad = strokeWidth * 2
             return CGRect(x: minX - pad, y: minY - pad, width: maxX - minX + pad * 2, height: maxY - minY + pad * 2)
-        case .stepNumber(let center):
+        case .stepNumber(let center), .stamp(_, let center):
             let r = max(24, strokeWidth * 4.5)
             return CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
         case .loupe(let center, let radius, _):
@@ -244,6 +307,9 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         case .text(let content, let origin, let fontSize):
             let estWidth = max(fontSize * 2, CGFloat(content.count) * fontSize * 0.85)
             return CGRect(x: origin.x, y: origin.y, width: estWidth, height: fontSize * 1.4)
+        case .callout(let content, let origin, let fontSize):
+            let estWidth = max(fontSize * 3, CGFloat(content.count) * fontSize * 0.92 + fontSize * 1.4)
+            return CGRect(x: origin.x, y: origin.y, width: estWidth, height: fontSize * 1.9)
         }
     }
 
@@ -256,8 +322,12 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         switch shape {
         case .arrow(let s, let t):
             copy.shape = .arrow(start: CGPoint(x: s.x + dx, y: s.y + dy), tip: CGPoint(x: t.x + dx, y: t.y + dy))
+        case .line(let s, let e):
+            copy.shape = .line(start: CGPoint(x: s.x + dx, y: s.y + dy), end: CGPoint(x: e.x + dx, y: e.y + dy))
         case .rectangle(let r):
             copy.shape = .rectangle(r.offsetBy(dx: dx, dy: dy))
+        case .ellipse(let r):
+            copy.shape = .ellipse(r.offsetBy(dx: dx, dy: dy))
         case .brush(let pts):
             copy.shape = .brush(pts.map { CGPoint(x: $0.x + dx, y: $0.y + dy) })
         case .highlighter(let pts):
@@ -268,12 +338,18 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
             copy.shape = .loupe(center: CGPoint(x: center.x + dx, y: center.y + dy), radius: radius, magnification: mag)
         case .stepNumber(let c):
             copy.shape = .stepNumber(CGPoint(x: c.x + dx, y: c.y + dy))
+        case .stamp(let kind, let c):
+            copy.shape = .stamp(kind: kind, center: CGPoint(x: c.x + dx, y: c.y + dy))
         case .solidRedact(let r):
             copy.shape = .solidRedact(r.offsetBy(dx: dx, dy: dy))
+        case .blur(let r, let radius):
+            copy.shape = .blur(rect: r.offsetBy(dx: dx, dy: dy), radius: radius)
         case .mosaic(let r, let block):
             copy.shape = .mosaic(rect: r.offsetBy(dx: dx, dy: dy), blockSize: block)
         case .text(let content, let origin, let fontSize):
             copy.shape = .text(content: content, origin: CGPoint(x: origin.x + dx, y: origin.y + dy), fontSize: fontSize)
+        case .callout(let content, let origin, let fontSize):
+            copy.shape = .callout(content: content, origin: CGPoint(x: origin.x + dx, y: origin.y + dy), fontSize: fontSize)
         }
         return copy
     }
@@ -710,8 +786,15 @@ public struct ImageDocument {
             context.addLines(between: [wing(-0.55), tip, wing(0.55)])
             context.strokePath()
 
+        case .line(let start, let end):
+            context.addLines(between: [start, end])
+            context.strokePath()
+
         case .rectangle(let rect):
             context.stroke(rect)
+
+        case .ellipse(let rect):
+            context.strokeEllipse(in: rect)
 
         case .brush(let points):
             guard points.count >= 2 else { return }
@@ -791,9 +874,39 @@ public struct ImageDocument {
             label.draw(at: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), withAttributes: attrs)
             NSGraphicsContext.restoreGraphicsState()
 
+        case .stamp(let kind, let center):
+            let radius = max(22, layer.strokeWidth * 4.4)
+            let circleRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+            context.saveGState()
+            context.setShadow(offset: CGSize(width: 0, height: 3), blur: 10,
+                              color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.28))
+            context.setFillColor(layer.color.cgColor)
+            context.fillEllipse(in: circleRect)
+            context.restoreGState()
+            context.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92))
+            context.setLineWidth(max(2.2, radius * 0.12))
+            context.strokeEllipse(in: circleRect)
+
+            let glyph = kind.glyph as NSString
+            let font = NSFont.systemFont(ofSize: radius * 1.12, weight: .heavy)
+            let textColor: NSColor = (layer.color == .white || layer.color == .yellow) ? NSColor(srgbRed: 0.08, green: 0.10, blue: 0.14, alpha: 1) : .white
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
+            let size = glyph.size(withAttributes: attrs)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            glyph.draw(at: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), withAttributes: attrs)
+            NSGraphicsContext.restoreGraphicsState()
+
         case .solidRedact(let rect):
             context.setFillColor(layer.color.cgColor)
             context.fill(rect)
+
+        case .blur(let rect, let radius):
+            guard let blurred = makeBlurredPixels(from: sourceImage, rect: rect, radius: radius) else { return }
+            context.interpolationQuality = .high
+            context.translateBy(x: rect.minX, y: rect.maxY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(blurred, in: CGRect(origin: .zero, size: rect.size))
 
         case .mosaic(let rect, let blockSize):
             guard let pixels = makeMosaicPixels(from: sourceImage, rect: rect, blockSize: blockSize) else { return }
@@ -811,7 +924,51 @@ public struct ImageDocument {
             ]
             (content as NSString).draw(at: origin, withAttributes: attrs)
             NSGraphicsContext.restoreGraphicsState()
+
+        case .callout(let content, let origin, let fontSize):
+            let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+            let textColor: NSColor = (layer.color == .white || layer.color == .yellow) ? NSColor(srgbRed: 0.08, green: 0.10, blue: 0.14, alpha: 1) : .white
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
+            let textSize = (content as NSString).size(withAttributes: attrs)
+            let padX = max(12, fontSize * 0.65)
+            let padY = max(6, fontSize * 0.34)
+            let pillRect = CGRect(x: origin.x, y: origin.y, width: textSize.width + padX * 2, height: textSize.height + padY * 2)
+            let radius = min(pillRect.height * 0.42, max(10, fontSize * 0.45))
+
+            context.saveGState()
+            context.setShadow(offset: CGSize(width: 0, height: 4), blur: 12,
+                              color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.28))
+            let path = CGPath(roundedRect: pillRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            context.addPath(path)
+            context.setFillColor(layer.color.cgColor)
+            context.fillPath()
+            context.restoreGState()
+
+            let borderPath = CGPath(roundedRect: pillRect.insetBy(dx: 0.75, dy: 0.75), cornerWidth: radius, cornerHeight: radius, transform: nil)
+            context.addPath(borderPath)
+            context.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.35))
+            context.setLineWidth(1.5)
+            context.strokePath()
+
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            (content as NSString).draw(at: CGPoint(x: pillRect.minX + padX, y: pillRect.minY + padY), withAttributes: attrs)
+            NSGraphicsContext.restoreGraphicsState()
         }
+    }
+
+    public static func makeBlurredPixels(from image: CGImage, rect: CGRect, radius: CGFloat) -> CGImage? {
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let clamped = rect.integral.intersection(bounds)
+        guard clamped.width >= 2, clamped.height >= 2,
+              let cropped = image.cropping(to: clamped) else { return nil }
+        let ci = CIImage(cgImage: cropped)
+        let blurRadius = max(6, radius)
+        guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
+        filter.setValue(ci.clampedToExtent(), forKey: kCIInputImageKey)
+        filter.setValue(blurRadius, forKey: kCIInputRadiusKey)
+        guard let output = filter.outputImage?.cropped(to: ci.extent) else { return nil }
+        return sharedCIContext.createCGImage(output, from: ci.extent)
     }
 
     public static func makeMosaicPixels(from image: CGImage, rect: CGRect, blockSize: CGFloat) -> CGImage? {

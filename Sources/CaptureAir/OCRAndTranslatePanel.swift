@@ -210,6 +210,7 @@ final class OCRPanelController {
 private struct OCRAndTranslateView: View {
     @Bindable var state: OCRPanelState
     @State private var copiedHint: String?
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -217,7 +218,7 @@ private struct OCRAndTranslateView: View {
             Divider()
             contentArea
         }
-        .frame(minWidth: 660, minHeight: 440)
+        .frame(minWidth: 680, minHeight: 460)
         .modifier(NativeTranslationModifier(state: state))
     }
 
@@ -233,35 +234,40 @@ private struct OCRAndTranslateView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 145)
+                .frame(width: 142)
             }
 
-            Picker("源语言", selection: $state.sourceLanguage) {
-                ForEach(TranslateSourceLanguage.allCases) { lang in
-                    Text(lang.label).tag(lang)
+            HStack(spacing: 6) {
+                Picker("源语言", selection: $state.sourceLanguage) {
+                    ForEach(TranslateSourceLanguage.allCases) { lang in
+                        Text(lang.label).tag(lang)
+                    }
                 }
-            }
-            .labelsHidden()
-            .frame(width: 96)
-            .help("源语言（默认自动检测；遇混合文本可手动指定）")
+                .labelsHidden()
+                .frame(width: 92)
+                .help("源语言（默认自动检测；遇混合文本可手动指定）")
 
-            Image(systemName: "arrow.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(.secondary)
 
-            Picker("译为", selection: $state.targetLanguage) {
-                ForEach(TranslateTargetLanguage.allCases) { lang in
-                    Text(lang.label).tag(lang)
+                Picker("译为", selection: $state.targetLanguage) {
+                    ForEach(TranslateTargetLanguage.allCases) { lang in
+                        Text(lang.label).tag(lang)
+                    }
                 }
+                .labelsHidden()
+                .frame(width: 92)
+                .help("目标语言")
             }
-            .labelsHidden()
-            .frame(width: 96)
-            .help("目标语言")
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             AirPrimaryCTA(
                 title: state.isTranslating ? "翻译中…" : "本机翻译",
                 icon: "translate",
-                height: 27,
+                height: 28,
                 compact: true
             ) {
                 state.triggerTranslation()
@@ -272,19 +278,40 @@ private struct OCRAndTranslateView: View {
             Spacer()
 
             if let copiedHint {
-                Text(copiedHint)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(AirTheme.glacialBlue)
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 11))
+                    Text(copiedHint)
+                        .font(AirType.captionMedium)
+                }
+                .foregroundStyle(AirTheme.glacialBlue)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(AirTheme.glacialBlue.opacity(0.12), in: Capsule())
             }
 
-            Button("复制全文") {
+            Button {
                 copyToClipboard(state.editableText, hint: "已复制原文")
+            } label: {
+                Label("复制全文", systemImage: "doc.on.doc")
+                    .font(AirType.control)
+                    .padding(.horizontal, 9)
+                    .frame(height: 28)
+                    .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
             }
+            .buttonStyle(AirPressButtonStyle())
             .disabled(state.editableText.isEmpty)
 
-            Button("导出 TXT") {
+            Button {
                 saveTXT(state.editableText)
+            } label: {
+                Label("导出 TXT", systemImage: "square.and.arrow.down")
+                    .font(AirType.control)
+                    .padding(.horizontal, 9)
+                    .frame(height: 28)
+                    .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
             }
+            .buttonStyle(AirPressButtonStyle())
             .disabled(state.editableText.isEmpty)
         }
         .padding(.horizontal, 14)
@@ -295,66 +322,106 @@ private struct OCRAndTranslateView: View {
     private var contentArea: some View {
         HSplitView {
             if let image = state.previewImage {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Label("截图预览", systemImage: "photo")
+                            .font(AirType.captionMedium)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(image.width) × \(image.height)")
+                            .font(AirType.caption.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
                     Image(decorative: image, scale: 2)
                         .resizable()
                         .scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(8)
+                        .background(AirTheme.cardFill(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(AirTheme.cardBorder(scheme), lineWidth: 1)
+                        )
 
                     if let barcodes = state.result?.barcodes, !barcodes.isEmpty {
                         barcodesSection(barcodes)
                     }
                 }
-                .padding(12)
-                .frame(minWidth: 230, idealWidth: 280)
+                .padding(14)
+                .frame(minWidth: 240, idealWidth: 290)
             }
 
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 if state.isLoading {
-                    ProgressView("正在本地识别文字与二维码…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在本地识别文字与二维码…")
+                            .font(AirType.control)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let error = state.errorMessage {
                     ContentUnavailableView("识别异常", systemImage: "exclamationmark.triangle", description: Text(error))
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("识别结果 / 原文").font(.headline)
+                            Label("识别结果 / 原文", systemImage: "doc.text")
+                                .font(AirType.sectionTitle)
                             Spacer()
                             if let count = state.result?.blocks.count {
-                                Text("\(count) 个文本块").font(.caption).foregroundStyle(.secondary)
+                                Text("\(count) 个文本块")
+                                    .font(AirType.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(AirTheme.trayFill(scheme), in: Capsule())
                             }
                         }
                         TextEditor(text: $state.editableText)
                             .font(.system(.body, design: state.readingMode == .codeIndent ? .monospaced : .default))
-                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.14)))
+                            .scrollContentBackground(.hidden)
+                            .padding(8)
+                            .background(AirTheme.cardFill(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(AirTheme.cardBorder(scheme), lineWidth: 1)
+                            )
                     }
 
                     if !state.translatedText.isEmpty || state.translateStatus != nil {
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("本机译文（\(state.targetLanguage.label)）").font(.headline)
+                                Label("本机译文（\(state.targetLanguage.label)）", systemImage: "character.book.closed")
+                                    .font(AirType.sectionTitle)
+                                    .foregroundStyle(AirTheme.glacialBlue)
                                 Spacer()
                                 if let status = state.translateStatus {
-                                    Text(status).font(.caption).foregroundStyle(.secondary)
+                                    Text(status).font(AirType.caption).foregroundStyle(.secondary)
                                 }
                                 if !state.translatedText.isEmpty {
                                     Button("复制译文") {
                                         copyToClipboard(state.translatedText, hint: "已复制译文")
                                     }
                                     .buttonStyle(.link)
+                                    .font(AirType.captionMedium)
                                 }
                             }
                             TextEditor(text: $state.translatedText)
                                 .font(.body)
-                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.14)))
-                                .frame(minHeight: 110)
+                                .scrollContentBackground(.hidden)
+                                .padding(8)
+                                .background(AirTheme.cardFill(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(AirTheme.glacialBlue.opacity(0.28), lineWidth: 1)
+                                )
+                                .frame(minHeight: 120)
                         }
                     }
                 }
             }
-            .padding(12)
-            .frame(minWidth: 360)
+            .padding(14)
+            .frame(minWidth: 380)
         }
     }
 

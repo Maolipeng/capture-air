@@ -984,6 +984,89 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertEqual(Array(zipData.prefix(2)), [0x50, 0x4B]) // "PK"
     }
 
+    @MainActor
+    func testSixteenAnnotationToolsRenderCapabilitiesAndTranslation() throws {
+        XCTAssertEqual(AnnotationTool.allCases.count, 16)
+        XCTAssertTrue(AnnotationTool.line.supportsColor && AnnotationTool.line.supportsStroke)
+        XCTAssertTrue(AnnotationTool.ellipse.supportsColor && AnnotationTool.ellipse.supportsStroke)
+        XCTAssertTrue(AnnotationTool.callout.supportsColor && AnnotationTool.callout.supportsFontSize && AnnotationTool.callout.isTextBased)
+        XCTAssertTrue(AnnotationTool.stamp.supportsColor)
+        XCTAssertEqual(AnnotationTool.stamp.defaultColor, .green)
+        XCTAssertFalse(AnnotationTool.blur.supportsColor)
+
+        let base = try makeTwoToneImage(width: 320, height: 240)
+        var doc = ImageDocument(sourceImage: base, sourceScale: 2.0)
+
+        let lineLayer = AnnotationLayer(shape: .line(start: CGPoint(x: 20, y: 20), end: CGPoint(x: 180, y: 40)), color: .red, strokeWidth: 5)
+        let ellipseLayer = AnnotationLayer(shape: .ellipse(CGRect(x: 30, y: 50, width: 100, height: 70)), color: .blue, strokeWidth: 5)
+        let blurLayer = AnnotationLayer(shape: .blur(rect: CGRect(x: 60, y: 50, width: 120, height: 90), radius: 18), color: .black, strokeWidth: 4)
+        let calloutLayer = AnnotationLayer(shape: .callout(content: "重点说明", origin: CGPoint(x: 40, y: 150), fontSize: 18), color: .orange, strokeWidth: 4)
+        let stampLayer = AnnotationLayer(shape: .stamp(kind: .check, center: CGPoint(x: 240, y: 120)), color: .green, strokeWidth: 4)
+
+        XCTAssertTrue(blurLayer.isRedaction)
+        XCTAssertFalse(calloutLayer.isRedaction)
+        XCTAssertFalse(stampLayer.isRedaction)
+
+        // Verify boundingBox & translation shift coordinates cleanly
+        let movedStamp = stampLayer.translated(dx: 15, dy: -10)
+        XCTAssertEqual(movedStamp.boundingBox.midX, stampLayer.boundingBox.midX + 15, accuracy: 0.5)
+        XCTAssertEqual(movedStamp.boundingBox.midY, stampLayer.boundingBox.midY - 10, accuracy: 0.5)
+
+        doc.appendLayer(lineLayer)
+        doc.appendLayer(ellipseLayer)
+        doc.appendLayer(blurLayer)
+        doc.appendLayer(calloutLayer)
+        doc.appendLayer(stampLayer)
+
+        let rendered = try doc.renderComposite(scale: .original2x, includeDecorations: false)
+        let diff = try ImageDiff.compare(baseline: base, current: rendered, tolerance: 5)
+        XCTAssertGreaterThan(diff.changedPixels, 500, "New annotation shapes (line, ellipse, blur, callout, stamp) must render visible pixels")
+    }
+
+    func testMultiDisplayCompositorStitchesMixedDPIScreens() throws {
+        // Left Retina 2x display: frame (0, 0, 100, 80), image 200x160 solid red
+        let leftImg = try makeSolidImage(width: 200, height: 160, r: 0.95, g: 0.15, b: 0.15)
+        // Right external 1x display: frame (100, 0, 100, 80), image 100x80 solid blue
+        let rightImg = try makeSolidImage(width: 100, height: 80, r: 0.12, g: 0.35, b: 0.95)
+
+        let slices = [
+            MultiDisplayCompositor.DisplaySlice(screenFrame: CGRect(x: 0, y: 0, width: 100, height: 80), scaleFactor: 2.0, image: leftImg),
+            MultiDisplayCompositor.DisplaySlice(screenFrame: CGRect(x: 100, y: 0, width: 100, height: 80), scaleFactor: 1.0, image: rightImg)
+        ]
+
+        // Cross-screen selection spanning x: 50...150 (50pt on left 2x + 50pt on right 1x), y: 20...60 (40pt tall)
+        let composed = try MultiDisplayCompositor.compose(
+            displays: slices,
+            globalSelection: CGRect(x: 50, y: 20, width: 100, height: 40)
+        )
+        XCTAssertEqual(composed.displayCount, 2)
+        XCTAssertEqual(composed.scaleFactor, 2.0, accuracy: 0.01)
+        XCTAssertEqual(composed.image.width, 200)
+        XCTAssertEqual(composed.image.height, 80)
+
+        // Verify left quarter is red and right quarter is blue
+        let leftColor = try sampleRGB(in: composed.image, x: 40, y: 40)
+        let rightColor = try sampleRGB(in: composed.image, x: 160, y: 40)
+        XCTAssertGreaterThan(leftColor.r, 200)
+        XCTAssertLessThan(leftColor.b, 80)
+        XCTAssertGreaterThan(rightColor.b, 200)
+        XCTAssertLessThan(rightColor.r, 80)
+    }
+
+    private func sampleRGB(in image: CGImage, x: Int, y: Int) throws -> (r: UInt8, g: UInt8, b: UInt8) {
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { throw CaptureError.unableToRender }
+        guard let cropped = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else {
+            throw CaptureError.unableToRender
+        }
+        ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (pixel[0], pixel[1], pixel[2])
+    }
+
     private func makeSolidImage(width: Int, height: Int, r: CGFloat, g: CGFloat, b: CGFloat) throws -> CGImage {
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(

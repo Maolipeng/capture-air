@@ -17,14 +17,23 @@ private final class CapturePanel: NSPanel {
 
 @MainActor
 private final class CaptureSession {
-    let snapshot: ScreenCapture.Snapshot
-    let panel: CapturePanel
-    let canvas: CaptureCanvas
+    struct DisplayEntry {
+        let snapshot: ScreenCapture.Snapshot
+        let panel: CapturePanel
+        let canvas: CaptureCanvas
+    }
+
+    let entries: [DisplayEntry]
     let previousApp: NSRunningApplication?
     var savePanel: NSSavePanel?
 
+    var primary: DisplayEntry { entries[0] }
+    var snapshot: ScreenCapture.Snapshot { primary.snapshot }
+    var panel: CapturePanel { primary.panel }
+    var canvas: CaptureCanvas { primary.canvas }
+
     init(
-        snapshot: ScreenCapture.Snapshot,
+        snapshots: [ScreenCapture.Snapshot],
         mode: CaptureMode,
         previousApp: NSRunningApplication?,
         defaultScale: ExportScale,
@@ -36,46 +45,65 @@ private final class CaptureSession {
         initialModeDockOriginRatio: CGPoint?,
         activeProjectKitBadge: String?
     ) {
-        self.snapshot = snapshot
+        precondition(!snapshots.isEmpty, "CaptureSession requires at least one display snapshot")
         self.previousApp = previousApp
         let appName = previousApp?.localizedName
         let appVersion = previousApp?.bundleURL
             .flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
-        canvas = CaptureCanvas(
-            snapshot: snapshot,
-            mode: mode,
-            sourceAppName: appName,
-            sourceAppVersion: appVersion,
-            defaultScale: defaultScale,
-            colorFormat: colorFormat,
-            initialSelection: initialSelection,
-            showModeDock: showModeDock,
-            modeDockPosition: modeDockPosition,
-            visibleModeDockTabs: visibleModeDockTabs,
-            initialModeDockOriginRatio: initialModeDockOriginRatio,
-            activeProjectKitBadge: activeProjectKitBadge
-        )
-        panel = CapturePanel(
-            contentRect: snapshot.screenFrame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.hasShadow = false
-        panel.level = .screenSaver
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        panel.acceptsMouseMovedEvents = true
-        panel.contentView = canvas
-        panel.setFrame(snapshot.screenFrame, display: true)
+
+        self.entries = snapshots.enumerated().map { index, snap in
+            let isPrimary = (index == 0)
+            let canvas = CaptureCanvas(
+                snapshot: snap,
+                mode: mode,
+                sourceAppName: appName,
+                sourceAppVersion: appVersion,
+                defaultScale: defaultScale,
+                colorFormat: colorFormat,
+                initialSelection: isPrimary ? initialSelection : nil,
+                showModeDock: isPrimary && showModeDock,
+                modeDockPosition: modeDockPosition,
+                visibleModeDockTabs: visibleModeDockTabs,
+                initialModeDockOriginRatio: isPrimary ? initialModeDockOriginRatio : nil,
+                activeProjectKitBadge: activeProjectKitBadge
+            )
+            let panel = CapturePanel(
+                contentRect: snap.screenFrame,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.isReleasedWhenClosed = false
+            panel.hidesOnDeactivate = false
+            panel.hasShadow = false
+            panel.level = .screenSaver
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            panel.acceptsMouseMovedEvents = true
+            panel.contentView = canvas
+            panel.setFrame(snap.screenFrame, display: true)
+            return DisplayEntry(snapshot: snap, panel: panel, canvas: canvas)
+        }
     }
 
     func present() {
-        panel.orderFrontRegardless()
+        for entry in entries.dropFirst() {
+            entry.panel.orderFrontRegardless()
+        }
+        primary.panel.orderFrontRegardless()
         NSApp.activate()
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(canvas)
+        primary.panel.makeKeyAndOrderFront(nil)
+        primary.panel.makeFirstResponder(primary.canvas)
+    }
+
+    func makeKey(entry: DisplayEntry) {
+        entry.panel.makeKeyAndOrderFront(nil)
+        entry.panel.makeFirstResponder(entry.canvas)
+    }
+
+    func orderOutAll() {
+        for entry in entries {
+            entry.panel.orderOut(nil)
+        }
     }
 }
 
@@ -309,12 +337,12 @@ final class CaptureController: NSObject {
             }
 
             do {
-                // Always gather on-screen window targets so switching to Window / Mirror
-                // inside the floating CaptureModeDock works instantaneously without re-capturing.
-                let snapshot = try await ScreenCapture.snapshot(on: screen, includeWindows: true)
+                // Freeze all connected displays concurrently so the user can drag on any screen
+                // or drag seamlessly across screen boundaries in one continuous gesture.
+                let snapshots = try await ScreenCapture.snapshotAllDisplays(preferredScreen: screen, includeWindows: true)
                 try Task.checkCancellation()
                 let next = CaptureSession(
-                    snapshot: snapshot,
+                    snapshots: snapshots,
                     mode: mode,
                     previousApp: previousApp,
                     defaultScale: preferences.copyScale,
@@ -507,7 +535,7 @@ final class CaptureController: NSObject {
             window.title = "拾屏设置"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
-            AirTheme.styleWindow(window, unifiedToolbar: false, level: AirTheme.WindowPriority.popup)
+            AirTheme.styleWindow(window, unifiedToolbar: true, level: AirTheme.WindowPriority.popup)
             window.center()
             settingsWindow = window
         }
@@ -645,144 +673,241 @@ final class CaptureController: NSObject {
     // MARK: - Session Wiring
 
     private func connect(_ session: CaptureSession) {
-        session.canvas.onCancel = { [weak self] in self?.finish() }
-        session.canvas.onScrollRegion = { [weak self, weak session] region in
-            guard let self, let session, self.session === session else { return }
-            self.startScroll(in: session, region: region)
-        }
-        session.canvas.onRecordRegion = { [weak self, weak session] region, format in
-            guard let self, let session, self.session === session else { return }
-            let snapshot = session.snapshot
-            let previousApp = session.previousApp
-            self.finish(restorePreviousApp: false)
-            self.presentRecordingSetup(snapshot: snapshot, region: region, format: format, previousApp: previousApp)
-        }
-        session.canvas.onMirrorRegion = { [weak self, weak session] region in
-            guard let self, let session, self.session === session else { return }
-            let snapshot = session.snapshot
-            let scaleX = CGFloat(snapshot.image.width) / snapshot.screenFrame.width
-            let scaleY = CGFloat(snapshot.image.height) / snapshot.screenFrame.height
-            let pixelSize = CGSize(width: (region.width * scaleX).rounded(), height: (region.height * scaleY).rounded())
-            self.finish(restorePreviousApp: false)
-            self.isMirrorActive = true
-            Task { @MainActor [weak self] in
-                do {
-                    try await self?.liveMirror.startRegion(displayID: snapshot.displayID, region: region, pixelSize: pixelSize)
-                } catch {
-                    self?.isMirrorActive = false
-                    self?.showAlert("无法开启实时镜像", error.localizedDescription)
-                }
-            }
-        }
-        session.canvas.onMirrorWindow = { [weak self, weak session] target in
-            guard let self, let session, self.session === session else { return }
-            self.finish(restorePreviousApp: false)
-            self.isMirrorActive = true
-            Task { @MainActor [weak self] in
-                do {
-                    try await self?.liveMirror.startWindow(target)
-                } catch {
-                    self?.isMirrorActive = false
-                    self?.showAlert("无法开启窗口镜像", error.localizedDescription)
-                }
-            }
-        }
-        session.canvas.onOutput = { [weak self, weak session] output, document, scale, region in
-            guard let self, let session, self.session === session else { return }
-            if let region {
-                let key = session.snapshot.displayUUID ?? "\(session.snapshot.displayID)"
-                self.preferences.recordSelection(region, for: key)
-            }
-            self.handle(output, document: document, scale: scale, in: session)
-        }
-        session.canvas.onWindow = { [weak self, weak session] target in
-            Task { @MainActor in
+        for entry in session.entries {
+            let canvas = entry.canvas
+            let snapshot = entry.snapshot
+
+            canvas.onCancel = { [weak self] in self?.finish() }
+            canvas.onScrollRegion = { [weak self, weak session] region in
                 guard let self, let session, self.session === session else { return }
-                do {
-                    let image = try await ScreenCapture.captureWindow(target)
-                    guard self.session === session else { return }
-                    session.canvas.showWindow(image, at: target)
-                } catch {
-                    guard self.session === session else { return }
-                    session.canvas.windowFailed("该窗口暂时无法截取，请选择其他窗口。")
+                self.startScroll(in: session, entry: entry, region: region)
+            }
+            canvas.onRecordRegion = { [weak self, weak session] region, format in
+                guard let self, let session, self.session === session else { return }
+                let previousApp = session.previousApp
+                self.finish(restorePreviousApp: false)
+                self.presentRecordingSetup(snapshot: snapshot, region: region, format: format, previousApp: previousApp)
+            }
+            canvas.onMirrorRegion = { [weak self, weak session] region in
+                guard let self, let session, self.session === session else { return }
+                let scaleX = CGFloat(snapshot.image.width) / snapshot.screenFrame.width
+                let scaleY = CGFloat(snapshot.image.height) / snapshot.screenFrame.height
+                let pixelSize = CGSize(width: (region.width * scaleX).rounded(), height: (region.height * scaleY).rounded())
+                self.finish(restorePreviousApp: false)
+                self.isMirrorActive = true
+                Task { @MainActor [weak self] in
+                    do {
+                        try await self?.liveMirror.startRegion(displayID: snapshot.displayID, region: region, pixelSize: pixelSize)
+                    } catch {
+                        self?.isMirrorActive = false
+                        self?.showAlert("无法开启实时镜像", error.localizedDescription)
+                    }
+                }
+            }
+            canvas.onMirrorWindow = { [weak self, weak session] target in
+                guard let self, let session, self.session === session else { return }
+                self.finish(restorePreviousApp: false)
+                self.isMirrorActive = true
+                Task { @MainActor [weak self] in
+                    do {
+                        try await self?.liveMirror.startWindow(target)
+                    } catch {
+                        self?.isMirrorActive = false
+                        self?.showAlert("无法开启窗口镜像", error.localizedDescription)
+                    }
+                }
+            }
+            canvas.onOutput = { [weak self, weak session] output, document, scale, region in
+                guard let self, let session, self.session === session else { return }
+                if let region {
+                    let key = snapshot.displayUUID ?? "\(snapshot.displayID)"
+                    self.preferences.recordSelection(region, for: key)
+                }
+                self.handle(output, document: document, scale: scale, in: session, entry: entry)
+            }
+            canvas.onWindow = { [weak self, weak session] target in
+                Task { @MainActor in
+                    guard let self, let session, self.session === session else { return }
+                    do {
+                        let image = try await ScreenCapture.captureWindow(target)
+                        guard self.session === session else { return }
+                        canvas.showWindow(image, at: target)
+                    } catch {
+                        guard self.session === session else { return }
+                        canvas.windowFailed("该窗口暂时无法截取，请选择其他窗口。")
+                    }
+                }
+            }
+            canvas.onColorPicked = { [weak self] color, format in
+                guard let self else { return }
+                self.preferences.colorFormat = format
+                let value = format == .hex ? color.hexString : color.rgbString
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(value, forType: .string)
+                self.finish()
+                self.showToast("已复制颜色 \(value)")
+            }
+            canvas.onMeasureCopied = { [weak self] text in
+                guard let self else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                self.finish()
+                self.showToast("已复制测量结果：\(text)")
+            }
+            canvas.onModeDockOriginRatioChanged = { [weak self] ratio in
+                guard let self, self.preferences.captureModeDockRememberDrag else { return }
+                self.preferences.captureModeDockCustomOriginRatio = ratio
+            }
+            canvas.onStartWhiteboard = { [weak self, weak session] in
+                guard let self, let session, self.session === session else { return }
+                let screenFrame = snapshot.screenFrame
+                self.finish(restorePreviousApp: true)
+                if let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) ?? self.currentMouseScreen() {
+                    self.whiteboard.start(on: screen)
+                    self.isWhiteboardActive = true
+                }
+            }
+            canvas.onStartDelayRegion3s = { [weak self, weak session] in
+                guard let self, let session, self.session === session else { return }
+                self.finish(restorePreviousApp: true)
+                self.startDelayed(.region, seconds: 3)
+            }
+            canvas.onOpenLibrary = { [weak self, weak session] in
+                guard let self, let session, self.session === session else { return }
+                self.finish(restorePreviousApp: false)
+                self.openLibrary(tab: .history)
+            }
+            canvas.onSilentOCRRegion = { [weak self, weak session] document in
+                guard let self, let session, self.session === session else { return }
+                self.finish(restorePreviousApp: true)
+                guard let clean = try? document.renderForAnalysis() else { return }
+                self.showToast("正在识别文字…")
+                Task { @MainActor [weak self] in
+                    let text = await Task.detached(priority: .userInitiated) {
+                        (try? VisionService.analyze(clean).formattedText(mode: .standard)) ?? ""
+                    }.value
+                    guard let self else { return }
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty {
+                        self.showToast("选区内未识别到文字")
+                    } else {
+                        self.copyTextToClipboard(trimmed)
+                        self.showToast("已静默识别并复制 \(trimmed.count) 字")
+                    }
+                }
+            }
+            canvas.onOpenSettings = { [weak self, weak session] in
+                guard let self, let session, self.session === session else { return }
+                self.finish(restorePreviousApp: false)
+                self.showSettings()
+            }
+            canvas.resolveToolColor = { [weak self] tool in
+                self?.preferences.preferredColor(for: tool) ?? tool.defaultColor
+            }
+            canvas.onToolColorChanged = { [weak self] tool, color in
+                self?.preferences.setPreferredColor(color, for: tool)
+            }
+            canvas.toolbarState.color = preferences.preferredColor(for: canvas.toolbarState.tool)
+
+            // Multi-display & cross-screen drag coordination
+            canvas.onGlobalSelectionChanged = { [weak session] globalRect in
+                guard let session else { return }
+                for other in session.entries where other.canvas !== canvas {
+                    other.canvas.setExternalGlobalSelection(globalRect)
+                }
+            }
+            canvas.onGlobalSelectionFinished = { [weak self, weak session] globalRect, isOCR, isSilentOCR in
+                guard let self, let session, self.session === session else { return false }
+                for other in session.entries {
+                    other.canvas.setExternalGlobalSelection(nil)
+                }
+                let hitCount = session.entries.reduce(0) { count, item in
+                    let intersection = item.snapshot.screenFrame.intersection(globalRect)
+                    return count + ((intersection.width >= 2 && intersection.height >= 2) ? 1 : 0)
+                }
+                guard hitCount >= 2 else { return false }
+                self.completeCrossScreenCapture(globalRect: globalRect, isOCR: isOCR, isSilentOCR: isSilentOCR, in: session)
+                return true
+            }
+            canvas.onSingleScreenEditingBegan = { [weak session] in
+                guard let session else { return }
+                for other in session.entries where other.canvas !== canvas {
+                    other.canvas.setExternalGlobalSelection(nil)
+                }
+                session.makeKey(entry: entry)
+            }
+            canvas.onModeSynced = { [weak session] action in
+                guard let session else { return }
+                for other in session.entries where other.canvas !== canvas {
+                    other.canvas.applySyncedMode(action)
                 }
             }
         }
-        session.canvas.onColorPicked = { [weak self] color, format in
-            guard let self else { return }
-            self.preferences.colorFormat = format
-            let value = format == .hex ? color.hexString : color.rgbString
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(value, forType: .string)
-            self.finish()
-            self.showToast("已复制颜色 \(value)")
+    }
+
+    private func completeCrossScreenCapture(globalRect: CGRect, isOCR: Bool, isSilentOCR: Bool, in session: CaptureSession) {
+        let slices = session.entries.map {
+            MultiDisplayCompositor.DisplaySlice(
+                screenFrame: $0.snapshot.screenFrame,
+                scaleFactor: $0.snapshot.scaleFactor,
+                image: $0.snapshot.image
+            )
         }
-        session.canvas.onMeasureCopied = { [weak self] text in
-            guard let self else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            self.finish()
-            self.showToast("已复制测量结果：\(text)")
+        guard let composed = try? MultiDisplayCompositor.compose(displays: slices, globalSelection: globalRect) else {
+            session.canvas.show("跨屏区域未能拼接，请重新拖选。")
+            return
         }
-        session.canvas.onModeDockOriginRatioChanged = { [weak self] ratio in
-            guard let self, self.preferences.captureModeDockRememberDrag else { return }
-            self.preferences.captureModeDockCustomOriginRatio = ratio
-        }
-        session.canvas.onStartWhiteboard = { [weak self, weak session] in
-            guard let self, let session, self.session === session else { return }
-            let screenFrame = session.snapshot.screenFrame
-            self.finish(restorePreviousApp: true)
-            if let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) ?? self.currentMouseScreen() {
-                self.whiteboard.start(on: screen)
-                self.isWhiteboardActive = true
-            }
-        }
-        session.canvas.onStartDelayRegion3s = { [weak self, weak session] in
-            guard let self, let session, self.session === session else { return }
-            self.finish(restorePreviousApp: true)
-            self.startDelayed(.region, seconds: 3)
-        }
-        session.canvas.onOpenLibrary = { [weak self, weak session] in
-            guard let self, let session, self.session === session else { return }
-            self.finish(restorePreviousApp: false)
-            self.openLibrary(tab: .history)
-        }
-        session.canvas.onSilentOCRRegion = { [weak self, weak session] document in
-            guard let self, let session, self.session === session else { return }
-            self.finish(restorePreviousApp: true)
-            guard let clean = try? document.renderForAnalysis() else { return }
-            self.showToast("正在识别文字…")
+
+        let appName = session.previousApp?.localizedName
+        let appVersion = session.previousApp?.bundleURL
+            .flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
+
+        if isSilentOCR {
+            finish(restorePreviousApp: true)
+            showToast("正在跨屏静默识别文字…")
+            let targetImage = composed.image
             Task { @MainActor [weak self] in
                 let text = await Task.detached(priority: .userInitiated) {
-                    (try? VisionService.analyze(clean).formattedText(mode: .standard)) ?? ""
+                    (try? VisionService.analyze(targetImage).formattedText(mode: .standard)) ?? ""
                 }.value
                 guard let self else { return }
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmed.isEmpty {
-                    self.showToast("选区内未识别到文字")
+                    self.showToast("跨屏选区内未识别到文字")
                 } else {
                     self.copyTextToClipboard(trimmed)
-                    self.showToast("已静默识别并复制 \(trimmed.count) 字")
+                    self.showToast("已跨屏静默识别并复制 \(trimmed.count) 字")
                 }
             }
+            return
         }
-        session.canvas.onOpenSettings = { [weak self, weak session] in
-            guard let self, let session, self.session === session else { return }
-            self.finish(restorePreviousApp: false)
-            self.showSettings()
+
+        if isOCR {
+            finish(restorePreviousApp: false)
+            ocrPanel.presentForImage(composed.image)
+            return
         }
-        session.canvas.resolveToolColor = { [weak self] tool in
-            self?.preferences.preferredColor(for: tool) ?? tool.defaultColor
-        }
-        session.canvas.onToolColorChanged = { [weak self] tool, color in
-            self?.preferences.setPreferredColor(color, for: tool)
-        }
-        session.canvas.toolbarState.color = preferences.preferredColor(for: session.canvas.toolbarState.tool)
+
+        let doc = ImageDocument(
+            sourceImage: composed.image,
+            sourceScale: composed.scaleFactor,
+            sourceAppName: appName,
+            sourceAppVersion: appVersion
+        )
+        try? copyImageToClipboard(composed.image)
+        let recorded = recordCaptureAsset(composed.image, kind: .screenshot, appName: appName)
+        finish(restorePreviousApp: false)
+        openEditor(
+            document: doc,
+            title: "拾屏 · 跨屏拼接（\(composed.displayCount) 屏 · \(composed.image.width) × \(composed.image.height) px）",
+            sourceAssetID: recorded.asset?.id
+        )
+        showToast("已跨 \(composed.displayCount) 屏拼接并复制 · 已在编辑器打开")
     }
 
-    private func startScroll(in session: CaptureSession, region: CGRect) {
+    private func startScroll(in session: CaptureSession, entry: CaptureSession.DisplayEntry, region: CGRect) {
         guard scrolling == nil else { return }
-        let snapshot = session.snapshot
+        let snapshot = entry.snapshot
         let screenFrame = snapshot.screenFrame
         let scaleX = CGFloat(snapshot.image.width) / screenFrame.width
         let scaleY = CGFloat(snapshot.image.height) / screenFrame.height
@@ -804,7 +929,7 @@ final class CaptureController: NSObject {
             )
             scrolling = capture
             isScrolling = true
-            session.panel.orderOut(nil)
+            session.orderOutAll()
             if NSApp.isActive { session.previousApp?.activate() }
             Task { @MainActor [weak self, weak session] in
                 do {
@@ -814,12 +939,12 @@ final class CaptureController: NSObject {
                     capture.cancel()
                     self.scrolling = nil
                     self.isScrolling = false
-                    session.canvas.show("无法开始长截图。\(error.localizedDescription)")
+                    entry.canvas.show("无法开始长截图。\(error.localizedDescription)")
                     session.present()
                 }
             }
         } catch {
-            session.canvas.show("无法准备长截图。\(error.localizedDescription)")
+            entry.canvas.show("无法准备长截图。\(error.localizedDescription)")
         }
     }
 
@@ -1040,7 +1165,7 @@ final class CaptureController: NSObject {
         }
     }
 
-    private func handle(_ output: CaptureOutput, document: ImageDocument, scale: ExportScale, in session: CaptureSession) {
+    private func handle(_ output: CaptureOutput, document: ImageDocument, scale: ExportScale, in session: CaptureSession, entry: CaptureSession.DisplayEntry) {
         do {
             switch output {
             case .copy:
@@ -1067,12 +1192,12 @@ final class CaptureController: NSObject {
                         asset: recorded.asset, kitItem: recorded.kitItem, subtitle: "已保存 · 拖动可发送"
                     )
                 } else {
-                    session.canvas.show("无法写入预设目录，请改用另存为。")
+                    entry.canvas.show("无法写入预设目录，请改用另存为。")
                 }
 
             case .saveAs:
                 let rendered = try document.renderComposite(scale: preferences.saveScale)
-                showSavePanel(for: try ImageDocument.pngData(rendered), image: rendered, appName: document.sourceAppName, in: session)
+                showSavePanel(for: try ImageDocument.pngData(rendered), image: rendered, appName: document.sourceAppName, in: session, entry: entry)
 
             case .pin:
                 let rendered = try document.renderComposite(scale: .original2x)
@@ -1127,7 +1252,7 @@ final class CaptureController: NSObject {
                 }
             }
         } catch {
-            session.canvas.show(error.localizedDescription)
+            entry.canvas.show(error.localizedDescription)
         }
     }
 
@@ -1375,7 +1500,7 @@ final class CaptureController: NSObject {
         }
     }
 
-    private func showSavePanel(for png: Data, image: CGImage, appName: String?, in session: CaptureSession) {
+    private func showSavePanel(for png: Data, image: CGImage, appName: String?, in session: CaptureSession, entry: CaptureSession.DisplayEntry) {
         guard session.savePanel == nil else { return }
         let panel = NSSavePanel()
         panel.title = "保存截图"
@@ -1383,7 +1508,7 @@ final class CaptureController: NSObject {
         panel.allowedContentTypes = [.png]
         panel.canCreateDirectories = true
         session.savePanel = panel
-        session.panel.orderOut(nil)
+        session.orderOutAll()
         AirTheme.presentDialog(panel) { [weak self, weak session] result in
             guard let self, let session, self.session === session else { return }
             defer { session.savePanel = nil }
@@ -1397,7 +1522,7 @@ final class CaptureController: NSObject {
                     self.showToast("已保存到 \(url.lastPathComponent)")
                     return
                 } catch {
-                    session.canvas.show("保存失败。\(error.localizedDescription)")
+                    entry.canvas.show("保存失败。\(error.localizedDescription)")
                 }
             }
             session.present()
@@ -1412,7 +1537,7 @@ final class CaptureController: NSObject {
         isScrolling = false
         isCapturing = false
         current?.savePanel?.cancel(nil)
-        current?.panel.orderOut(nil)
+        current?.orderOutAll()
         if restorePreviousApp && NSApp.isActive {
             current?.previousApp?.activate()
         }
