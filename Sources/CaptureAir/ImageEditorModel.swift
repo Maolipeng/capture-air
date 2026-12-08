@@ -1,0 +1,479 @@
+import AppKit
+import CaptureAirCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+@Observable
+final class ImageEditorModel {
+    var document: ImageDocument
+    var tool: AnnotationTool = .arrow
+    var color: AnnotationColor = .red
+    var stroke: StrokePreset = .medium
+    var fontSize: FontSizePreset = .medium
+    var stampKind: StampKind = .check
+    var exportFormat: ExportFormat = .png
+    var exportScale: ExportScale
+    var jpegQuality: Double = 0.88
+    var zoomMode: PreviewZoomMode = .fitWindow
+    var zoom: Double = 1.0
+    var showInspector = true
+    var showOriginalPreview = false
+    var selectedLayerID: UUID?
+    var pendingSuggestions: [RedactionSuggestion] = []
+    var statusMessage: String?
+    var isAnalyzing = false
+    @ObservationIgnored var cropDraft: CGRect?
+    private(set) var cropPreview: CGImage?
+    var isCropping: Bool { cropPreview != nil }
+
+    @ObservationIgnored var hasInitializedFit = false
+    @ObservationIgnored var lastViewportSize: CGSize = .zero
+    @ObservationIgnored var pendingScrollToTop = false
+    @ObservationIgnored var zoomAnchorRequestID: Int = 0
+    @ObservationIgnored private var diffTask: Task<Void, Never>?
+    @ObservationIgnored private var diffGeneration: Int = 0
+
+    // Diff & Feedback sheet triggers
+    var showFeedbackSheet = false
+    var showDiffSheet = false
+    var diffTolerance: Double = 3
+    var diffAlignment: DiffAlignmentMode = .cropOverlap
+    var diffResult: DiffResult?
+    var diffBaseline: DiffBaseline?
+    var diffErrorMessage: String?
+
+    let onCopyImage: (CGImage) -> Void
+    let onPinImage: (CGImage, CGFloat) -> Void
+    let onQuickSave: (CGImage, ExportFormat, String?) -> URL?
+    let onRecognize: (CGImage) -> Void
+    let onSendToAI: (CGImage) -> Void
+    let onOpenSuperActions: (ImageDocument) -> Void
+    let onSetBaseline: (DiffBaseline) -> Void
+    let getBaseline: () -> DiffBaseline?
+    let resolveToolColor: (AnnotationTool) -> AnnotationColor
+    let onToolColorChanged: (AnnotationTool, AnnotationColor) -> Void
+    let onDidExportImage: (CGImage) -> Void
+
+    init(
+        document: ImageDocument,
+        defaultScale: ExportScale,
+        onCopyImage: @escaping (CGImage) -> Void,
+        onPinImage: @escaping (CGImage, CGFloat) -> Void,
+        onQuickSave: @escaping (CGImage, ExportFormat, String?) -> URL?,
+        onRecognize: @escaping (CGImage) -> Void,
+        onSendToAI: @escaping (CGImage) -> Void,
+        onOpenSuperActions: @escaping (ImageDocument) -> Void,
+        onSetBaseline: @escaping (DiffBaseline) -> Void,
+        getBaseline: @escaping () -> DiffBaseline?,
+        resolveToolColor: @escaping (AnnotationTool) -> AnnotationColor = { $0.defaultColor },
+        onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in },
+        onDidExportImage: @escaping (CGImage) -> Void = { _ in }
+    ) {
+        self.document = document
+        self.exportScale = defaultScale
+        self.onCopyImage = onCopyImage
+        self.onPinImage = onPinImage
+        self.onQuickSave = onQuickSave
+        self.onRecognize = onRecognize
+        self.onSendToAI = onSendToAI
+        self.onOpenSuperActions = onOpenSuperActions
+        self.onSetBaseline = onSetBaseline
+        self.getBaseline = getBaseline
+        self.resolveToolColor = resolveToolColor
+        self.onToolColorChanged = onToolColorChanged
+        self.onDidExportImage = onDidExportImage
+        self.color = resolveToolColor(.arrow)
+    }
+
+    func selectTool(_ nextTool: AnnotationTool) {
+        tool = nextTool
+        if nextTool.supportsColor {
+            color = resolveToolColor(nextTool)
+        }
+    }
+
+    func selectColor(_ nextColor: AnnotationColor) {
+        color = nextColor
+        if tool.supportsColor {
+            onToolColorChanged(tool, nextColor)
+        }
+        // If an annotation is currently selected in Move mode, immediately re-color it live.
+        if let selID = selectedLayerID,
+           var layer = document.state.layers.first(where: { $0.id == selID }) {
+            layer.color = nextColor
+            document.updateLayer(layer)
+            statusMessage = L10n.t("已更新所选标注颜色为「\(nextColor.title)」", "Updated selected annotation color to \(nextColor.title)")
+        }
+    }
+
+    func selectStroke(_ nextStroke: StrokePreset) {
+        stroke = nextStroke
+        if let selID = selectedLayerID,
+           var layer = document.state.layers.first(where: { $0.id == selID }) {
+            layer.strokeWidth = nextStroke.points * document.sourceScale
+            document.updateLayer(layer)
+        }
+    }
+
+    var hasEditsToCompare: Bool {
+        !document.state.layers.isEmpty
+            || document.state.beautify.enabled
+            || document.state.watermark.enabled
+            || document.state.retro.enabled
+            || document.state.quarterTurns != 0
+    }
+
+    @ObservationIgnored private var cachedPreviewVersion: Int = -1
+    @ObservationIgnored private var cachedPreviewImage: CGImage?
+    @ObservationIgnored private var cachedOriginalCrop: CGRect = .null
+    @ObservationIgnored private var cachedOriginalImage: CGImage?
+
+    func renderPreviewImage() -> CGImage? {
+        if cachedPreviewVersion == document.version, let cachedPreviewImage {
+            return cachedPreviewImage
+        }
+        let rendered = try? document.renderComposite(scale: .original2x, includeDecorations: true)
+        cachedPreviewVersion = document.version
+        cachedPreviewImage = rendered
+        return rendered
+    }
+
+    func renderOriginalPreviewImage() -> CGImage? {
+        let crop = document.state.cropRect.integral
+        if cachedOriginalCrop == crop, let cachedOriginalImage {
+            return cachedOriginalImage
+        }
+        let cropped = document.sourceImage.cropping(to: crop) ?? document.sourceImage
+        cachedOriginalCrop = crop
+        cachedOriginalImage = cropped
+        return cropped
+    }
+
+    func beginCrop() {
+        let hasDecorations = document.state.beautify.enabled || document.state.watermark.enabled || document.state.retro.enabled
+        cropPreview = hasDecorations ? (try? document.renderForAnalysis()) : renderPreviewImage()
+        guard cropPreview != nil else {
+            statusMessage = L10n.t("无法预览裁剪。", "Couldn't preview the crop.")
+            return
+        }
+        showOriginalPreview = false
+        cropDraft = CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
+
+    func endCrop(apply: Bool) {
+        guard let cropDraft else { return }
+        if apply {
+            document.trimDisplayedImage(to: cropDraft)
+            selectedLayerID = nil
+        }
+        self.cropDraft = nil
+        cropPreview = nil
+    }
+
+    func applyViewportLayout(viewportSize: CGSize, imagePixelSize: CGSize) {
+        guard viewportSize.width >= 120, viewportSize.height >= 120 else { return }
+        lastViewportSize = viewportSize
+
+        if !hasInitializedFit {
+            hasInitializedFit = true
+            let recommended = PreviewZoomCalculator.recommendedInitialMode(
+                imagePixelSize: imagePixelSize,
+                sourceScale: document.sourceScale,
+                viewportSize: viewportSize
+            )
+            zoomMode = recommended
+            zoom = PreviewZoomCalculator.resolvedZoom(
+                mode: recommended,
+                imagePixelSize: imagePixelSize,
+                sourceScale: document.sourceScale,
+                viewportSize: viewportSize
+            )
+            if recommended == .fitWidth {
+                pendingScrollToTop = true
+            }
+            return
+        }
+
+        if zoomMode == .fitWindow || zoomMode == .fitWidth {
+            let next = PreviewZoomCalculator.resolvedZoom(
+                mode: zoomMode,
+                imagePixelSize: imagePixelSize,
+                sourceScale: document.sourceScale,
+                viewportSize: viewportSize
+            )
+            if abs(next - zoom) > 0.002 {
+                zoom = next
+            }
+        }
+    }
+
+    func setZoomMode(_ mode: PreviewZoomMode, imagePixelSize: CGSize? = nil) {
+        zoomMode = mode
+        let imgSize: CGSize
+        if let imagePixelSize {
+            imgSize = imagePixelSize
+        } else if let preview = renderPreviewImage() {
+            imgSize = CGSize(width: preview.width, height: preview.height)
+        } else {
+            imgSize = CGSize(width: document.state.cropRect.width, height: document.state.cropRect.height)
+        }
+        let vp = lastViewportSize.width >= 120 ? lastViewportSize : CGSize(width: 840, height: 640)
+        zoom = PreviewZoomCalculator.resolvedZoom(
+            mode: mode,
+            imagePixelSize: imgSize,
+            sourceScale: document.sourceScale,
+            viewportSize: vp
+        )
+        if mode == .fitWidth {
+            pendingScrollToTop = true
+        }
+    }
+
+    func setCustomZoom(_ value: Double) {
+        let clamped = PreviewZoomCalculator.clamp(value)
+        zoomMode = .custom(clamped)
+        zoom = clamped
+    }
+
+    func stepZoom(zoomingIn: Bool) {
+        setCustomZoom(PreviewZoomCalculator.steppedZoom(from: zoom, zoomingIn: zoomingIn))
+    }
+
+    func copyOutput() {
+        guard let image = try? document.renderComposite(scale: exportScale) else {
+            statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
+            return
+        }
+        onCopyImage(image)
+        statusMessage = L10n.t("已复制到剪贴板（\(image.width) × \(image.height) px）。", "Copied to clipboard (\(image.width) × \(image.height) px).")
+    }
+
+    func quickSave() {
+        guard let image = try? document.renderComposite(scale: exportScale) else {
+            statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
+            return
+        }
+        if let url = onQuickSave(image, exportFormat, document.sourceAppName) {
+            statusMessage = L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)")
+        }
+    }
+
+    func saveAs() {
+        guard let image = try? document.renderComposite(scale: exportScale),
+              let data = try? ImageDocument.encode(image, format: exportFormat, jpegQuality: jpegQuality) else {
+            statusMessage = L10n.t("无法编码导出文件。", "Unable to encode export file.")
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = L10n.t("导出图片", "Export Image")
+        panel.allowedContentTypes = [exportFormat.contentType]
+        panel.nameFieldStringValue = ImageDocument.formatFilename(
+            template: L10n.t("拾屏 {date} {time} {app}", "CaptureAir {date} {time} {app}"),
+            appName: document.sourceAppName
+        ) + "." + exportFormat.fileExtension
+        panel.canCreateDirectories = true
+        AirTheme.presentDialog(panel) { [weak self] result in
+            guard let self, result == .OK, let url = panel.url else { return }
+            do {
+                try data.write(to: url, options: .atomic)
+                self.onDidExportImage(image)
+                self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
+            } catch {
+                self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func copyTempPath() {
+        guard let image = try? document.renderComposite(scale: exportScale),
+              let data = try? ImageDocument.pngData(image) else { return }
+        let file = FileManager.default.temporaryDirectory
+            .appending(path: "capture-air-\(Int(Date().timeIntervalSince1970)).png")
+        do {
+            try data.write(to: file, options: .atomic)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(file.path, forType: .string)
+            statusMessage = L10n.t("已复制路径：\(file.path)", "Copied path: \(file.path)")
+        } catch {
+            statusMessage = L10n.t("写入临时文件失败。", "Failed to write temporary file.")
+        }
+    }
+
+    func copyMarkdownReference() {
+        guard let image = try? document.renderComposite(scale: exportScale),
+              let url = onQuickSave(image, .png, document.sourceAppName) else { return }
+        let md = "![\(url.deletingPathExtension().lastPathComponent)](\(url.path))"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(md, forType: .string)
+        statusMessage = L10n.t("已保存并复制 Markdown 引用。", "Saved and copied Markdown link.")
+    }
+
+    func pinCurrent() {
+        guard let image = try? document.renderComposite(scale: .original2x) else { return }
+        onPinImage(image, document.sourceScale)
+        statusMessage = L10n.t("已置顶为浮窗贴图。", "Pinned as floating image.")
+    }
+
+    func triggerOCR() {
+        guard let clean = try? document.renderForAnalysis() else { return }
+        onRecognize(clean)
+    }
+
+    func runSmartRedaction() {
+        guard !isAnalyzing, let clean = try? document.renderForAnalysis() else { return }
+        isAnalyzing = true
+        statusMessage = L10n.t("正在检测敏感信息…", "Scanning for sensitive info…")
+        let cropOrigin = document.state.cropRect.origin
+        Task.detached(priority: .userInitiated) {
+            let analysis = try? VisionService.analyze(clean)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isAnalyzing = false
+                let items = (analysis?.suggestions ?? []).map {
+                    RedactionSuggestion(
+                        id: $0.id, kind: $0.kind, preview: $0.preview,
+                        rect: $0.rect.offsetBy(dx: cropOrigin.x, dy: cropOrigin.y),
+                        selected: true
+                    )
+                }
+                self.pendingSuggestions = items
+                self.statusMessage = items.isEmpty
+                    ? L10n.t("未检测到疑似邮箱、手机号或密钥。", "No emails, phone numbers, or secrets detected.")
+                    : L10n.t("检测到 \(items.count) 处敏感信息，请确认后应用。", "Found \(items.count) sensitive item(s). Review and apply.")
+            }
+        }
+    }
+
+    func applyPendingRedactions() {
+        let chosen = pendingSuggestions.filter(\.selected)
+        pendingSuggestions.removeAll()
+        guard !chosen.isEmpty else { return }
+        document.mutate { state in
+            for item in chosen {
+                state.layers.append(AnnotationLayer(shape: .solidRedact(item.rect), color: .black, strokeWidth: 4))
+            }
+        }
+        statusMessage = L10n.t("已遮盖 \(chosen.count) 处敏感信息。", "Redacted \(chosen.count) sensitive item(s).")
+    }
+
+    static var supportedBaselineTypes: [UTType] {
+        var types: [UTType] = [.png, .jpeg, .tiff, .heic, .webP, .image]
+        if let psd = UTType("com.adobe.photoshop-image") {
+            types.insert(psd, at: 0)
+        }
+        return types
+    }
+
+    func saveAsDiffBaseline() {
+        guard let clean = try? document.renderForAnalysis() else { return }
+        let name = document.sourceAppName.map { L10n.t("\($0) 截图", "\($0) Capture") } ?? L10n.t("当前截图", "Current Capture")
+        let baseline = DiffBaseline(scaleFactor: document.sourceScale, sourceName: name, image: clean)
+        onSetBaseline(baseline)
+        diffBaseline = baseline
+        diffErrorMessage = nil
+        statusMessage = L10n.t("已设为截图对比基准（\(clean.width) × \(clean.height) px）。", "Set as diff baseline (\(clean.width) × \(clean.height) px).")
+    }
+
+    func importBaselineFromFile(openDiffAfter: Bool = true) {
+        let panel = NSOpenPanel()
+        panel.title = L10n.t("导入对比基准图（支持 PNG / JPG / WebP / PSD）", "Import Diff Baseline (PNG / JPG / WebP / PSD)")
+        panel.allowedContentTypes = Self.supportedBaselineTypes
+        panel.allowsMultipleSelection = false
+        AirTheme.presentDialog(panel) { [weak self] result in
+            guard let self, result == .OK, let url = panel.url else { return }
+            self.loadBaseline(from: url, openDiffAfter: openDiffAfter)
+        }
+    }
+
+    func loadBaseline(from url: URL, openDiffAfter: Bool = true) {
+        do {
+            let cg = try ImageDocument.loadNormalizedImage(from: url)
+            let baseline = DiffBaseline(scaleFactor: 1.0, sourceName: url.lastPathComponent, image: cg)
+            onSetBaseline(baseline)
+            diffBaseline = baseline
+            diffErrorMessage = nil
+            // If dimensions look like 1x design vs 2x screenshot (or vice versa), auto-suggest scale alignment.
+            if let current = try? document.renderForAnalysis(),
+               (current.width != cg.width || current.height != cg.height) {
+                let ratioW = Double(current.width) / Double(max(1, cg.width))
+                let ratioH = Double(current.height) / Double(max(1, cg.height))
+                if abs(ratioW - ratioH) < 0.08 {
+                    diffAlignment = .scaleToBaseline
+                }
+            }
+            recomputeDiff()
+            statusMessage = L10n.t("已导入基准图：\(url.lastPathComponent)（\(cg.width) × \(cg.height) px）", "Imported baseline: \(url.lastPathComponent) (\(cg.width) × \(cg.height) px)")
+            if openDiffAfter {
+                showDiffSheet = true
+            }
+        } catch {
+            let msg = url.pathExtension.lowercased() == "psd"
+                ? L10n.t("无法解析该 PSD（请在 Photoshop 保存时开启「最大化兼容性」，或导出为 PNG 后重试）。", "Unable to read this PSD. Enable Maximize Compatibility in Photoshop or export as PNG.")
+                : L10n.t("无法读取基准图：\(error.localizedDescription)", "Unable to read baseline: \(error.localizedDescription)")
+            diffErrorMessage = msg
+            statusMessage = msg
+            if openDiffAfter {
+                showDiffSheet = true
+            }
+        }
+    }
+
+    func compareWithBaseline() {
+        diffErrorMessage = nil
+        if let baseline = getBaseline() {
+            diffBaseline = baseline
+            recomputeDiff()
+        } else {
+            diffBaseline = nil
+            diffResult = nil
+        }
+        showDiffSheet = true
+    }
+
+    func recomputeDiff() {
+        diffTask?.cancel()
+        guard let baseline = diffBaseline,
+              let current = try? document.renderForAnalysis() else {
+            diffResult = nil
+            return
+        }
+        diffGeneration &+= 1
+        let gen = diffGeneration
+        let baseImg = baseline.image
+        let tol = UInt8(diffTolerance)
+        let align = diffAlignment
+        diffTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let computed = try? ImageDiff.compare(
+                baseline: baseImg,
+                current: current,
+                tolerance: tol,
+                alignment: align
+            )
+            await MainActor.run { [weak self] in
+                guard let self, self.diffGeneration == gen else { return }
+                self.diffResult = computed
+            }
+        }
+    }
+
+    var selectedRedactionStyle: AnnotationLayer.RedactionStyle? {
+        guard let selID = selectedLayerID,
+              let layer = document.state.layers.first(where: { $0.id == selID }) else { return nil }
+        return layer.redactionStyle
+    }
+
+    func switchSelectedRedactionStyle(_ style: AnnotationLayer.RedactionStyle) {
+        guard let selID = selectedLayerID,
+              let layer = document.state.layers.first(where: { $0.id == selID }) else { return }
+        let updated = layer.withRedactionStyle(style, sourceScale: document.sourceScale)
+        document.updateLayer(updated)
+        statusMessage = L10n.t("已切换所选脱敏为「\(style.title)」", "Switched redaction style to \(style.title)")
+    }
+
+    func deleteSelectedLayer() {
+        guard let id = selectedLayerID else { return }
+        document.removeLayer(id: id)
+        selectedLayerID = nil
+    }
+}

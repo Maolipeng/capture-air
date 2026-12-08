@@ -26,3 +26,8 @@ This branch is intentionally incremental. No version bump or release.
 - Pixel effect cache uses a single retained source identity, exact parameter keys, and locked invalidation; at most one extra source image is retained until source switch or cache clear. Alternating documents may reduce hit rate. Compare peak RSS and hit rate on 5K/dual-display workflows before merge.
 - Temporary screenshot paths and stitched MP4 filenames use UUIDs to avoid same-second collisions.
 - Regression assertions cover GIF no-upscale/zero limit and effect cache identity, parameter distinction, and clear behavior.
+
+## Batch 3: behavior-preserving source extraction
+- Extract image document models, preview zoom, library models, recording sink/setup UI, image editor model/canvas and feedback/diff sheets into dedicated files. Only cross-file top-level visibility is widened to module-internal; private implementation stays private. No public API or storage format changes intended.
+- Regression tests cover Codable round-trip of all annotation shapes, redaction count, zoom boundaries and clipboard transforms. Existing core regression suite remains in place.
+- Run the full macOS CI suite after extraction; manual editor, capture, recording and sheet interaction checks are still required.
