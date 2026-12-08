@@ -31,3 +31,5 @@ This branch is intentionally incremental. No version bump or release.
 - Extract image document models, preview zoom, library models, recording sink/setup UI, image editor model/canvas and feedback/diff sheets into dedicated files. Only cross-file top-level visibility is widened to module-internal; private implementation stays private. No public API or storage format changes intended.
 - Regression tests cover Codable round-trip of all annotation shapes, redaction count, zoom boundaries and clipboard transforms. Existing core regression suite remains in place.
 - Run the full macOS CI suite after extraction; manual editor, capture, recording and sheet interaction checks are still required.
+
+- CI run 48022830352 stopped at compilation because the macOS runner SDK lacks CIContext Sendable conformance. Use a narrow nonisolated(unsafe) declaration for the documented thread-safe shared context; do not disable Swift 6 concurrency checks globally. Re-run the full suite before merge.

@@ -61,7 +61,8 @@ public struct ImageDocument: Sendable {
     private var undoStack: [State] = []
     private var redoStack: [State] = []
     /// Shared thread-safe Core Image context reused across the entire app to avoid duplicate Metal pipelines.
-    public static let sharedCIContext = CIContext(options: [.cacheIntermediates: false])
+    // CIContext is thread-safe; older macOS SDKs omit its Sendable annotation.
+    public nonisolated(unsafe) static let sharedCIContext = CIContext(options: [.cacheIntermediates: false])
     private static var ciContext: CIContext { sharedCIContext }
 
     public init(
