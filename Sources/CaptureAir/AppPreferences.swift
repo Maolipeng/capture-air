@@ -217,6 +217,10 @@ final class AppPreferences {
     @ObservationIgnored private var lastSelections: [String: CGRect] = [:]
 
     init() {
+        if let savedSelections = defaults.data(forKey: "lastSelectionsByDisplay"),
+           let decoded = try? JSONDecoder().decode([String: CGRect].self, from: savedSelections) {
+            lastSelections = decoded
+        }
         appearance = AppearanceMode(rawValue: defaults.string(forKey: "appearanceMode") ?? "") ?? .system
         appLanguage = L10n.currentOverride
         copyScale = ExportScale(rawValue: defaults.string(forKey: "copyScale") ?? "") ?? .original2x
@@ -267,15 +271,15 @@ final class AppPreferences {
     }
 
     func recordSelection(_ rect: CGRect, for displayKey: String) {
+        guard !rect.isEmpty, !rect.isInfinite else { return }
         lastSelections[displayKey] = rect
+        if let data = try? JSONEncoder().encode(lastSelections) {
+            defaults.set(data, forKey: "lastSelectionsByDisplay")
+        }
     }
 
     func lastSelection(for displayKey: String) -> CGRect? {
         lastSelections[displayKey]
-    }
-
-    func hasLastSelection(for displayKey: String) -> Bool {
-        lastSelections[displayKey] != nil
     }
 
     var visibleCaptureModeTabs: [QuickCaptureTab] {

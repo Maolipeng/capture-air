@@ -222,14 +222,20 @@ final class CaptureController: NSObject {
                 return
             }
 
-            if mode == .recordFullScreen {
+            let reusedRecording = initialSelection != nil && (mode == .recordRegion || mode == .recordGIF)
+            if mode == .recordFullScreen || reusedRecording {
                 do {
                     let snapshot = try await ScreenCapture.snapshot(on: screen, includeWindows: false)
                     try Task.checkCancellation()
-                    let fullRegion = CGRect(origin: .zero, size: snapshot.screenFrame.size)
+                    let screenBounds = CGRect(origin: .zero, size: snapshot.screenFrame.size)
+                    let region = initialSelection?.intersection(screenBounds) ?? screenBounds
                     isCapturing = false
                     request = nil
-                    presentRecordingSetup(snapshot: snapshot, region: fullRegion, format: .mp4, previousApp: previousApp)
+                    guard region.width >= 64, region.height >= 64 else {
+                        showToast(L10n.t("上次选区已超出显示范围或小于 64 × 64 点，请重新框选。", "The last area is outside the display or smaller than 64 × 64 pt. Select a new area."))
+                        return
+                    }
+                    presentRecordingSetup(snapshot: snapshot, region: region, format: mode == .recordGIF ? .gif : .mp4, previousApp: previousApp)
                 } catch is CancellationError {
                     return
                 } catch {
@@ -301,18 +307,32 @@ final class CaptureController: NSObject {
     }
 
     func startReuseLastSelection() {
+        startUsingLastSelection(.region)
+    }
+
+    func recordLastSelection(format: RecordingFormat) {
+        startUsingLastSelection(format == .gif ? .recordGIF : .recordRegion)
+    }
+
+    private func startUsingLastSelection(_ mode: CaptureMode) {
         guard let screen = currentMouseScreen(),
-              let key = displayKey(for: screen),
-              let rect = preferences.lastSelection(for: key) else {
+              let rect = lastSelection(on: screen) else {
             showToast(L10n.t("当前显示器暂无上次选区记录", "No previous area saved for this display"))
             return
         }
-        start(.region, initialSelection: rect)
+        start(mode, initialSelection: rect)
     }
 
-    func canReuseLastSelection() -> Bool {
-        guard let screen = currentMouseScreen(), let key = displayKey(for: screen) else { return false }
-        return preferences.hasLastSelection(for: key)
+    func canReuseLastSelection(forRecording: Bool = false) -> Bool {
+        guard let screen = currentMouseScreen(), let rect = lastSelection(on: screen) else { return false }
+        let minimum: CGFloat = forRecording ? 64 : 6
+        return rect.width >= minimum && rect.height >= minimum
+    }
+
+    private func lastSelection(on screen: NSScreen) -> CGRect? {
+        guard let key = displayKey(for: screen) else { return nil }
+        let bounds = CGRect(origin: .zero, size: screen.frame.size)
+        return preferences.lastSelection(for: key)?.intersection(bounds)
     }
 
     func openImageFile() {
@@ -604,6 +624,8 @@ final class CaptureController: NSObject {
             canvas.onRecordRegion = { [weak self, weak session] region, format in
                 guard let self, let session, self.session === session else { return }
                 let previousApp = session.previousApp
+                let key = ScreenCapture.displayUUID(for: snapshot.displayID) ?? "\(snapshot.displayID)"
+                self.preferences.recordSelection(region, for: key)
                 self.finish(restorePreviousApp: false)
                 self.presentRecordingSetup(snapshot: snapshot, region: region, format: format, previousApp: previousApp)
             }

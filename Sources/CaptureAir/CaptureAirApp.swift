@@ -193,9 +193,13 @@ private struct CaptureMenu: View {
             Button(L10n.t("区域录屏 (MP4)…", "Record Area (MP4)…")) { controller.start(.recordRegion) }
             Button(L10n.t("录制指定窗口 (MP4)…", "Record Window (MP4)…")) { controller.start(.recordWindow) }
             Button(L10n.t("全屏录屏 (MP4)…", "Record Full Screen (MP4)…")) { controller.start(.recordFullScreen) }
+            Button(L10n.t("录制上次选区 (MP4)…", "Record Last Area (MP4)…")) { controller.recordLastSelection(format: .mp4) }
+                .disabled(!controller.canReuseLastSelection(forRecording: true))
             Divider()
             Button(L10n.t("录制区域 GIF 动图…", "Record Area (GIF)…")) { controller.start(.recordGIF) }
             Button(L10n.t("录制指定窗口 GIF…", "Record Window (GIF)…")) { controller.start(.recordWindowGIF) }
+            Button(L10n.t("录制上次选区 (GIF)…", "Record Last Area (GIF)…")) { controller.recordLastSelection(format: .gif) }
+                .disabled(!controller.canReuseLastSelection(forRecording: true))
         }
         .disabled(controller.isCapturing || controller.isRecording)
 
