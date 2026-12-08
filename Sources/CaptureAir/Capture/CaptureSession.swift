@@ -14,15 +14,22 @@ final class CapturePanel: NSPanel {
 
 @MainActor
 final class CaptureSession {
-    struct DisplayEntry {
+    final class DisplayEntry {
         let snapshot: ScreenCapture.Snapshot
         let panel: CapturePanel
         let canvas: CaptureCanvas
+
+        init(snapshot: ScreenCapture.Snapshot, panel: CapturePanel, canvas: CaptureCanvas) {
+            self.snapshot = snapshot
+            self.panel = panel
+            self.canvas = canvas
+        }
     }
 
     let entries: [DisplayEntry]
     let previousApp: NSRunningApplication?
     var savePanel: NSSavePanel?
+    var onCrossDisplaySelection: ((CGRect, Bool, Bool) -> Bool)?
 
     var primary: DisplayEntry { entries[0] }
     var snapshot: ScreenCapture.Snapshot { primary.snapshot }
@@ -90,6 +97,44 @@ final class CaptureSession {
             panel.setFrame(snap.screenFrame, display: true)
             return DisplayEntry(snapshot: snap, panel: panel, canvas: canvas)
         }
+        connectDisplays()
+    }
+
+    private func connectDisplays() {
+        for entry in entries {
+            let canvas = entry.canvas
+            canvas.onGlobalSelectionChanged = { [weak self, weak canvas] globalRect in
+                guard let self, let canvas else { return }
+                for other in entries where other.canvas !== canvas {
+                    other.canvas.setExternalGlobalSelection(globalRect)
+                }
+            }
+            canvas.onGlobalSelectionFinished = { [weak self] globalRect, isOCR, isSilentOCR in
+                guard let self else { return false }
+                for entry in entries {
+                    entry.canvas.setExternalGlobalSelection(nil)
+                }
+                let hitCount = entries.reduce(0) { count, entry in
+                    let intersection = entry.snapshot.screenFrame.intersection(globalRect)
+                    return count + (intersection.width >= 2 && intersection.height >= 2 ? 1 : 0)
+                }
+                guard hitCount >= 2 else { return false }
+                return onCrossDisplaySelection?(globalRect, isOCR, isSilentOCR) ?? false
+            }
+            canvas.onSingleScreenEditingBegan = { [weak self, weak entry] in
+                guard let self, let entry else { return }
+                for other in entries where other !== entry {
+                    other.canvas.setExternalGlobalSelection(nil)
+                }
+                makeKey(entry: entry)
+            }
+            canvas.onModeSynced = { [weak self, weak canvas] action in
+                guard let self, let canvas else { return }
+                for other in entries where other.canvas !== canvas {
+                    other.canvas.applySyncedMode(action)
+                }
+            }
+        }
     }
 
     func present() {
@@ -102,7 +147,7 @@ final class CaptureSession {
         primary.panel.makeFirstResponder(primary.canvas)
     }
 
-    func makeKey(entry: DisplayEntry) {
+    private func makeKey(entry: DisplayEntry) {
         entry.panel.makeKeyAndOrderFront(nil)
         entry.panel.makeFirstResponder(entry.canvas)
     }

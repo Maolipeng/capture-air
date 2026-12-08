@@ -11,8 +11,6 @@ final class CaptureController: NSObject {
     let shortcuts = Shortcuts()
     let pins = PinManager()
     let ocrPanel = OCRPanelController()
-    let editorManager = ImageEditorWindowManager()
-    let quickOverlay = QuickOverlayController()
     let whiteboard = PresentationWhiteboard()
     let liveMirror = LiveMirrorSession()
     let aiPanel = AIPanelController()
@@ -24,8 +22,23 @@ final class CaptureController: NSObject {
         preferences: preferences, desktopIcons: desktopIcons, feedback: feedback
     )
 
-    private let recordingStudio = RecordingStudioWindowManager()
     private let scrolling = ScrollingCaptureWorkflow()
+
+    @ObservationIgnored private lazy var pasteboard = CapturePasteboard(clipboardMonitor: clipboardMonitor)
+    @ObservationIgnored private lazy var archive = CaptureAssetArchive(
+        store: libraryStore, preferences: preferences, feedback: feedback,
+        currentKit: { [weak self] in self?.activeProjectKit },
+        onKitChanged: { [weak self] in self?.refreshProjectKitState() },
+        onArchiveChanged: { [weak self] in self?.libraryWindow?.reloadIfVisible() }
+    )
+    @ObservationIgnored private lazy var editor = CaptureEditorDelivery(
+        preferences: preferences, archive: archive, pasteboard: pasteboard, pins: pins,
+        ocrPanel: ocrPanel, aiPanel: aiPanel, superActions: superActions
+    )
+    @ObservationIgnored private lazy var delivery = CaptureOutputDelivery(
+        preferences: preferences, archive: archive, pasteboard: pasteboard, pins: pins,
+        ocrPanel: ocrPanel, editor: editor, aiPanel: aiPanel, superActions: superActions, feedback: feedback
+    )
     @ObservationIgnored let libraryStore: LibraryStore?
     @ObservationIgnored let clipboardMonitor: ClipboardMonitor?
     @ObservationIgnored private var libraryWindow: LibraryWindowController?
@@ -42,8 +55,6 @@ final class CaptureController: NSObject {
     @ObservationIgnored private var request: Task<Void, Never>?
     @ObservationIgnored private var settingsWindow: NSWindow?
     @ObservationIgnored private var requestedPermission = false
-    @ObservationIgnored private var diffBaseline: DiffBaseline?
-    private let screenshotOutput = ScreenshotOutput()
 
     override init() {
         let store = try? LibraryStore(reconcileOnInit: false)
@@ -52,11 +63,11 @@ final class CaptureController: NSObject {
         super.init()
         recording.canStart = { [weak self] in self?.isCapturing == false }
         recording.onError = { [weak self] title, message in self?.showAlert(title, message) }
-        recording.onFinished = { [weak self] media in self?.deliverRecording(media) }
+        recording.onFinished = { [weak self] media in self?.delivery.presentRecording(media) }
         recording.onSnapshot = { [weak self] image, sourceApp in
             guard let self else { return }
-            try? copyImageToClipboard(image)
-            _ = recordCaptureAsset(image, kind: .screenshot, appName: sourceApp)
+            try? pasteboard.copyImageToClipboard(image)
+            _ = archive.recordCaptureAsset(image, kind: .screenshot, appName: sourceApp)
             showToast(L10n.t("已截取当前录制帧并复制到剪贴板", "Recording frame copied to clipboard"))
         }
 
@@ -70,13 +81,13 @@ final class CaptureController: NSObject {
         if let store, let monitor = clipboardMonitor {
             monitor.skipSensitiveTypes = preferences.skipSensitiveClipboard
             let vm = LibraryViewModel(store: store, preferences: preferences, clipboardMonitor: monitor)
-            vm.onCopyImage = { [weak self] img in try? self?.copyImageToClipboard(img) }
-            vm.onCopyText = { [weak self] text in self?.copyTextToClipboard(text) }
+            vm.onCopyImage = { [weak self] img in try? self?.pasteboard.copyImageToClipboard(img) }
+            vm.onCopyText = { [weak self] text in self?.pasteboard.copyTextToClipboard(text) }
             vm.onOpenEditor = { [weak self] img, scale, app in
-                self?.openEditor(document: ImageDocument(sourceImage: img, sourceScale: scale, sourceAppName: app))
+                self?.editor.openEditor(document: ImageDocument(sourceImage: img, sourceScale: scale, sourceAppName: app))
             }
             vm.onOpenEditableDocument = { [weak self] doc, assetID in
-                self?.openEditor(document: doc, title: L10n.t("拾屏 · 复改标注", "Capture Air · Re-edit Annotations"), sourceAssetID: assetID)
+                self?.editor.openEditor(document: doc, title: L10n.t("拾屏 · 复改标注", "Capture Air · Re-edit Annotations"), sourceAssetID: assetID)
             }
             vm.onPinImage = { [weak self] img, scale in
                 self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
@@ -108,10 +119,10 @@ final class CaptureController: NSObject {
             refreshProjectKitState()
 
             let floating = ClipboardFloatingController(store: store, preferences: preferences, monitor: monitor)
-            floating.model.onCopyImage = { [weak self] img in try? self?.copyImageToClipboard(img) }
-            floating.model.onCopyText = { [weak self] text in self?.copyTextToClipboard(text) }
+            floating.model.onCopyImage = { [weak self] img in try? self?.pasteboard.copyImageToClipboard(img) }
+            floating.model.onCopyText = { [weak self] text in self?.pasteboard.copyTextToClipboard(text) }
             floating.model.onOpenEditor = { [weak self] img, scale, app in
-                self?.openEditor(document: ImageDocument(sourceImage: img, sourceScale: scale, sourceAppName: app))
+                self?.editor.openEditor(document: ImageDocument(sourceImage: img, sourceScale: scale, sourceAppName: app))
             }
             floating.model.onPinImage = { [weak self] img, scale in
                 self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
@@ -138,7 +149,7 @@ final class CaptureController: NSObject {
         }
 
         pins.onOpenEditor = { [weak self] image, scale in
-            self?.openEditor(document: ImageDocument(sourceImage: image, sourceScale: scale))
+            self?.editor.openEditor(document: ImageDocument(sourceImage: image, sourceScale: scale))
         }
         pins.onRecognize = { [weak self] image in
             self?.ocrPanel.presentForImage(image)
@@ -147,8 +158,8 @@ final class CaptureController: NSObject {
         whiteboard.onSnapshot = { [weak self] image, scale in
             guard let self else { return }
             let wbName = L10n.t("演示画板", "Whiteboard")
-            let recorded = self.recordCaptureAsset(image, kind: .screenshot, appName: wbName)
-            self.openEditor(
+            let recorded = self.archive.recordCaptureAsset(image, kind: .screenshot, appName: wbName)
+            self.editor.openEditor(
                 document: ImageDocument(sourceImage: image, sourceScale: scale, sourceAppName: wbName),
                 sourceAssetID: recorded.asset?.id
             )
@@ -159,7 +170,7 @@ final class CaptureController: NSObject {
 
         liveMirror.onSnapshot = { [weak self] image in
             guard let self else { return }
-            try? self.copyImageToClipboard(image)
+            try? self.pasteboard.copyImageToClipboard(image)
             self.showToast(L10n.t("已抓取实时镜像画面并复制到剪贴板", "Mirror snapshot copied to clipboard"))
         }
         liveMirror.onClosed = { [weak self] in
@@ -173,10 +184,10 @@ final class CaptureController: NSObject {
         }
 
         superActions.viewModel.callbacks = SuperActionCallbacks(
-            copyImage: { [weak self] img in try self?.copyImageToClipboard(img) },
-            copyText: { [weak self] text in self?.copyTextToClipboard(text) },
+            copyImage: { [weak self] img in try self?.pasteboard.copyImageToClipboard(img) },
+            copyText: { [weak self] text in self?.pasteboard.copyTextToClipboard(text) },
             saveImage: { [weak self] img, app in
-                guard let self, let url = self.quickSaveImage(img, format: .png, appName: app) else {
+                guard let self, let url = self.editor.quickSaveImage(img, format: .png, appName: app) else {
                     throw CaptureError.unableToRender
                 }
                 return url
@@ -329,7 +340,7 @@ final class CaptureController: NSObject {
             do {
                 let image = try ImageDocument.loadNormalizedImage(from: url)
                 let doc = ImageDocument(sourceImage: image, sourceScale: 1.0, sourceAppName: url.deletingPathExtension().lastPathComponent)
-                self.openEditor(document: doc, title: "\(L10n.appName) · \(url.lastPathComponent)")
+                self.editor.openEditor(document: doc, title: "\(L10n.appName) · \(url.lastPathComponent)")
             } catch {
                 let hint = url.pathExtension.lowercased() == "psd"
                     ? L10n.t("无法解析该 PSD（请在 Photoshop 保存时开启「最大化兼容性」，或导出为 PNG 后重试）。", "Couldn't read this PSD. Save with \"Maximize Compatibility\" in Photoshop or export as PNG.")
@@ -554,13 +565,18 @@ final class CaptureController: NSObject {
     // MARK: - Session Wiring
 
     private func connect(_ session: CaptureSession) {
+        session.onCrossDisplaySelection = { [weak self, weak session] globalRect, isOCR, isSilentOCR in
+            guard let self, let session, self.session === session else { return false }
+            completeCrossScreenCapture(globalRect: globalRect, isOCR: isOCR, isSilentOCR: isSilentOCR, in: session)
+            return true
+        }
         for entry in session.entries {
             let canvas = entry.canvas
             let snapshot = entry.snapshot
 
             canvas.onCancel = { [weak self] in self?.finish() }
-            canvas.onScrollRegion = { [weak self, weak session] region in
-                guard let self, let session, self.session === session else { return }
+            canvas.onScrollRegion = { [weak self, weak session, weak entry] region in
+                guard let self, let session, let entry, self.session === session else { return }
                 self.scrolling.start(
                     in: session, entry: entry, region: region,
                     onFinish: { [weak self] in self?.completeScroll() },
@@ -610,17 +626,21 @@ final class CaptureController: NSObject {
                     }
                 }
             }
-            canvas.onOutput = { [weak self, weak session] output, document, scale, region in
-                guard let self, let session, self.session === session else { return }
+            canvas.onOutput = { [weak self, weak session, weak entry] output, document, scale, region in
+                guard let self, let session, let entry, self.session === session else { return }
                 if let region {
                     let key = snapshot.displayUUID ?? "\(snapshot.displayID)"
                     self.preferences.recordSelection(region, for: key)
                 }
-                self.handle(output, document: document, scale: scale, in: session, entry: entry)
+                self.delivery.handle(
+                    output, document: document, scale: scale, in: session, entry: entry,
+                    isCurrent: { [weak self] in self?.session === $0 },
+                    finish: { [weak self] in self?.finish(restorePreviousApp: $0) }
+                )
             }
-            canvas.onWindow = { [weak self, weak session] target in
+            canvas.onWindow = { [weak self, weak session, weak canvas] target in
                 Task { @MainActor in
-                    guard let self, let session, self.session === session else { return }
+                    guard let self, let session, let canvas, self.session === session else { return }
                     do {
                         let image = try await ScreenCapture.captureWindow(target)
                         guard self.session === session else { return }
@@ -684,7 +704,7 @@ final class CaptureController: NSObject {
                     if trimmed.isEmpty {
                         self.showToast(L10n.t("选区内未识别到文字", "No text found in selection"))
                     } else {
-                        self.copyTextToClipboard(trimmed)
+                        self.pasteboard.copyTextToClipboard(trimmed)
                         self.showToast(L10n.t("已静默识别并复制 \(trimmed.count) 字", "Copied \(trimmed.count) characters via Silent OCR"))
                     }
                 }
@@ -701,40 +721,6 @@ final class CaptureController: NSObject {
                 self?.preferences.setPreferredColor(color, for: tool)
             }
             canvas.toolbarState.color = preferences.preferredColor(for: canvas.toolbarState.tool)
-
-            // Multi-display & cross-screen drag coordination
-            canvas.onGlobalSelectionChanged = { [weak session] globalRect in
-                guard let session else { return }
-                for other in session.entries where other.canvas !== canvas {
-                    other.canvas.setExternalGlobalSelection(globalRect)
-                }
-            }
-            canvas.onGlobalSelectionFinished = { [weak self, weak session] globalRect, isOCR, isSilentOCR in
-                guard let self, let session, self.session === session else { return false }
-                for other in session.entries {
-                    other.canvas.setExternalGlobalSelection(nil)
-                }
-                let hitCount = session.entries.reduce(0) { count, item in
-                    let intersection = item.snapshot.screenFrame.intersection(globalRect)
-                    return count + ((intersection.width >= 2 && intersection.height >= 2) ? 1 : 0)
-                }
-                guard hitCount >= 2 else { return false }
-                self.completeCrossScreenCapture(globalRect: globalRect, isOCR: isOCR, isSilentOCR: isSilentOCR, in: session)
-                return true
-            }
-            canvas.onSingleScreenEditingBegan = { [weak session] in
-                guard let session else { return }
-                for other in session.entries where other.canvas !== canvas {
-                    other.canvas.setExternalGlobalSelection(nil)
-                }
-                session.makeKey(entry: entry)
-            }
-            canvas.onModeSynced = { [weak session] action in
-                guard let session else { return }
-                for other in session.entries where other.canvas !== canvas {
-                    other.canvas.applySyncedMode(action)
-                }
-            }
         }
     }
 
@@ -768,7 +754,7 @@ final class CaptureController: NSObject {
                 if trimmed.isEmpty {
                     self.showToast(L10n.t("跨屏选区内未识别到文字", "No text found in cross-display selection"))
                 } else {
-                    self.copyTextToClipboard(trimmed)
+                    self.pasteboard.copyTextToClipboard(trimmed)
                     self.showToast(L10n.t("已跨屏静默识别并复制 \(trimmed.count) 字", "Copied \(trimmed.count) characters across displays"))
                 }
             }
@@ -787,10 +773,10 @@ final class CaptureController: NSObject {
             sourceAppName: appName,
             sourceAppVersion: appVersion
         )
-        try? copyImageToClipboard(composed.image)
-        let recorded = recordCaptureAsset(composed.image, kind: .screenshot, appName: appName)
+        try? pasteboard.copyImageToClipboard(composed.image)
+        let recorded = archive.recordCaptureAsset(composed.image, kind: .screenshot, appName: appName)
         finish(restorePreviousApp: false)
-        openEditor(
+        editor.openEditor(
             document: doc,
             title: L10n.t("拾屏 · 跨屏拼接（\(composed.displayCount) 屏 · \(composed.image.width) × \(composed.image.height) px）", "Capture Air · Cross-Display (\(composed.displayCount) displays · \(composed.image.width) × \(composed.image.height) px)"),
             sourceAssetID: recorded.asset?.id
@@ -810,8 +796,8 @@ final class CaptureController: NSObject {
                 sourceImage: image, sourceScale: scale,
                 sourceAppName: appName, sourceAppVersion: appVersion
             )
-            let recorded = recordCaptureAsset(image, kind: .scrolling, appName: appName)
-            openEditor(
+            let recorded = archive.recordCaptureAsset(image, kind: .scrolling, appName: appName)
+            editor.openEditor(
                 document: doc,
                 title: L10n.t("拾屏 · 滚动长截图（\(image.width) × \(image.height) px）", "Capture Air · Scrolling Capture (\(image.width) × \(image.height) px)"),
                 sourceAssetID: recorded.asset?.id
@@ -819,435 +805,8 @@ final class CaptureController: NSObject {
         }
     }
 
-    private func deliverRecording(_ media: RecordedMedia) {
-        var trackedVideoAssetID = autoCollectRecordedMediaIntoActiveKit(media)
-        recordingStudio.open(media: media) { [weak self] url, w, h, dur, thumb, app in
-            guard let self, let store = self.libraryStore else { return }
-            let title = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Rec-{date}-{time}"), appName: app)
-            if let asset = try? store.recordVideoAsset(
-                sourceURL: url, title: title, width: w, height: h,
-                durationSeconds: dur, sourceApp: app, thumbnailImage: thumb
-            ) {
-                if let kit = self.activeProjectKit {
-                    _ = try? store.addAssetToProjectKit(
-                        kitID: kit.id, assetID: asset.id, replacingAssetID: trackedVideoAssetID
-                    )
-                    trackedVideoAssetID = asset.id
-                    self.refreshProjectKitState()
-                }
-            }
-            self.libraryWindow?.reloadIfVisible()
-        }
-    }
-
-    private func handle(_ output: CaptureOutput, document: ImageDocument, scale: ExportScale, in session: CaptureSession, entry: CaptureSession.DisplayEntry) {
-        do {
-            switch output {
-            case .copy:
-                let rendered = try document.renderComposite(scale: scale)
-                let png = try ImageDocument.pngData(rendered)
-                try copyPNGToClipboard(png)
-                finish()
-                completeScreenshot(
-                    rendered, png: png, document: document, alsoSave: preferences.copyAlsoSaves,
-                    subtitle: L10n.t("已复制 · 拖动可发送", "Copied · Drag to share")
-                )
-
-            case .quickSave:
-                let rendered = try document.renderComposite(scale: preferences.saveScale)
-                let png = try ImageDocument.pngData(rendered)
-                if let url = try? ScreenshotOutput.save(
-                    png, in: preferences.quickSaveDirectoryURL,
-                    baseName: ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: document.sourceAppName),
-                    extension: "png"
-                ) {
-                    finish()
-                    completeScreenshot(
-                        rendered, png: png, document: document, savedURL: url,
-                        subtitle: L10n.t("已保存 · 拖动可发送", "Saved · Drag to share")
-                    )
-                } else {
-                    entry.canvas.show(L10n.t("无法写入预设目录，请改用另存为。", "Couldn't write to the default folder. Use Save As instead."))
-                }
-
-            case .saveAs:
-                let rendered = try document.renderComposite(scale: preferences.saveScale)
-                showSavePanel(
-                    for: try ImageDocument.pngData(rendered),
-                    image: rendered,
-                    document: document,
-                    appName: document.sourceAppName,
-                    in: session,
-                    entry: entry
-                )
-
-            case .pin:
-                let rendered = try document.renderComposite(scale: .original2x)
-                let point = NSEvent.mouseLocation
-                _ = recordCaptureAsset(
-                    rendered,
-                    kind: .screenshot,
-                    appName: document.sourceAppName,
-                    editableDocument: document
-                )
-                finish()
-                pins.addPin(image: rendered, scale: document.sourceScale, near: point)
-
-            case .openEditor:
-                let draftAssetID: UUID?
-                if activeProjectKit != nil, let rendered = try? document.renderComposite(scale: .original2x) {
-                    draftAssetID = recordCaptureAsset(
-                        rendered,
-                        kind: .screenshot,
-                        appName: document.sourceAppName,
-                        editableDocument: document
-                    ).asset?.id
-                } else {
-                    draftAssetID = nil
-                }
-                finish(restorePreviousApp: false)
-                openEditor(document: document, sourceAssetID: draftAssetID)
-
-            case .recognizeText:
-                let clean = try document.renderForAnalysis()
-                finish(restorePreviousApp: false)
-                ocrPanel.presentForImage(clean)
-
-            case .sendToAI:
-                let clean = try document.renderForAnalysis()
-                finish(restorePreviousApp: false)
-                aiPanel.present(image: clean)
-
-            case .runSuperAction:
-                finish(restorePreviousApp: false)
-                superActions.present(with: document)
-
-            case .copyTempPath:
-                let rendered = try document.renderComposite(scale: scale)
-                let png = try ImageDocument.pngData(rendered)
-                let file = FileManager.default.temporaryDirectory
-                    .appending(path: "capture-air-\(Int(Date().timeIntervalSince1970)).png")
-                try png.write(to: file, options: .atomic)
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(file.path, forType: .string)
-                finish()
-                showToast(L10n.t("已复制临时文件路径", "Copied temporary file path"))
-
-            case .copyMarkdown:
-                let rendered = try document.renderComposite(scale: preferences.saveScale)
-                if let url = quickSaveImage(rendered, format: .png, appName: document.sourceAppName) {
-                    let md = "![\(url.deletingPathExtension().lastPathComponent)](\(url.path))"
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(md, forType: .string)
-                    finish()
-                    showToast(L10n.t("已保存并复制 Markdown 引用", "Saved & copied Markdown link"))
-                }
-            }
-        } catch {
-            entry.canvas.show(error.localizedDescription)
-        }
-    }
-
-    func openEditor(document: ImageDocument, title: String = L10n.t("拾屏 · 图片编辑器", "Capture Air · Image Editor"), sourceAssetID: UUID? = nil) {
-        var trackedKitAssetID = sourceAssetID
-        var lastPersistedVersion = -1
-        weak var editorModelRef: ImageEditorModel?
-
-        let persistEditedOutput: (CGImage) -> Void = { [weak self] img in
-            guard let self else { return }
-            let latestDoc = editorModelRef?.document ?? document
-            let shouldRecordKit = self.activeProjectKit != nil
-            let shouldRecordEditableHistory = self.preferences.historyEnabled
-                && (latestDoc.hasNonDestructiveEdits || latestDoc.state.cropRect != document.state.cropRect)
-                && latestDoc.version != lastPersistedVersion
-            guard shouldRecordKit || shouldRecordEditableHistory else { return }
-            let result = self.recordCaptureAsset(
-                img,
-                kind: .screenshot,
-                appName: latestDoc.sourceAppName,
-                replacingKitAssetID: trackedKitAssetID,
-                editableDocument: latestDoc
-            )
-            if let newID = result.asset?.id {
-                trackedKitAssetID = newID
-                lastPersistedVersion = latestDoc.version
-            }
-        }
-        let model = ImageEditorModel(
-            document: document,
-            defaultScale: preferences.copyScale,
-            onCopyImage: { [weak self] img in
-                try? self?.copyImageToClipboard(img)
-                persistEditedOutput(img)
-            },
-            onPinImage: { [weak self] img, scale in
-                self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
-            },
-            onQuickSave: { [weak self] img, format, appName in
-                let url = self?.quickSaveImage(img, format: format, appName: appName)
-                if url != nil { persistEditedOutput(img) }
-                return url
-            },
-            onRecognize: { [weak self] img in
-                self?.ocrPanel.presentForImage(img)
-            },
-            onSendToAI: { [weak self] img in
-                self?.aiPanel.present(image: img)
-            },
-            onOpenSuperActions: { [weak self] doc in
-                self?.superActions.present(with: doc)
-            },
-            onSetBaseline: { [weak self] baseline in
-                self?.diffBaseline = baseline
-            },
-            getBaseline: { [weak self] in
-                self?.diffBaseline
-            },
-            resolveToolColor: { [weak self] tool in
-                self?.preferences.preferredColor(for: tool) ?? tool.defaultColor
-            },
-            onToolColorChanged: { [weak self] tool, color in
-                self?.preferences.setPreferredColor(color, for: tool)
-            },
-            onDidExportImage: { img in
-                persistEditedOutput(img)
-            }
-        )
-        editorModelRef = model
-        editorManager.open(model: model, title: title)
-    }
-
-    private func copyImageToClipboard(_ image: CGImage) throws {
-        try copyPNGToClipboard(ImageDocument.pngData(image))
-    }
-
-    private func copyPNGToClipboard(_ png: Data) throws {
-        let item = NSPasteboardItem()
-        item.setData(png, forType: .png)
-        item.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
-        let clipboard = NSPasteboard.general
-        clipboard.clearContents()
-        guard clipboard.writeObjects([item]) else { throw CaptureError.unableToCopy }
-        clipboardMonitor?.ignoreCurrentChangeCount()
-    }
-
-    private func copyTextToClipboard(_ text: String) {
-        let item = NSPasteboardItem()
-        item.setString(text, forType: .string)
-        item.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
-        let clipboard = NSPasteboard.general
-        clipboard.clearContents()
-        clipboard.writeObjects([item])
-        clipboardMonitor?.ignoreCurrentChangeCount()
-    }
-
-    private func recordCaptureAsset(
-        _ image: CGImage,
-        kind: AssetKind,
-        appName: String?,
-        replacingKitAssetID: UUID? = nil,
-        editableDocument: ImageDocument? = nil
-    ) -> (asset: LibraryAsset?, kitItem: ProjectKitItem?) {
-        guard (preferences.historyEnabled || activeProjectKit != nil), let store = libraryStore else {
-            return (nil, nil)
-        }
-        let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
-        let kit = activeProjectKit
-        guard let result = try? ScreenshotOutput.archive(
-            image, kind: kind, title: title, appName: appName, document: editableDocument,
-            store: store, kitID: kit?.id, replacingKitAssetID: replacingKitAssetID
-        ) else {
-            return (nil, nil)
-        }
-        if kit != nil {
-            refreshProjectKitState()
-        }
-        libraryWindow?.reloadIfVisible()
-        return (result.asset, result.kitItem)
-    }
-
-    private func completeScreenshot(
-        _ image: CGImage, png: Data, document: ImageDocument?, savedURL: URL? = nil,
-        alsoSave: Bool = false, subtitle: String? = nil
-    ) {
-        let store = libraryStore
-        let kit = activeProjectKit
-        let shouldArchive = preferences.historyEnabled || kit != nil
-        let showOverlay = preferences.quickOverlayEnabled && subtitle != nil
-        let directory = alsoSave ? preferences.quickSaveDirectoryURL : nil
-        let appName = document?.sourceAppName
-        let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
-
-        guard shouldArchive || showOverlay || directory != nil else {
-            if let subtitle { showToast("\(subtitle)（\(image.width) × \(image.height) px）") }
-            return
-        }
-
-        screenshotOutput.deliver(
-            image, png: png, document: document, title: title, store: store, kitID: kit?.id,
-            shouldArchive: shouldArchive, savedURL: savedURL, saveDirectory: directory, needsDragFile: showOverlay
-        ) { [weak self] result in
-            guard let self else { return }
-            if result.archive != nil {
-                if kit != nil { self.refreshProjectKitState() }
-                self.libraryWindow?.reloadIfVisible()
-            }
-            if showOverlay, let subtitle, let dragURL = result.fileURL, let document {
-                self.presentQuickOverlayIfEnabled(
-                    image: image, document: document, dragURL: dragURL,
-                    asset: result.archive?.asset, kit: kit, kitItem: result.archive?.kitItem, subtitle: subtitle
-                )
-            } else if let subtitle, result.warning == nil {
-                self.showToast("\(subtitle)（\(image.width) × \(image.height) px）")
-            }
-            if let warning = result.warning { self.showToast(warning) }
-        }
-    }
-
-    private func autoCollectRecordedMediaIntoActiveKit(_ media: RecordedMedia) -> UUID? {
-        guard let kit = activeProjectKit, let store = libraryStore else { return nil }
-        switch media.payload {
-        case .mp4(let url, let duration, let width, let height, _, _):
-            let title = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Rec-{date}-{time}"), appName: media.sourceAppName)
-            guard let asset = try? store.recordVideoAsset(
-                sourceURL: url, title: title, width: width, height: height,
-                durationSeconds: duration, sourceApp: media.sourceAppName, thumbnailImage: media.thumbnail
-            ) else { return nil }
-            _ = try? store.addAssetToProjectKit(kitID: kit.id, assetID: asset.id)
-            refreshProjectKitState()
-            libraryWindow?.reloadIfVisible()
-            showToast(L10n.t("录屏已自动归入「\(kit.name)」", "Recording added to \"\(kit.name)\""))
-            return asset.id
-
-        case .gif(let frames, let width, let height):
-            guard !frames.isEmpty else { return nil }
-            let kitID = kit.id
-            let kitName = kit.name
-            let appName = media.sourceAppName
-            let thumb = media.thumbnail
-            let title = ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}"), appName: appName)
-            Task.detached(priority: .utility) { [weak self] in
-                let tmp = FileManager.default.temporaryDirectory.appending(path: "capture-air-kit-\(UUID().uuidString).gif")
-                defer { try? FileManager.default.removeItem(at: tmp) }
-                do {
-                    try MediaExporter.exportGIF(frames: frames, maxLongEdge: 960, loopCount: 0, to: tmp)
-                    let asset = try store.recordVideoAsset(
-                        sourceURL: tmp, title: title, width: width, height: height,
-                        durationSeconds: Double(frames.count) / 10.0, sourceApp: appName, thumbnailImage: thumb
-                    )
-                    try store.addAssetToProjectKit(kitID: kitID, assetID: asset.id)
-                } catch { return }
-                await MainActor.run { [weak self] in
-                    self?.refreshProjectKitState()
-                    self?.libraryWindow?.reloadIfVisible()
-                    self?.showToast(L10n.t("GIF 已自动归入「\(kitName)」", "GIF added to \"\(kitName)\""))
-                }
-            }
-            return nil
-        }
-    }
-
     func flushScreenshotArchive() {
-        screenshotOutput.flush()
-    }
-
-    private func presentQuickOverlayIfEnabled(
-        image: CGImage,
-        document: ImageDocument,
-        dragURL: URL,
-        asset: LibraryAsset?,
-        kit: ProjectKit?,
-        kitItem: ProjectKitItem? = nil,
-        subtitle: String
-    ) {
-        guard preferences.quickOverlayEnabled else {
-            showToast(L10n.t("\(subtitle)（\(image.width) × \(image.height) px）", "\(subtitle) (\(image.width) × \(image.height) px)"))
-            return
-        }
-        let kitContext: QuickOverlayKitContext? = {
-            guard let kit, let kitItem, let store = libraryStore else { return nil }
-            let position = max(1, kitItem.sortOrder)
-            return QuickOverlayKitContext(
-                kitName: kit.name,
-                position: position,
-                onSaveLabel: { [weak self] newLabel in
-                    try? store.updateProjectKitItem(id: kitItem.id, label: newLabel, note: kitItem.note)
-                    self?.libraryWindow?.reloadIfVisible()
-                    var updatedItem = kitItem
-                    updatedItem.label = newLabel
-                    return ProjectKitExporter.formatFilename(kit: kit, item: updatedItem, position: position)
-                }
-            )
-        }()
-
-        quickOverlay.present(
-            image: image,
-            fileURL: dragURL,
-            subtitle: subtitle,
-            kitContext: kitContext,
-            onEdit: { [weak self] in self?.openEditor(document: document, sourceAssetID: asset?.id) },
-            onPin: { [weak self] in self?.pins.addPin(image: image, scale: document.sourceScale, near: NSEvent.mouseLocation) },
-            onStash: { [weak self] in
-                guard let self, let store = self.libraryStore else { return }
-                let targetAsset = asset ?? (try? store.recordImageAsset(
-                    image: image, kind: .screenshot,
-                    title: ImageDocument.formatFilename(template: self.preferences.filenameTemplate, appName: document.sourceAppName),
-                    sourceApp: document.sourceAppName
-                ))
-                if let targetAsset {
-                    _ = try? store.stashAsset(targetAsset)
-                    self.libraryWindow?.reloadIfVisible()
-                    self.showToast(L10n.t("已收纳到晾衣架", "Added to Stash"))
-                }
-            },
-            onOCR: { [weak self] in
-                self?.ocrPanel.presentForImage(image) { text in
-                    if let asset, let store = self?.libraryStore {
-                        try? store.updateAssetOCR(id: asset.id, text: text)
-                        self?.libraryWindow?.reloadIfVisible()
-                    }
-                }
-            }
-        )
-    }
-
-    @discardableResult
-    private func quickSaveImage(_ image: CGImage, format: ExportFormat, appName: String?) -> URL? {
-        guard let data = try? ImageDocument.encode(image, format: format) else { return nil }
-        return try? ScreenshotOutput.save(
-            data, in: preferences.quickSaveDirectoryURL,
-            baseName: ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName),
-            extension: format.fileExtension
-        )
-    }
-
-    private func showSavePanel(for png: Data, image: CGImage, document: ImageDocument? = nil, appName: String?, in session: CaptureSession, entry: CaptureSession.DisplayEntry) {
-        guard session.savePanel == nil else { return }
-        let panel = NSSavePanel()
-        panel.title = L10n.t("保存截图", "Save Screenshot")
-        panel.nameFieldStringValue = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
-        panel.allowedContentTypes = [.png]
-        panel.canCreateDirectories = true
-        session.savePanel = panel
-        session.orderOutAll()
-        AirTheme.presentDialog(panel) { [weak self, weak session] result in
-            guard let self, let session, self.session === session else { return }
-            defer { session.savePanel = nil }
-
-            if result == .OK, let url = panel.url {
-                do {
-                    try png.write(to: url, options: .atomic)
-                    session.savePanel = nil
-                    self.finish()
-                    self.completeScreenshot(image, png: png, document: document, savedURL: url)
-                    self.showToast(L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)"))
-                    return
-                } catch {
-                    entry.canvas.show(L10n.t("保存失败。\(error.localizedDescription)", "Save failed. \(error.localizedDescription)"))
-                }
-            }
-            session.present()
-        }
+        delivery.flushScreenshotArchive()
     }
 
     private func finish(restorePreviousApp: Bool = true) {
