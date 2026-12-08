@@ -8,8 +8,8 @@ A **native, zero-dependency, local-first** macOS menu-bar visual productivity su
 From instant area/cross-display capture to 16 non-destructive annotation tools, auto-scroll stitching, on-device OCR & translation, dual-audio demo recording with webcam PiP & click auto-zoom, floating clipboard, and Project Material Kits — all inside a **~2 MB** native macOS app.
 
 > **Official Website (EN / 中文 · Apple Silicon & Universal)**: https://maolipeng.github.io/capture-air/  
-> **Apple Silicon (M-series · v0.2.1)**: [Download DMG (2.0 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.dmg) ｜ [Download ZIP (1.8 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.zip)  
-> **Universal (Apple Silicon + Intel · v0.2.1)**: [Download Universal DMG (3.7 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.dmg) ｜ [Download Universal ZIP (3.5 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.zip) ｜ [All Releases](https://github.com/Maolipeng/capture-air/releases)
+> **Apple Silicon (M-series · v0.4.0)**: [Download DMG (2.3 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.dmg) ｜ [Download ZIP (2.0 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.zip)  
+> **Universal (Apple Silicon + Intel · v0.4.0)**: [Download Universal DMG (4.2 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.dmg) ｜ [Download Universal ZIP (4.1 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.zip) ｜ [All Releases](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 

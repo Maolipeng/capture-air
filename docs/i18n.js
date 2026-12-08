@@ -141,7 +141,7 @@
     sp1L: 'Default Network Calls',
     sp1V: '0 (HTTPS only when you explicitly confirm in AI Panel)',
     sp2L: 'Installer Footprint',
-    sp2V: 'Apple Silicon 2.0 MB / Universal 3.7 MB',
+    sp2V: 'Apple Silicon 2.3 MB / Universal 4.2 MB',
     sp3L: 'OCR & Translation',
     sp3V: 'Apple Vision On-Device OCR + Offline Translate (macOS 15+)',
     sp4L: 'Audio & Camera',

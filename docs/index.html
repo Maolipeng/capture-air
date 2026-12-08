@@ -67,7 +67,7 @@
         <div class="hero__head">
           <div class="hero__badge">
             <span class="live-dot" aria-hidden="true"></span>
-            <span><span data-i18n="heroBadgePrefix">macOS 原生开源 · 仅 </span><strong data-arch-size="arm64">2.0 MB</strong><span data-i18n="heroBadgeSuffix"> · 支持 M 系列与 Intel</span></span>
+            <span><span data-i18n="heroBadgePrefix">macOS 原生开源 · 仅 </span><strong data-arch-size="arm64">2.3 MB</strong><span data-i18n="heroBadgeSuffix"> · 支持 M 系列与 Intel</span></span>
           </div>
 
           <h1 class="hero__title" data-i18n="heroTitle">一个原生工具，搞定 Mac <em>全部</em> 截屏与录屏</h1>
@@ -79,11 +79,11 @@
             <div class="arch-switch" role="group" aria-label="Select Mac Architecture">
               <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
                 <span data-i18n="archArm">Apple Silicon (M 系列)</span>
-                <span class="arch-switch__tag" data-arch-size="arm64">2.0 MB</span>
+                <span class="arch-switch__tag" data-arch-size="arm64">2.3 MB</span>
               </button>
               <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
                 <span data-i18n="archUni">通用版 (M + Intel)</span>
-                <span class="arch-switch__tag" data-arch-size="universal">3.7 MB</span>
+                <span class="arch-switch__tag" data-arch-size="universal">4.2 MB</span>
               </button>
             </div>
 
@@ -91,14 +91,14 @@
               <a
                 class="btn btn--primary"
                 data-download-dmg
-                href="https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.dmg"
+                href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.dmg"
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                   <polyline points="7 10 12 15 17 10"/>
                   <line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                <span data-download-dmg-label>下载 M 系列 DMG（v0.2.1）</span>
+                <span data-download-dmg-label>下载 M 系列 DMG（v0.4.0）</span>
               </a>
               <a class="btn" href="https://github.com/Maolipeng/capture-air" target="_blank" rel="noopener" data-i18n="ctaGithub">查看 GitHub 源码</a>
             </div>
@@ -561,7 +561,7 @@
               </div>
               <div class="spec-row">
                 <span class="spec-row__label" data-i18n="sp2L">安装包体积</span>
-                <span class="spec-row__val" data-i18n="sp2V">Apple Silicon 仅 2.0 MB / 通用版 3.7 MB</span>
+                <span class="spec-row__val" data-i18n="sp2V">Apple Silicon 仅 2.3 MB / 通用版 4.2 MB</span>
               </div>
               <div class="spec-row">
                 <span class="spec-row__label" data-i18n="sp3L">识字与翻译引擎</span>
@@ -637,12 +637,12 @@
             <a
               class="btn btn--primary"
               data-download-dmg
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.dmg"
-            ><span data-download-dmg-label>下载 M 系列 DMG（v0.2.1）</span></a>
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.dmg"
+            ><span data-download-dmg-label>下载 M 系列 DMG（v0.4.0）</span></a>
             <a
               class="btn"
               data-download-zip
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.zip"
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.zip"
               data-i18n="dlZip"
             >下载 ZIP 免挂载版</a>
           </div>
@@ -747,18 +747,18 @@
 
       // Dual-Architecture Download Switcher + Live Latest Release Hydration
       var state = {
-        version: 'v0.2.1',
+        version: 'v0.4.0',
         arch: 'arm64',
         urls: {
           arm64: {
-            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.dmg',
-            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.zip',
-            size: '2.0 MB'
+            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.dmg',
+            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.zip',
+            size: '2.3 MB'
           },
           universal: {
-            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.dmg',
-            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.zip',
-            size: '3.7 MB'
+            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.dmg',
+            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.zip',
+            size: '4.2 MB'
           }
         }
       };
