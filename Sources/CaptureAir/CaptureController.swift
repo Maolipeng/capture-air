@@ -51,7 +51,7 @@ final class CaptureController: NSObject {
     @ObservationIgnored private var settingsWindow: NSWindow?
     @ObservationIgnored private var requestedPermission = false
     @ObservationIgnored private var diffBaseline: DiffBaseline?
-    private let screenshotArchiveQueue = DispatchQueue(label: "com.captureair.screenshot-archive", qos: .utility)
+    private let screenshotOutput = ScreenshotOutput()
 
     override init() {
         let store = try? LibraryStore(reconcileOnInit: false)
@@ -1418,55 +1418,24 @@ final class CaptureController: NSObject {
             return
         }
 
-        screenshotArchiveQueue.async { [weak self] in
-            var archive: ScreenshotOutput.Archive?
-            var warning: String?
-            var outputURL = savedURL
-            if let directory {
-                do {
-                    outputURL = try ScreenshotOutput.save(png, in: directory, baseName: title, extension: "png")
-                } catch {
-                    warning = L10n.t("已复制截图，自动保存失败。", "Screenshot copied, but automatic saving failed.")
-                }
+        screenshotOutput.deliver(
+            image, png: png, document: document, title: title, store: store, kitID: kit?.id,
+            shouldArchive: shouldArchive, savedURL: savedURL, saveDirectory: directory, needsDragFile: showOverlay
+        ) { [weak self] result in
+            guard let self else { return }
+            if result.archive != nil {
+                if kit != nil { self.refreshProjectKitState() }
+                self.libraryWindow?.reloadIfVisible()
             }
-            if shouldArchive, let store {
-                do {
-                    archive = try ScreenshotOutput.archive(
-                        image, kind: .screenshot, title: title, appName: appName,
-                        document: document, png: png, store: store, kitID: kit?.id
-                    )
-                } catch {
-                    warning = L10n.t("成品已交付，写入截图历史失败。", "Screenshot delivered, but saving to History failed.")
-                }
+            if showOverlay, let subtitle, let dragURL = result.fileURL, let document {
+                self.presentQuickOverlayIfEnabled(
+                    image: image, document: document, dragURL: dragURL,
+                    asset: result.archive?.asset, kit: kit, kitItem: result.archive?.kitItem, subtitle: subtitle
+                )
+            } else if let subtitle, result.warning == nil {
+                self.showToast("\(subtitle)（\(image.width) × \(image.height) px）")
             }
-
-            if showOverlay, outputURL == nil {
-                if let asset = archive?.asset, let store, FileManager.default.fileExists(atPath: store.assetURL(for: asset).path) {
-                    outputURL = store.assetURL(for: asset)
-                } else {
-                    let url = FileManager.default.temporaryDirectory.appending(path: "capture-air-drag-\(UUID()).png")
-                    if (try? png.write(to: url, options: .atomic)) != nil { outputURL = url }
-                }
-            }
-            let result = archive
-            let dragURL = outputURL
-            let status = warning ?? archive?.warning
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                if result != nil {
-                    if kit != nil { self.refreshProjectKitState() }
-                    self.libraryWindow?.reloadIfVisible()
-                }
-                if showOverlay, let subtitle, let dragURL, let document {
-                    self.presentQuickOverlayIfEnabled(
-                        image: image, document: document, dragURL: dragURL,
-                        asset: result?.asset, kit: kit, kitItem: result?.kitItem, subtitle: subtitle
-                    )
-                } else if let subtitle, status == nil {
-                    self.showToast("\(subtitle)（\(image.width) × \(image.height) px）")
-                }
-                if let status { self.showToast(status) }
-            }
+            if let warning = result.warning { self.showToast(warning) }
         }
     }
 
@@ -1514,7 +1483,7 @@ final class CaptureController: NSObject {
     }
 
     func flushScreenshotArchive() {
-        screenshotArchiveQueue.sync {}
+        screenshotOutput.flush()
     }
 
     private func presentQuickOverlayIfEnabled(

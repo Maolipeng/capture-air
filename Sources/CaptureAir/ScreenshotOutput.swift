@@ -2,11 +2,63 @@ import CaptureAirCore
 import CoreGraphics
 import Foundation
 
-enum ScreenshotOutput {
+final class ScreenshotOutput: Sendable {
+    private let queue = DispatchQueue(label: "com.captureair.screenshot-archive", qos: .utility)
+
     struct Archive: Sendable {
         let asset: LibraryAsset
         let kitItem: ProjectKitItem?
         let warning: String?
+    }
+
+    struct Delivery: Sendable {
+        let archive: Archive?
+        let fileURL: URL?
+        let warning: String?
+    }
+
+    func deliver(
+        _ image: CGImage, png: Data, document: ImageDocument?, title: String,
+        store: LibraryStore?, kitID: UUID?, shouldArchive: Bool,
+        savedURL: URL?, saveDirectory: URL?, needsDragFile: Bool,
+        completion: @escaping @MainActor @Sendable (Delivery) -> Void
+    ) {
+        queue.async {
+            var archive: Archive?
+            var warning: String?
+            var outputURL = savedURL
+            if let saveDirectory {
+                do {
+                    outputURL = try Self.save(png, in: saveDirectory, baseName: title, extension: "png")
+                } catch {
+                    warning = L10n.t("已复制截图，自动保存失败。", "Screenshot copied, but automatic saving failed.")
+                }
+            }
+            if shouldArchive, let store {
+                do {
+                    archive = try Self.archive(
+                        image, kind: .screenshot, title: title, appName: document?.sourceAppName,
+                        document: document, png: png, store: store, kitID: kitID
+                    )
+                } catch {
+                    warning = L10n.t("成品已交付，写入截图历史失败。", "Screenshot delivered, but saving to History failed.")
+                }
+            }
+            if needsDragFile, outputURL == nil {
+                if let asset = archive?.asset, let store, FileManager.default.fileExists(atPath: store.assetURL(for: asset).path) {
+                    outputURL = store.assetURL(for: asset)
+                } else {
+                    let url = FileManager.default.temporaryDirectory.appending(path: "capture-air-drag-\(UUID()).png")
+                    if (try? png.write(to: url, options: .atomic)) != nil { outputURL = url }
+                }
+            }
+            let result = Delivery(archive: archive, fileURL: outputURL, warning: warning ?? archive?.warning)
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    func flush() {
+        queue.sync {}
     }
 
     static func archive(
