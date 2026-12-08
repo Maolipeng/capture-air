@@ -84,6 +84,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var cachedVersion: Int = -1
     private var lastIsCropping = false
     private var cropDrag: (horizontal: NSRectEdge?, vertical: NSRectEdge?, origin: CGPoint, rect: CGRect)?
+    private var bandStart: CGFloat?
 
     private var isSpaceHeld = false
     private var isPanning = false
@@ -149,6 +150,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         if cropModeChanged {
             lastIsCropping = model.isCropping
             cropDrag = nil
+            bandStart = nil
         }
         let versionChanged = cachedVersion != model.document.version
         refreshCachedImagesIfNeeded()
@@ -345,8 +347,18 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
     }
 
     private func drawCrop(_ draft: CGRect, in image: CGRect, context: CGContext) {
+        guard !draft.isEmpty else { return }
         let frame = cropViewRect(draft, in: image)
         context.saveGState()
+        defer { context.restoreGState() }
+        if model.isRemovingBand {
+            context.setFillColor(NSColor.systemRed.withAlphaComponent(0.25).cgColor)
+            context.fill(frame)
+            context.setStrokeColor(NSColor.systemRed.cgColor)
+            context.setLineWidth(2)
+            context.stroke(frame)
+            return
+        }
         context.addRect(image)
         context.addRect(frame)
         context.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
@@ -364,24 +376,40 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             context.fill(handle)
             context.stroke(handle)
         }
-        context.restoreGState()
     }
 
     private func beginCropDrag(at point: CGPoint, draft: CGRect) {
-        let frame = cropViewRect(draft, in: imageViewRect)
+        let image = imageViewRect
+        let frame = cropViewRect(draft, in: image)
         let tolerance: CGFloat = 10
-        guard frame.insetBy(dx: -tolerance, dy: -tolerance).contains(point) else { return }
+        let nearFrame = !draft.isEmpty && frame.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+        let vertical: NSRectEdge? = nearFrame && min(abs(point.y - frame.minY), abs(point.y - frame.maxY)) <= tolerance
+            ? (point.y <= frame.midY ? .minY : .maxY) : nil
+        if model.isRemovingBand {
+            if let vertical {
+                cropDrag = (nil, vertical, point, draft)
+            } else if image.contains(point) {
+                bandStart = (point.y - image.minY) / max(1, image.height)
+                updateCropDrag(at: point)
+            }
+            return
+        }
+        guard nearFrame else { return }
         let horizontal: NSRectEdge? = min(abs(point.x - frame.minX), abs(point.x - frame.maxX)) <= tolerance
             ? (point.x <= frame.midX ? .minX : .maxX) : nil
-        let vertical: NSRectEdge? = min(abs(point.y - frame.minY), abs(point.y - frame.maxY)) <= tolerance
-            ? (point.y <= frame.midY ? .minY : .maxY) : nil
         guard horizontal != nil || vertical != nil else { return }
         cropDrag = (horizontal, vertical, point, draft)
     }
 
     private func updateCropDrag(at point: CGPoint) {
-        guard let drag = cropDrag else { return }
         let image = imageViewRect
+        if let bandStart {
+            let end = min(1, max(0, (point.y - image.minY) / max(1, image.height)))
+            model.cropDraft = CGRect(x: 0, y: min(bandStart, end), width: 1, height: abs(end - bandStart))
+            needsDisplay = true
+            return
+        }
+        guard let drag = cropDrag else { return }
         let minWidth = min(1, 4 / CGFloat(activeImage.width))
         let minHeight = min(1, 4 / CGFloat(activeImage.height))
         let dx = (point.x - drag.origin.x) / max(1, image.width)
@@ -597,7 +625,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             return
         }
         if model.isCropping {
-            if cropDrag != nil { autoscroll(with: event) }
+            if cropDrag != nil || bandStart != nil { autoscroll(with: event) }
             updateCropDrag(at: convert(event.locationInWindow, from: nil))
             return
         }
@@ -672,6 +700,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         if model.isCropping {
             updateCropDrag(at: convert(event.locationInWindow, from: nil))
             cropDrag = nil
+            bandStart = nil
             return
         }
         if let previewLayer {

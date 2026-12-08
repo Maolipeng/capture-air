@@ -69,18 +69,26 @@ struct ImageEditorView: View {
 
     private var cropToolbar: some View {
         HStack {
-            Label(L10n.t("拖动边缘调整裁剪范围", "Drag the edges to crop"), systemImage: "crop")
+            Label(
+                model.isRemovingBand ? L10n.t("上下拖动，框选要删除的中段", "Drag vertically to select the section to remove")
+                    : L10n.t("拖动边缘调整裁剪范围", "Drag the edges to crop"),
+                systemImage: model.isRemovingBand ? "scissors" : "crop"
+            )
                 .font(AirType.control)
             Spacer()
-            AirIconButton(icon: "arrow.up.to.line", title: L10n.t("跳到裁剪框上边", "Jump to Top Crop Edge")) {
-                model.revealCropEdge(.top)
-            }
-            AirIconButton(icon: "arrow.down.to.line", title: L10n.t("跳到裁剪框下边", "Jump to Bottom Crop Edge")) {
-                model.revealCropEdge(.bottom)
+            if !model.isRemovingBand {
+                AirIconButton(icon: "arrow.up.to.line", title: L10n.t("跳到裁剪框上边", "Jump to Top Crop Edge")) {
+                    model.revealCropEdge(.top)
+                }
+                AirIconButton(icon: "arrow.down.to.line", title: L10n.t("跳到裁剪框下边", "Jump to Bottom Crop Edge")) {
+                    model.revealCropEdge(.bottom)
+                }
             }
             Button(L10n.t("取消", "Cancel")) { model.endCrop(apply: false) }
                 .keyboardShortcut(.cancelAction)
-            Button(L10n.t("应用裁剪", "Apply Crop")) { model.endCrop(apply: true) }
+            Button(model.isRemovingBand ? L10n.t("删除中段", "Remove Section") : L10n.t("应用裁剪", "Apply Crop")) {
+                model.endCrop(apply: true)
+            }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
         }
@@ -109,6 +117,9 @@ struct ImageEditorView: View {
                     }
                     AirIconButton(icon: "crop", title: L10n.t("裁剪", "Crop"), size: CGSize(width: 28, height: 28)) {
                         model.beginCrop()
+                    }
+                    AirIconButton(icon: "scissors", title: L10n.t("删除图片中段", "Remove Image Section"), size: CGSize(width: 28, height: 28)) {
+                        model.beginCrop(removeBand: true)
                     }
                 }
                 .padding(2.5)

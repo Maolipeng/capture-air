@@ -48,15 +48,20 @@ public struct ImageDocument: Sendable {
     }
 
     public let id: UUID
-    public let sourceImage: CGImage
+    public private(set) var sourceImage: CGImage
     public let sourceScale: CGFloat
     public let sourceAppName: String?
     public let sourceAppVersion: String?
     public private(set) var state: State
     public private(set) var version: Int = 1
 
-    private var undoStack: [State] = []
-    private var redoStack: [State] = []
+    private struct Revision: Sendable {
+        let state: State
+        let image: CGImage
+    }
+
+    private var undoStack: [Revision] = []
+    private var redoStack: [Revision] = []
     public init(
         id: UUID = UUID(),
         sourceImage: CGImage,
@@ -137,22 +142,45 @@ public struct ImageDocument: Sendable {
     }
 
     public mutating func mutate(_ body: (inout State) -> Void) {
-        let previous = state
         var next = state
         body(&next)
-        guard next != previous else { return }
-        undoStack.append(previous)
+        guard next != state else { return }
+        applyEdit(next, image: sourceImage)
+    }
+
+    mutating func applyEdit(_ next: State, image: CGImage) {
+        let changesPixels = image !== sourceImage
+        undoStack.append(Revision(state: state, image: sourceImage))
         if undoStack.count > 80 { undoStack.removeFirst() }
         redoStack.removeAll()
         state = next
+        sourceImage = image
         version += 1
+        if changesPixels { limitRasterUndoMemory() }
+    }
+
+    private mutating func limitRasterUndoMemory() {
+        // Vector edits share their source image. Keep the newest pre-cut image even for very large captures.
+        var seen: Set<ObjectIdentifier> = [ObjectIdentifier(sourceImage)]
+        var retainedBytes = 0
+        for index in undoStack.indices.reversed() {
+            let image = undoStack[index].image
+            guard seen.insert(ObjectIdentifier(image)).inserted else { continue }
+            let bytes = image.bytesPerRow * image.height
+            if retainedBytes > 0, retainedBytes + bytes > 128 * 1024 * 1024 {
+                undoStack.removeFirst(index + 1)
+                break
+            }
+            retainedBytes += bytes
+        }
     }
 
     @discardableResult
     public mutating func undo() -> Bool {
         guard let previous = undoStack.popLast() else { return false }
-        redoStack.append(state)
-        state = previous
+        redoStack.append(Revision(state: state, image: sourceImage))
+        state = previous.state
+        sourceImage = previous.image
         version += 1
         return true
     }
@@ -160,8 +188,9 @@ public struct ImageDocument: Sendable {
     @discardableResult
     public mutating func redo() -> Bool {
         guard let next = redoStack.popLast() else { return false }
-        undoStack.append(state)
-        state = next
+        undoStack.append(Revision(state: state, image: sourceImage))
+        state = next.state
+        sourceImage = next.image
         version += 1
         return true
     }

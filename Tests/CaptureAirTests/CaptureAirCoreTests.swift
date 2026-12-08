@@ -178,6 +178,84 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertEqual(geometry.resized(selection, handle: .topLeft, to: CGPoint(x: 160, y: 90)), CGRect(x: 132, y: 82, width: 8, height: 8))
     }
 
+    func testCaptureSelectionAspectAndWindowSnappingRespectBounds() {
+        let screen = CGRect(x: -200, y: -50, width: 400, height: 260)
+        let aspect = CGFloat(16) / 9
+        let wide = CaptureSelectionGeometry.draggedRect(from: CGPoint(x: 120, y: 160), to: CGPoint(x: -300, y: 300), in: screen, aspect: aspect)
+        XCTAssertTrue(screen.contains(wide))
+        XCTAssertEqual(wide.width / wide.height, aspect, accuracy: 0.0001)
+        XCTAssertEqual(wide.maxX, 120)
+        XCTAssertEqual(wide.maxY, 210)
+
+        let window = CGRect(x: 20, y: 30, width: 100, height: 80)
+        XCTAssertEqual(CaptureSelectionGeometry.snappedEndpoint(CGPoint(x: 117, y: 106), edges: [window]), CGPoint(x: 120, y: 110))
+        XCTAssertEqual(CaptureSelectionGeometry.snappedEndpoint(CGPoint(x: 117, y: 160), edges: [window]), CGPoint(x: 117, y: 160))
+        let geometry = CaptureSelectionGeometry(sourceViewRect: screen, imageBounds: CGRect(x: 0, y: 0, width: 800, height: 520))
+        let square = CGRect(x: 30, y: 30, width: 40, height: 40)
+        let resized = geometry.resized(square, handle: .right, to: CGPoint(x: 94, y: 55), aspect: 1)
+        XCTAssertEqual(resized, CGRect(x: 30, y: 18, width: 64, height: 64))
+    }
+
+    @MainActor
+    func testRemovingImageBandPreservesPixelsAnnotationsAndUndo() throws {
+        let image = makeTestImage(width: 80, height: 120) { context in
+            context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 90, width: 80, height: 30))
+            context.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 80, height: 30))
+        }
+        let below = AnnotationLayer(shape: .rectangle(CGRect(x: 10, y: 100, width: 20, height: 10)), color: .white, strokeWidth: 2)
+        let inside = AnnotationLayer(shape: .rectangle(CGRect(x: 10, y: 50, width: 20, height: 10)), color: .white, strokeWidth: 2)
+        var document = ImageDocument(sourceImage: image, sourceScale: 1, layers: [inside, below])
+        try document.removeDisplayedBand(0.25...0.75)
+        XCTAssertEqual(document.sourceImage.height, 60)
+        XCTAssertEqual(document.samplePixel(at: CGPoint(x: 2, y: 29))?.r, 255)
+        XCTAssertEqual(document.samplePixel(at: CGPoint(x: 2, y: 30))?.b, 255)
+        XCTAssertEqual(document.state.layers, [below.translated(dx: 0, dy: -60)])
+        XCTAssertTrue(document.undo())
+        XCTAssertTrue(document.sourceImage === image)
+        XCTAssertEqual(document.state.layers, [inside, below])
+        XCTAssertTrue(document.redo())
+        XCTAssertEqual(document.sourceImage.height, 60)
+
+        var crossing = ImageDocument(sourceImage: image, layers: [
+            AnnotationLayer(shape: .solidRedact(CGRect(x: 5, y: 20, width: 40, height: 40)), color: .black)
+        ])
+        XCTAssertThrowsError(try crossing.removeDisplayedBand(0.25...0.75)) { error in
+            XCTAssertTrue(error is ImageBandCutError)
+        }
+        XCTAssertFalse(crossing.canUndo)
+        XCTAssertTrue(crossing.sourceImage === image)
+        XCTAssertThrowsError(try crossing.removeDisplayedBand(0...0.75))
+    }
+
+    @MainActor
+    func testRemovingDisplayedBandHandlesAllRotationsAndAnExistingCrop() throws {
+        let image = makeTestImage(width: 160, height: 130) { context in
+            context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 80, height: 65))
+            context.setFillColor(CGColor(red: 0, green: 1, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 80, y: 65, width: 80, height: 65))
+        }
+        for turns in 0..<4 {
+            let state = ImageDocument.State(cropRect: CGRect(x: 20, y: 10, width: 120, height: 100), quarterTurns: turns)
+            var document = ImageDocument(sourceImage: image, sourceScale: 1, state: state)
+            let before = try document.renderComposite()
+            let original = ImageDocument(sourceImage: before)
+            let originalHeight = before.height
+            try document.removeDisplayedBand(0.2...0.5)
+            let rendered = try document.renderComposite()
+            let output = ImageDocument(sourceImage: rendered)
+            XCTAssertEqual(rendered.width, before.width)
+            XCTAssertEqual(rendered.height, originalHeight * 7 / 10)
+            for y in 0..<rendered.height {
+                let beforeY = y < originalHeight / 5 ? y : y + originalHeight * 3 / 10
+                let expected = original.samplePixel(at: CGPoint(x: before.width / 2 - 3, y: beforeY))
+                XCTAssertEqual(output.samplePixel(at: CGPoint(x: rendered.width / 2 - 3, y: y)), expected)
+            }
+        }
+    }
+
     @MainActor
     func testEditorCropMapsRotatedPreviewAndKeepsAnnotationsUndoable() throws {
         let image = makeTestImage(width: 160, height: 120)

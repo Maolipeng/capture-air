@@ -26,6 +26,7 @@ final class ImageEditorModel {
     @ObservationIgnored var cropDraft: CGRect?
     private(set) var cropPreview: CGImage?
     var isCropping: Bool { cropPreview != nil }
+    private(set) var isRemovingBand = false
     @ObservationIgnored private var pendingCropEdge: VerticalEdge?
     private(set) var cropRevealRequestID = 0
 
@@ -129,6 +130,7 @@ final class ImageEditorModel {
     @ObservationIgnored private var cachedPreviewVersion: Int = -1
     @ObservationIgnored private var cachedPreviewImage: CGImage?
     @ObservationIgnored private var cachedOriginalCrop: CGRect = .null
+    @ObservationIgnored private var cachedOriginalSource: CGImage?
     @ObservationIgnored private var cachedOriginalImage: CGImage?
 
     func renderPreviewImage() -> CGImage? {
@@ -143,16 +145,17 @@ final class ImageEditorModel {
 
     func renderOriginalPreviewImage() -> CGImage? {
         let crop = document.state.cropRect.integral
-        if cachedOriginalCrop == crop, let cachedOriginalImage {
+        if cachedOriginalSource === document.sourceImage, cachedOriginalCrop == crop, let cachedOriginalImage {
             return cachedOriginalImage
         }
         let cropped = document.sourceImage.cropping(to: crop) ?? document.sourceImage
         cachedOriginalCrop = crop
+        cachedOriginalSource = document.sourceImage
         cachedOriginalImage = cropped
         return cropped
     }
 
-    func beginCrop() {
+    func beginCrop(removeBand: Bool = false) {
         let hasDecorations = document.state.beautify.enabled || document.state.watermark.enabled || document.state.retro.enabled
         cropPreview = hasDecorations ? (try? document.renderForAnalysis()) : renderPreviewImage()
         guard cropPreview != nil else {
@@ -160,17 +163,31 @@ final class ImageEditorModel {
             return
         }
         showOriginalPreview = false
-        cropDraft = CGRect(x: 0, y: 0, width: 1, height: 1)
+        isRemovingBand = removeBand
+        cropDraft = removeBand ? .zero : CGRect(x: 0, y: 0, width: 1, height: 1)
+        statusMessage = nil
     }
 
     func endCrop(apply: Bool) {
         guard let cropDraft else { return }
         if apply {
-            document.trimDisplayedImage(to: cropDraft)
+            if isRemovingBand {
+                do {
+                    try document.removeDisplayedBand(cropDraft.minY...cropDraft.maxY)
+                    pendingSuggestions.removeAll()
+                } catch {
+                    statusMessage = error.localizedDescription
+                    return
+                }
+            } else {
+                document.trimDisplayedImage(to: cropDraft)
+            }
             selectedLayerID = nil
         }
+        statusMessage = nil
         self.cropDraft = nil
         cropPreview = nil
+        isRemovingBand = false
         pendingCropEdge = nil
     }
 
