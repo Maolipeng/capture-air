@@ -1224,6 +1224,97 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertEqual(after.scale, 1.0, accuracy: 0.001)
     }
 
+    func testMakeDemoVideoCompositionReturnsNilWhenDisabledAndExportsBeautifiedAutoZoomMP4() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appending(path: "capture-air-demo-vid-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let srcURL = tmpDir.appending(path: "src.mp4")
+        let outURL = tmpDir.appending(path: "demo.mp4")
+
+        // Write a tiny 6-frame 320x240 H.264 MP4 clip.
+        let writer = try AVAssetWriter(outputURL: srcURL, fileType: .mp4)
+        let videoSettings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: 320,
+            AVVideoHeightKey: 240
+        ]
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 320,
+                kCVPixelBufferHeightKey as String: 240
+            ]
+        )
+        writer.add(input)
+        writer.startWriting()
+        writer.startSession(atSourceTime: .zero)
+        for frameIdx in 0..<6 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+            var pb: CVPixelBuffer?
+            CVPixelBufferCreate(kCFAllocatorDefault, 320, 240, kCVPixelFormatType_32BGRA, nil, &pb)
+            let buf = try XCTUnwrap(pb)
+            CVPixelBufferLockBaseAddress(buf, [])
+            if let base = CVPixelBufferGetBaseAddress(buf) {
+                memset(base, 0x80, CVPixelBufferGetBytesPerRow(buf) * 240)
+            }
+            CVPixelBufferUnlockBaseAddress(buf, [])
+            adaptor.append(buf, withPresentationTime: CMTime(value: CMTimeValue(frameIdx * 2), timescale: 30))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+
+        let asset = AVURLAsset(url: srcURL)
+        let disabled = MediaExporter.makeDemoVideoComposition(
+            for: asset,
+            naturalSize: CGSize(width: 320, height: 240),
+            clicks: [],
+            autoZoomEnabled: false,
+            autoZoomScale: 1.65,
+            beautifyEnabled: false,
+            beautifyBackground: .ocean
+        )
+        XCTAssertNil(disabled)
+
+        let clicks = [RecordedClickEvent(timestamp: 0.15, normalizedX: 0.4, normalizedY: 0.5)]
+        let beautified = MediaExporter.makeDemoVideoComposition(
+            for: asset,
+            naturalSize: CGSize(width: 320, height: 240),
+            clicks: clicks,
+            autoZoomEnabled: true,
+            autoZoomScale: 1.65,
+            beautifyEnabled: true,
+            beautifyBackground: .sunset
+        )
+        let comp = try XCTUnwrap(beautified)
+        XCTAssertGreaterThan(comp.renderSize.width, 320)
+        XCTAssertGreaterThan(comp.renderSize.height, 240)
+        XCTAssertEqual(Int(comp.renderSize.width) % 2, 0)
+        XCTAssertEqual(Int(comp.renderSize.height) % 2, 0)
+
+        // End-to-end GPU demo export check
+        let opts = VideoDemoRenderOptions(
+            trimStart: 0,
+            trimEnd: 0.4,
+            cutRanges: [],
+            clickEvents: clicks,
+            autoZoomEnabled: true,
+            autoZoomScale: 1.65,
+            beautifyEnabled: true,
+            beautifyBackground: .sunset
+        )
+        let exported = try await MediaExporter.exportDemoVideo(sourceURL: srcURL, options: opts, to: outURL)
+        let outAsset = AVURLAsset(url: exported)
+        let outTracks = try await outAsset.loadTracks(withMediaType: .video)
+        XCTAssertEqual(outTracks.count, 1)
+        let outSize = try await outTracks[0].load(.naturalSize)
+        XCTAssertEqual(outSize.width, comp.renderSize.width, accuracy: 2)
+        XCTAssertEqual(outSize.height, comp.renderSize.height, accuracy: 2)
+    }
+
     func testLibraryStoreNonDestructiveEditableDocumentRoundTripAndCleanup() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "capture-air-editable-test-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }

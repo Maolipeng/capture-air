@@ -497,39 +497,70 @@ public enum MediaExporter {
         }
 
         let naturalSize = try await srcVideo.load(.naturalSize)
-        let srcW = max(2, naturalSize.width)
-        let srcH = max(2, naturalSize.height)
         let remappedClicks = options.autoZoomEnabled
             ? VideoTimelineSlicer.remapClickEvents(options.clickEvents, keptSegments: kept)
             : []
 
-        let pad: CGFloat = options.beautifyEnabled ? max(28, min(srcW, srcH) * 0.055).rounded() : 0
+        let videoComp = makeDemoVideoComposition(
+            for: composition,
+            naturalSize: naturalSize,
+            clicks: remappedClicks,
+            autoZoomEnabled: options.autoZoomEnabled,
+            autoZoomScale: options.autoZoomScale,
+            beautifyEnabled: options.beautifyEnabled,
+            beautifyBackground: options.beautifyBackground
+        )
+
+        return try await exportComposition(
+            composition,
+            timeRange: nil,
+            videoComposition: videoComp,
+            preferPassthrough: videoComp == nil,
+            to: outputURL
+        )
+    }
+
+    /// Builds a GPU-accelerated `AVVideoComposition` applying smooth click-driven auto-zoom and/or
+    /// gradient canvas beautify with rounded corners. Shared by both live `AVPlayerItem` preview and final export.
+    public static func makeDemoVideoComposition(
+        for asset: AVAsset,
+        naturalSize: CGSize,
+        clicks: [RecordedClickEvent],
+        autoZoomEnabled: Bool,
+        autoZoomScale: CGFloat,
+        beautifyEnabled: Bool,
+        beautifyBackground: BackgroundPreset
+    ) -> AVVideoComposition? {
+        let autoZoomOn = autoZoomEnabled && !clicks.isEmpty
+        let beautifyOn = beautifyEnabled
+        guard autoZoomOn || beautifyOn else { return nil }
+
+        let srcW = max(2, naturalSize.width)
+        let srcH = max(2, naturalSize.height)
+        let pad: CGFloat = beautifyOn ? max(28, min(srcW, srcH) * 0.055).rounded() : 0
         let outW = (Int((srcW + pad * 2).rounded()) / 2) * 2
         let outH = (Int((srcH + pad * 2).rounded()) / 2) * 2
         let renderSize = CGSize(width: outW, height: outH)
 
-        let staticBackdrop: CIImage? = options.beautifyEnabled
-            ? makeGradientBackdropCI(preset: options.beautifyBackground, size: renderSize)
+        let staticBackdrop: CIImage? = beautifyOn
+            ? makeGradientBackdropCI(preset: beautifyBackground, size: renderSize)
             : nil
-        let roundedMask: CIImage? = options.beautifyEnabled
+        let roundedMask: CIImage? = beautifyOn
             ? makeRoundedRectMaskCI(
                 rect: CGRect(x: pad, y: pad, width: srcW, height: srcH),
                 cornerRadius: max(12, min(srcW, srcH) * 0.022),
                 canvasSize: renderSize
             )
             : nil
+        let zoomScale = max(1.1, min(autoZoomScale, 2.4))
 
-        let autoZoomOn = options.autoZoomEnabled && !remappedClicks.isEmpty
-        let zoomScale = max(1.1, min(options.autoZoomScale, 2.4))
-        let beautifyOn = options.beautifyEnabled
-
-        let videoComp = AVMutableVideoComposition(asset: composition) { request in
+        let videoComp = AVMutableVideoComposition(asset: asset) { request in
             var frame = request.sourceImage.clampedToExtent()
             let extent = CGRect(x: 0, y: 0, width: srcW, height: srcH)
 
             if autoZoomOn {
                 let t = CMTimeGetSeconds(request.compositionTime)
-                let sample = VideoZoomCurve.evaluate(at: t, clicks: remappedClicks, maxScale: zoomScale)
+                let sample = VideoZoomCurve.evaluate(at: t, clicks: clicks, maxScale: zoomScale)
                 if sample.scale > 1.005 {
                     let s = sample.scale
                     // CoreImage origin is bottom-left; recorded clicks are top-left normalized.
@@ -564,14 +595,7 @@ public enum MediaExporter {
         }
         videoComp.renderSize = renderSize
         videoComp.frameDuration = CMTime(value: 1, timescale: 30)
-
-        return try await exportComposition(
-            composition,
-            timeRange: nil,
-            videoComposition: videoComp,
-            preferPassthrough: false,
-            to: outputURL
-        )
+        return videoComp
     }
 
     private static func makeGradientBackdropCI(preset: BackgroundPreset, size: CGSize) -> CIImage? {

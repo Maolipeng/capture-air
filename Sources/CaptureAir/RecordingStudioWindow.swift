@@ -78,6 +78,9 @@ final class MP4StudioModel {
     var statusMessage: String?
     var isWorking = false
     var activeTab = 0 // 0 = 裁剪与演示美化, 1 = 图文步骤稿
+    @ObservationIgnored private var timeObserverToken: Any?
+    @ObservationIgnored private var lastSkippedCutEnd: Double = -1
+    @ObservationIgnored private var resolvedVideoSize: CGSize?
 
     init(
         url: URL, duration: Double, width: Int, height: Int,
@@ -97,7 +100,105 @@ final class MP4StudioModel {
         self.player = AVPlayer(url: url)
         self.onSaveToLibrary = onSaveToLibrary
 
+        installPlaybackObserver()
+        preloadVideoNaturalSize()
         refreshAllMarkerFrames()
+    }
+
+    private func preloadVideoNaturalSize() {
+        let asset = AVURLAsset(url: sourceURL)
+        Task {
+            if let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let size = try? await track.load(.naturalSize),
+               size.width >= 2, size.height >= 2 {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.resolvedVideoSize = size
+                    if self.autoZoomEnabled || self.beautifyEnabled {
+                        self.refreshLivePreview()
+                    }
+                }
+            }
+        }
+    }
+
+    func teardownPlaybackObserver() {
+        player.pause()
+        if let token = timeObserverToken {
+            player.removeTimeObserver(token)
+            timeObserverToken = nil
+        }
+    }
+
+    func ensurePlaybackObserver() {
+        if timeObserverToken == nil {
+            installPlaybackObserver()
+        }
+    }
+
+    private func installPlaybackObserver() {
+        let interval = CMTime(value: 1, timescale: 30)
+        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            MainActor.assumeIsolated {
+                self?.handlePlaybackTick(at: CMTimeGetSeconds(time))
+            }
+        }
+    }
+
+    private func handlePlaybackTick(at seconds: Double) {
+        guard player.rate > 0, seconds.isFinite else {
+            lastSkippedCutEnd = -1
+            return
+        }
+        if seconds < trimStart - 0.05 {
+            player.seek(to: CMTime(seconds: trimStart, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            return
+        }
+        if seconds >= trimEnd - 0.03 && trimEnd < duration - 0.05 {
+            player.pause()
+            player.seek(to: CMTime(seconds: trimEnd, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            return
+        }
+        for cut in cutRanges where seconds >= cut.startSeconds && seconds < cut.endSeconds - 0.03 {
+            if abs(lastSkippedCutEnd - cut.endSeconds) > 0.02 {
+                lastSkippedCutEnd = cut.endSeconds
+                let target = min(trimEnd, cut.endSeconds)
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+            return
+        }
+        lastSkippedCutEnd = -1
+    }
+
+    /// Applies the exact GPU auto-zoom & gradient beautify composition to the live `AVPlayerItem`
+    /// so playback and scrubbing reflect export output in real time.
+    func refreshLivePreview() {
+        guard let item = player.currentItem else { return }
+        let currentTime = player.currentTime()
+        let wasPlaying = player.rate > 0
+
+        let targetSize = resolvedVideoSize ?? CGSize(width: max(2, width), height: max(2, height))
+        let videoComp = MediaExporter.makeDemoVideoComposition(
+            for: item.asset,
+            naturalSize: targetSize,
+            clicks: clickEvents,
+            autoZoomEnabled: autoZoomEnabled,
+            autoZoomScale: CGFloat(autoZoomScale),
+            beautifyEnabled: beautifyEnabled,
+            beautifyBackground: beautifyBackground
+        )
+        item.videoComposition = videoComp
+
+        // Force AVPlayer to repaint the current paused frame immediately with the new composition.
+        if !wasPlaying, currentTime.isValid {
+            player.seek(to: currentTime, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+    }
+
+    func seekToClickEvent(_ click: RecordedClickEvent) {
+        // Seek right into the peak zoom window slightly after the click timestamp so user sees full zoom immediately.
+        let target = min(trimEnd, max(trimStart, click.timestamp + 0.18))
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     var currentRenderOptions: VideoDemoRenderOptions {
@@ -367,6 +468,7 @@ private struct MP4StudioView: View {
             .padding(.vertical, 7)
         }
         .frame(minWidth: 820, minHeight: 540)
+        .onDisappear { model.teardownPlaybackObserver() }
     }
 
     private var trimAndPreviewTab: some View {
@@ -377,6 +479,7 @@ private struct MP4StudioView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .padding(.horizontal, 14)
                     .padding(.top, 12)
+                    .onAppear { model.ensurePlaybackObserver() }
                     .onDisappear { model.player.pause() }
 
                 AirInspectorSection(title: "首尾裁剪与中间挖剪", icon: "scissors") {
@@ -450,14 +553,17 @@ private struct MP4StudioView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     AirInspectorSection(title: "自动运镜（点击平滑放大）", icon: "scope") {
-                        Toggle("导出时在鼠标点击处自动放大", isOn: $model.autoZoomEnabled)
+                        Toggle("点击处自动放大（实时预览）", isOn: $model.autoZoomEnabled)
                             .toggleStyle(.switch)
                             .controlSize(.small)
                             .disabled(model.clickEvents.isEmpty)
+                            .onChange(of: model.autoZoomEnabled) { _, _ in
+                                model.refreshLivePreview()
+                            }
 
                         Text(model.clickEvents.isEmpty
                              ? "本次录制未捕获区域内鼠标点击"
-                             : "已自动记录 \(model.clickEvents.count) 次点击焦点，导出时平滑缓动跟拍")
+                             : "已自动记录 \(model.clickEvents.count) 次点击焦点，播放与导出同步平滑跟拍")
                             .font(AirType.caption)
                             .foregroundStyle(.secondary)
 
@@ -468,6 +574,30 @@ private struct MP4StudioView: View {
                                 Text("2.0×").tag(2.0)
                             }
                             .pickerStyle(.segmented)
+                            .onChange(of: model.autoZoomScale) { _, _ in
+                                model.refreshLivePreview()
+                            }
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("点击跳转预览焦点")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 54), spacing: 5)], spacing: 5) {
+                                    ForEach(Array(model.clickEvents.prefix(8).enumerated()), id: \.element.id) { idx, click in
+                                        Button {
+                                            model.seekToClickEvent(click)
+                                        } label: {
+                                            Text("#\(idx + 1) \(MediaExporter.formatShortTime(click.timestamp))")
+                                                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 3)
+                                                .background(AirTheme.glacialBlue.opacity(0.14), in: Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("跳到第 \(idx + 1) 次点击焦点预览自动缩放效果")
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -475,6 +605,9 @@ private struct MP4StudioView: View {
                         Toggle("启用渐变背景与圆角留白", isOn: $model.beautifyEnabled)
                             .toggleStyle(.switch)
                             .controlSize(.small)
+                            .onChange(of: model.beautifyEnabled) { _, _ in
+                                model.refreshLivePreview()
+                            }
 
                         if model.beautifyEnabled {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 4), spacing: 7) {
@@ -482,6 +615,7 @@ private struct MP4StudioView: View {
                                     let active = model.beautifyBackground == preset
                                     Button {
                                         model.beautifyBackground = preset
+                                        model.refreshLivePreview()
                                     } label: {
                                         VStack(spacing: 3) {
                                             RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -503,7 +637,7 @@ private struct MP4StudioView: View {
                     }
 
                     Text(model.currentRenderOptions.needsVideoReencode
-                         ? "已启用演示增强：导出与复制将使用 GPU 硬件加速合成。"
+                         ? "实时预览与导出共享同一 GPU 管线，所见即所得；播放时自动跳过已挖剪片段。"
                          : "未启用画面增强：导出与复制走无损 Passthrough，秒级完成。")
                         .font(AirType.caption)
                         .foregroundStyle(.secondary)
