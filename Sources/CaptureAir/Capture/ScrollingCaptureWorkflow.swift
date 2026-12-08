@@ -35,6 +35,7 @@ final class ScrollingCaptureWorkflow {
             session.orderOutAll()
             if NSApp.isActive { session.previousApp?.activate() }
             Task { @MainActor [weak self, weak session] in
+                guard self?.scrolling === capture, session != nil else { return }
                 do {
                     try await capture.start()
                 } catch {

@@ -101,6 +101,7 @@ final class ScrollingCapture {
     }
 
     func start() async throws {
+        guard !cancelled else { throw CancellationError() }
         // Order panels onto screen first, then build a fresh SCContentFilter so
         // Capture Air's own border and controls are guaranteed excluded from capture.
         border.orderFrontRegardless()
