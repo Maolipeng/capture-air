@@ -1,0 +1,65 @@
+import CaptureAirCore
+import SwiftUI
+
+struct MP4StudioView: View {
+    @Bindable var model: MP4StudioModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Picker(L10n.t("视图", "View"), selection: $model.activeTab) {
+                    Text(L10n.t("预览与首尾裁剪", "Preview & Trim")).tag(0)
+                    Text(L10n.t("图文步骤稿 (\(model.markers.count))", "Step Guide (\(model.markers.count))")).tag(1)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 300)
+
+                Spacer()
+
+                Button {
+                    model.addMarkerAtCurrentPlayback()
+                } label: {
+                    Label(L10n.t("在当前帧添加步骤", "Add Step"), systemImage: "flag.badge.plus")
+                }
+
+                Button(L10n.t("在拾音中打开", "Open in Shiyin")) { model.openInRecorderApp() }
+                Button(L10n.t("存入资料库", "Save to Library")) { model.saveToLibrary() }
+                Button(L10n.t("导出 MP4…", "Export MP4…")) { model.exportMP4() }
+                    .disabled(model.isWorking)
+                AirPrimaryCTA(title: L10n.t("复制视频", "Copy Video"), icon: "doc.on.doc", height: 28, compact: true) {
+                    model.copyMP4ToClipboard()
+                }
+                .keyboardShortcut("c", modifiers: .command)
+                .disabled(model.isWorking)
+                .opacity(model.isWorking ? 0.45 : 1)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.bar)
+
+            Divider()
+
+            if model.activeTab == 0 {
+                MP4TimelineView(model: model)
+            } else {
+                RecordingStepGuideView(model: model)
+            }
+
+            Divider()
+
+            HStack {
+                Text(L10n.t("\(model.width) × \(model.height) px · 总时长 \(MediaExporter.formatShortTime(model.duration))", "\(model.width) × \(model.height) px · Duration \(MediaExporter.formatShortTime(model.duration))"))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if let msg = model.statusMessage {
+                    Text("·  \(msg)").font(.caption)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+        }
+        .frame(minWidth: 860, minHeight: 540)
+        .onDisappear { model.teardownPlaybackObserver() }
+    }
+}
