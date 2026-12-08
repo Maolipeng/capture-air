@@ -42,7 +42,7 @@ final class CaptureController: NSObject {
     @ObservationIgnored private var session: CaptureSession?
     @ObservationIgnored private var scrolling: ScrollingCapture?
     @ObservationIgnored private var recorder: ScreenRecorder?
-    @ObservationIgnored private var recordSetupWindow: NSWindow?
+    @ObservationIgnored private lazy var recordingSetup = RecordingSetupWindow(preferences: preferences)
     @ObservationIgnored private var request: Task<Void, Never>?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var countdownPanel: NSPanel?
@@ -926,63 +926,13 @@ final class CaptureController: NSObject {
             width: pixels.width / scaleX, height: pixels.height / scaleY
         )
 
-        recordSetupWindow?.close()
         let summary = L10n.t("选区 \(Int(pixels.width)) × \(Int(pixels.height)) px", "Area \(Int(pixels.width)) × \(Int(pixels.height)) px")
-        let initialOptions = RecordingOptions(
-            format: format,
-            quality: RecordingQuality(rawValue: preferences.recordQualityRaw) ?? .hd1080p,
-            captureSystemAudio: format == .mp4 ? preferences.recordSystemAudio : false,
-            captureMicrophone: format == .mp4 ? preferences.recordMicrophone : false,
-            microphoneDeviceID: preferences.recordMicrophoneDeviceID,
-            showClickRipple: preferences.recordShowClickRipple,
-            showMouseTrail: preferences.recordShowMouseTrail,
-            showKeystrokes: preferences.recordShowKeystrokes,
-            showWebcam: preferences.recordShowWebcam,
-            hideDesktopIcons: preferences.recordHideDesktopIcons,
-            countdownSeconds: preferences.recordCountdownSeconds
-        )
-        let setupView = RecordingSetupView(
-            options: initialOptions,
-            targetSummary: summary,
-            onStart: { [weak self] chosen in
-                guard let self else { return }
-                if chosen.format == .mp4 {
-                    self.preferences.recordQualityRaw = chosen.quality.rawValue
-                    self.preferences.recordSystemAudio = chosen.captureSystemAudio
-                    self.preferences.recordMicrophone = chosen.captureMicrophone
-                    self.preferences.recordMicrophoneDeviceID = chosen.microphoneDeviceID
-                }
-                self.preferences.recordShowClickRipple = chosen.showClickRipple
-                self.preferences.recordShowMouseTrail = chosen.showMouseTrail
-                self.preferences.recordShowKeystrokes = chosen.showKeystrokes
-                self.preferences.recordShowWebcam = chosen.showWebcam
-                self.preferences.recordHideDesktopIcons = chosen.hideDesktopIcons
-                self.preferences.recordCountdownSeconds = chosen.countdownSeconds
-                self.recordSetupWindow?.close()
-                self.recordSetupWindow = nil
-                self.launchRecording(
-                    snapshot: snapshot,
-                    region: aligned,
-                    pixelSize: pixels.size,
-                    options: chosen,
-                    previousApp: previousApp,
-                    targetWindowID: nil,
-                    overrideAppName: nil
-                )
-            },
-            onCancel: { [weak self] in
-                self?.recordSetupWindow?.close()
-                self?.recordSetupWindow = nil
-            }
-        )
-        let win = NSWindow(contentViewController: NSHostingController(rootView: setupView))
-        win.title = format == .gif ? L10n.t("录制 GIF 设置", "GIF Recording Setup") : L10n.t("屏幕录制设置", "Screen Recording Setup")
-        win.styleMask = [.titled, .closable]
-        win.isReleasedWhenClosed = false
-        AirTheme.styleWindow(win, unifiedToolbar: false, level: AirTheme.WindowPriority.popup)
-        win.center()
-        recordSetupWindow = win
-        AirTheme.presentWindow(win, level: AirTheme.WindowPriority.popup)
+        recordingSetup.present(format: format, scope: .region, summary: summary) { [weak self] options in
+            self?.launchRecording(
+                snapshot: snapshot, region: aligned, pixelSize: pixels.size,
+                options: options, previousApp: previousApp
+            )
+        }
     }
 
     private func presentWindowRecordingSetup(
@@ -998,57 +948,13 @@ final class CaptureController: NSObject {
             height: max(64, (rawSize.height * scale).rounded())
         )
 
-        recordSetupWindow?.close()
         let summary = L10n.t("窗口「\(target.name)」· \(Int(pixelSize.width)) × \(Int(pixelSize.height)) px（隔离弹窗）", "Window \"\(target.name)\" · \(Int(pixelSize.width)) × \(Int(pixelSize.height)) px (Isolated)")
-        let initialOptions = RecordingOptions(
-            format: format,
-            quality: RecordingQuality(rawValue: preferences.recordQualityRaw) ?? .hd1080p,
-            captureSystemAudio: format == .mp4 ? preferences.recordSystemAudio : false,
-            captureMicrophone: format == .mp4 ? preferences.recordMicrophone : false,
-            microphoneDeviceID: preferences.recordMicrophoneDeviceID,
-            showClickRipple: false,
-            showMouseTrail: false,
-            hideDesktopIcons: preferences.recordHideDesktopIcons,
-            countdownSeconds: preferences.recordCountdownSeconds
-        )
-        let setupView = RecordingSetupView(
-            options: initialOptions,
-            targetSummary: summary,
-            onStart: { [weak self] chosen in
-                guard let self else { return }
-                if chosen.format == .mp4 {
-                    self.preferences.recordQualityRaw = chosen.quality.rawValue
-                    self.preferences.recordSystemAudio = chosen.captureSystemAudio
-                    self.preferences.recordMicrophone = chosen.captureMicrophone
-                    self.preferences.recordMicrophoneDeviceID = chosen.microphoneDeviceID
-                }
-                self.preferences.recordHideDesktopIcons = chosen.hideDesktopIcons
-                self.preferences.recordCountdownSeconds = chosen.countdownSeconds
-                self.recordSetupWindow?.close()
-                self.recordSetupWindow = nil
-                self.launchRecording(
-                    snapshot: snapshot,
-                    region: target.rect,
-                    pixelSize: pixelSize,
-                    options: chosen,
-                    previousApp: previousApp,
-                    targetWindowID: target.window.windowID,
-                    overrideAppName: target.appName
-                )
-            },
-            onCancel: { [weak self] in
-                self?.recordSetupWindow?.close()
-                self?.recordSetupWindow = nil
-            }
-        )
-        let win = NSWindow(contentViewController: NSHostingController(rootView: setupView))
-        win.title = format == .gif ? L10n.t("录制指定窗口 (GIF)", "Record Window (GIF)") : L10n.t("录制指定窗口 (MP4)", "Record Window (MP4)")
-        win.styleMask = [.titled, .closable]
-        win.isReleasedWhenClosed = false
-        AirTheme.styleWindow(win, unifiedToolbar: false, level: AirTheme.WindowPriority.popup)
-        win.center()
-        recordSetupWindow = win
-        AirTheme.presentWindow(win, level: AirTheme.WindowPriority.popup)
+        recordingSetup.present(format: format, scope: .window, summary: summary) { [weak self] options in
+            self?.launchRecording(
+                snapshot: snapshot, region: target.rect, pixelSize: pixelSize, options: options,
+                previousApp: previousApp, targetWindowID: target.window.windowID, overrideAppName: target.appName
+            )
+        }
     }
 
     private func launchRecording(
