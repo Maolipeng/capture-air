@@ -53,7 +53,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var hoveredWindow: WindowTarget?
     private var previewLayer: AnnotationLayer?
     private var selectedLayerID: UUID?
-    private var pendingSuggestions: [RedactionSuggestion] = []
+    private lazy var redactionReview = CaptureRedactionReview(toolbar: toolbarState)
     private var drag: Drag?
     private var tracking: NSTrackingArea?
     private let textEditor = AnnotationTextEditor()
@@ -151,7 +151,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         toolbarState.exportScale = defaultScale
         modeDockState.visibleTabs = visibleModeDockTabs
         modeDockState.activeProjectKitBadge = activeProjectKitBadge
-        syncModeDockState(for: mode)
+        modeDockState.showMode(for: mode)
         setAccessibilityLabel(L10n.t("截图选区", "Capture Area"))
         wantsLayer = true
         refresh()
@@ -236,7 +236,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection: selection, externalGlobalSelection: externalGlobalSelection,
             hoveredWindowRect: hoveredWindow?.rect, previewLayer: previewLayer,
             selectedLayerID: selectedLayerID, editingTextLayerID: textEditor.layerID,
-            pendingSuggestions: pendingSuggestions, mousePosition: mousePosition,
+            pendingSuggestions: redactionReview.suggestions, mousePosition: mousePosition,
             measureStart: measureStart, measureEnd: measureEnd, colorFormat: colorFormat,
             message: message, stageHint: stageHint, topBadgeY: controls.topBadgeY, topSafeInset: topSafeInset
         ).draw()
@@ -296,13 +296,9 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             return
         }
 
-        // Toggle smart redaction suggestion boxes if reviewing them.
-        if !pendingSuggestions.isEmpty {
-            if let idx = pendingSuggestions.firstIndex(where: { toView($0.rect).contains(point) }) {
-                pendingSuggestions[idx].selected.toggle()
-                needsDisplay = true
-                return
-            }
+        if redactionReview.toggleSuggestion(where: { toView($0.rect).contains(point) }) {
+            needsDisplay = true
+            return
         }
 
         switch stage {
@@ -513,122 +509,92 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { // Esc
-            if !pendingSuggestions.isEmpty {
-                pendingSuggestions.removeAll()
-                needsDisplay = true
-                return
-            }
-            if stage == .editing, !editingText, selectedLayerID != nil {
-                selectedLayerID = nil
-                toolbarState.hasSelectedLayer = false
-                refresh()
-                return
-            }
-            cancelOperation(nil)
-            return
-        }
-
-        // Space toggles Region <-> Window seamlessly while choosing capture area.
-        if event.keyCode == 49, !editingText, drag == nil {
-            if stage == .selecting && selectionPurpose == .capture {
-                switchMode(.window)
-                return
-            } else if stage == .choosingWindow && selectionPurpose == .capture {
-                switchMode(.tab(.region))
-                return
-            }
-        }
-
-        if (event.keyCode == 51 || event.keyCode == 117), stage == .editing, !editingText {
-            if let selID = selectedLayerID {
-                document.removeLayer(id: selID)
-                selectedLayerID = nil
-                toolbarState.hasSelectedLayer = false
-                refresh()
-                return
-            }
-            // No layer selected: Backspace quickly clears selection to re-draw without exiting capture.
-            selection = nil
-            stage = .selecting
-            controls.resetToolbarPosition()
-            refresh()
-            return
-        }
-
-        if event.keyCode == 36 || event.keyCode == 76 { // Return / Enter
-            if !pendingSuggestions.isEmpty {
-                commitPendingSuggestions()
-                return
-            }
-            if stage == .colorPicking, let pt = mousePosition,
-               let sampled = document.samplePixel(at: toPixel(pt)) {
-                onColorPicked?(sampled, colorFormat)
-                return
-            }
-            if stage == .editing, !editingText {
-                perform(.output(.copy))
-                return
-            }
-        }
-
-        if event.keyCode == 48 && stage == .colorPicking { // Tab toggles HEX/RGB
-            colorFormat = colorFormat == .hex ? .rgb : .hex
-            needsDisplay = true
-            return
-        }
-
-        // Digits 1–5 quickly switch capture mode when not typing text.
-        if !editingText, drag == nil,
-           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-           let chars = event.charactersIgnoringModifiers {
-            switch chars {
-            case "1": switchMode(.tab(.region)); return
-            case "2": switchMode(.tab(.scrolling)); return
-            case "3": switchMode(.tab(.recordMP4)); return
-            case "4": switchMode(.tab(.recordGIF)); return
-            case "5": switchMode(.tab(.ocr)); return
-            default: break
-            }
-        }
-
-        // Physical arrow keys nudge 1px in color picker or move selection in editing mode.
-        let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
-        if [123, 124, 125, 126].contains(event.keyCode) {
-            let dx: CGFloat = event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
-            let dy: CGFloat = event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
-            if stage == .colorPicking || (stage == .measuring && measureStart == nil) {
-                let current = mousePosition ?? CGPoint(x: bounds.midX, y: bounds.midY)
-                mousePosition = bounds.clampedPoint(CGPoint(x: current.x + dx / scaleX, y: current.y + dy / scaleY))
-                needsDisplay = true
-                return
-            }
-            if stage == .editing, !editingText {
-                if let selID = selectedLayerID,
-                   let layer = document.state.layers.first(where: { $0.id == selID }) {
-                    document.updateLayer(layer.translated(dx: dx * scaleX, dy: dy * scaleY))
-                    refresh()
-                    return
-                }
-                if let selection {
-                    if event.modifierFlags.contains(.option) {
-                        let nextW = max(12, min(sourceViewRect.maxX - selection.minX, selection.width + dx))
-                        let nextH = max(12, min(sourceViewRect.maxY - selection.minY, selection.height + dy))
-                        self.selection = CGRect(x: selection.minX, y: selection.minY, width: nextW, height: nextH)
-                    } else {
-                        self.selection = selectionGeometry.moved(selection, dx: dx, dy: dy)
-                    }
-                    refresh()
-                    return
-                }
-            }
-        }
+        if let input = CaptureKeyboardInput(event), handleKeyboardInput(input) { return }
         super.keyDown(with: event)
     }
 
+    private func handleKeyboardInput(_ input: CaptureKeyboardInput) -> Bool {
+        switch input {
+        case .escape:
+            if !redactionReview.suggestions.isEmpty {
+                redactionReview.cancel()
+                needsDisplay = true
+            } else if stage == .editing, !editingText, selectedLayerID != nil {
+                selectedLayerID = nil
+                toolbarState.hasSelectedLayer = false
+                refresh()
+            } else {
+                cancelOperation(nil)
+            }
+        case .toggleWindowMode:
+            guard !editingText, drag == nil, selectionPurpose == .capture else { return false }
+            if stage == .selecting { switchMode(.window) }
+            else if stage == .choosingWindow { switchMode(.tab(.region)) }
+            else { return false }
+        case .delete:
+            guard stage == .editing, !editingText else { return false }
+            if let id = selectedLayerID {
+                document.removeLayer(id: id)
+                selectedLayerID = nil
+                toolbarState.hasSelectedLayer = false
+            } else {
+                selection = nil
+                stage = .selecting
+                controls.resetToolbarPosition()
+            }
+            refresh()
+        case .confirm:
+            if !redactionReview.suggestions.isEmpty {
+                commitPendingSuggestions()
+            } else if stage == .colorPicking, let point = mousePosition,
+                      let sampled = document.samplePixel(at: toPixel(point)) {
+                onColorPicked?(sampled, colorFormat)
+            } else if stage == .editing, !editingText {
+                perform(.output(.copy))
+            } else {
+                return false
+            }
+        case .toggleColorFormat:
+            guard stage == .colorPicking else { return false }
+            colorFormat = colorFormat == .hex ? .rgb : .hex
+            needsDisplay = true
+        case .switchTab(let tab):
+            guard !editingText, drag == nil else { return false }
+            switchMode(.tab(tab))
+        case .nudge(let dx, let dy, let resize):
+            return nudge(dx: dx, dy: dy, resize: resize)
+        }
+        return true
+    }
+
+    private func nudge(dx: CGFloat, dy: CGFloat, resize: Bool) -> Bool {
+        if stage == .colorPicking || (stage == .measuring && measureStart == nil) {
+            let current = mousePosition ?? CGPoint(x: bounds.midX, y: bounds.midY)
+            mousePosition = bounds.clampedPoint(CGPoint(x: current.x + dx / scaleX, y: current.y + dy / scaleY))
+            needsDisplay = true
+            return true
+        }
+        guard stage == .editing, !editingText else { return false }
+        if let id = selectedLayerID, let layer = document.state.layers.first(where: { $0.id == id }) {
+            document.updateLayer(layer.translated(dx: dx * scaleX, dy: dy * scaleY))
+        } else if let selection {
+            if resize {
+                let width = max(12, min(sourceViewRect.maxX - selection.minX, selection.width + dx))
+                let height = max(12, min(sourceViewRect.maxY - selection.minY, selection.height + dy))
+                self.selection = CGRect(origin: selection.origin, size: CGSize(width: width, height: height))
+            } else {
+                self.selection = selectionGeometry.moved(selection, dx: dx, dy: dy)
+            }
+        } else {
+            return false
+        }
+        refresh()
+        return true
+    }
+
     override func cancelOperation(_ sender: Any?) {
-        if !pendingSuggestions.isEmpty {
-            pendingSuggestions.removeAll()
+        if !redactionReview.suggestions.isEmpty {
+            redactionReview.cancel()
             needsDisplay = true
             return
         }
@@ -656,27 +622,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             }
         }
 
-        guard stage == .editing, !editingText else { return false }
-        if mods == .command {
-            switch key {
-            case "z": perform(.undo)
-            case "c": perform(.output(.copy))
-            case "s": perform(.output(.quickSave))
-            case "e": perform(.output(.openEditor))
-            case "o": perform(.output(.recognizeText))
-            default: return false
-            }
-            return true
-        }
-        if mods == [.command, .shift] {
-            switch key {
-            case "z": perform(.redo)
-            case "s": perform(.output(.saveAs))
-            default: return false
-            }
-            return true
-        }
-        return false
+        guard stage == .editing, !editingText,
+              let action = CaptureKeyboardInput.toolbarAction(for: event) else { return false }
+        perform(action)
+        return true
     }
 
     func showWindow(_ image: CGImage, at target: WindowTarget) {
@@ -852,53 +801,21 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     private func runSmartRedaction() {
-        guard !toolbarState.isAnalyzing, let selection else { return }
-        toolbarState.isAnalyzing = true
-        let cropPixels = toPixel(selection)
-        var snapshotDoc = document
-        snapshotDoc.setCropRect(cropPixels)
-        guard let rendered = try? snapshotDoc.renderForAnalysis() else {
-            toolbarState.isAnalyzing = false
-            show(L10n.t("无法分析当前区域。", "Couldn't analyze the selected area."))
-            return
-        }
-        show(L10n.t("正在本地检测敏感信息…", "Detecting sensitive info on-device…"))
-        Task.detached(priority: .userInitiated) {
-            let result = try? VisionService.analyze(rendered)
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.toolbarState.isAnalyzing = false
-                let found = (result?.suggestions ?? []).map { item -> RedactionSuggestion in
-                    var shifted = item
-                    // Convert crop-relative pixel coordinates back to full source-image pixel coordinates.
-                    shifted = RedactionSuggestion(
-                        id: item.id, kind: item.kind, preview: item.preview,
-                        rect: item.rect.offsetBy(dx: cropPixels.minX, dy: cropPixels.minY),
-                        selected: true
-                    )
-                    return shifted
-                }
-                if found.isEmpty {
-                    self.show(L10n.t("未检测到邮箱、手机号或密钥。", "No emails, phone numbers, or keys detected."))
-                } else {
-                    self.pendingSuggestions = found
-                    self.message = nil
-                    self.needsDisplay = true
-                }
+        guard let selection else { return }
+        redactionReview.start(
+            document: document, cropPixels: toPixel(selection),
+            show: { [weak self] in self?.show($0) },
+            revealSuggestions: { [weak self] in
+                self?.message = nil
+                self?.needsDisplay = true
             }
-        }
+        )
     }
 
     private func commitPendingSuggestions() {
-        let chosen = pendingSuggestions.filter(\.selected)
-        pendingSuggestions.removeAll()
-        if !chosen.isEmpty {
-            document.mutate { state in
-                for item in chosen {
-                    state.layers.append(AnnotationLayer(shape: .solidRedact(item.rect), color: .black, strokeWidth: 4))
-                }
-            }
-            show(L10n.t("已遮盖 \(chosen.count) 处敏感信息。", "Redacted \(chosen.count) sensitive item(s)."))
+        let count = redactionReview.apply(to: &document)
+        if count > 0 {
+            show(L10n.t("已遮盖 \(count) 处敏感信息。", "Redacted \(count) sensitive item(s)."))
         }
         refresh()
     }
@@ -909,7 +826,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             cancelOperation(nil)
             return
         }
-        if !pendingSuggestions.isEmpty {
+        if !redactionReview.suggestions.isEmpty {
             commitPendingSuggestions()
         }
         finishText(commit: true)
@@ -982,47 +899,6 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         refresh()
     }
 
-    private func activatePrimaryDockTab(_ tab: QuickCaptureTab) {
-        if modeDockState.visibleTabs.contains(tab) {
-            modeDockState.activeTab = tab
-            modeDockState.secondaryLabel = nil
-        } else {
-            modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = tab.title
-        }
-    }
-
-    private func syncModeDockState(for mode: CaptureMode) {
-        switch mode {
-        case .region:
-            activatePrimaryDockTab(.region)
-        case .scrolling:
-            activatePrimaryDockTab(.scrolling)
-        case .silentOCR:
-            activatePrimaryDockTab(.ocr)
-        case .recordRegion, .recordFullScreen:
-            activatePrimaryDockTab(.recordMP4)
-        case .recordGIF:
-            activatePrimaryDockTab(.recordGIF)
-        case .recordWindow:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("窗口录屏", "Rec Window")
-        case .recordWindowGIF:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("窗口 GIF", "Window GIF")
-        case .window:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("窗口截图", "Window")
-        case .fullScreen:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("全屏截图", "Full Screen")
-        case .colorPicker:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("屏幕取色", "Color Picker")
-        case .measure:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("像素测量", "Ruler")
-        case .mirrorRegion:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("区域镜像", "Area Mirror")
-        case .mirrorWindow:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("窗口镜像", "Window Mirror")
-        }
-    }
-
     private func switchMode(_ action: QuickCaptureSwitchAction, broadcast: Bool = true) {
         if broadcast {
             onModeSynced?(action)
@@ -1042,7 +918,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             return
         }
         finishText(commit: false)
-        pendingSuggestions.removeAll()
+        redactionReview.cancel()
         message = nil
         measureStart = nil
         measureEnd = nil
@@ -1055,13 +931,13 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         selectionPurpose = .capture
         switch action {
         case .tab(.region):
-            activatePrimaryDockTab(.region)
+            modeDockState.activatePrimaryTab(.region)
             if existingSelection == nil {
                 selection = nil
                 stage = .selecting
             }
         case .tab(.scrolling):
-            activatePrimaryDockTab(.scrolling)
+            modeDockState.activatePrimaryTab(.scrolling)
             if let rect = existingSelection, rect.width >= 48, rect.height >= 64 {
                 onScrollRegion?(rect)
                 return
@@ -1070,7 +946,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection = nil
             stage = .selecting
         case .tab(.recordMP4):
-            activatePrimaryDockTab(.recordMP4)
+            modeDockState.activatePrimaryTab(.recordMP4)
             if let rect = existingSelection, rect.width >= 64, rect.height >= 64 {
                 onRecordRegion?(rect, .mp4)
                 return
@@ -1079,7 +955,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection = nil
             stage = .selecting
         case .tab(.recordGIF):
-            activatePrimaryDockTab(.recordGIF)
+            modeDockState.activatePrimaryTab(.recordGIF)
             if let rect = existingSelection, rect.width >= 64, rect.height >= 64 {
                 onRecordRegion?(rect, .gif)
                 return
@@ -1088,7 +964,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection = nil
             stage = .selecting
         case .tab(.ocr):
-            activatePrimaryDockTab(.ocr)
+            modeDockState.activatePrimaryTab(.ocr)
             if let rect = existingSelection {
                 var exportDoc = document
                 exportDoc.setCropRect(toPixel(rect))
@@ -1099,14 +975,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection = nil
             stage = .selecting
         case .window:
-            modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = L10n.t("窗口截图", "Window")
+            modeDockState.showMode(for: .window)
             selection = nil
             stage = .choosingWindow
             if let pt = mousePosition { updateHoveredWindow(at: pt) }
         case .fullScreen:
-            modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = L10n.t("全屏截图", "Full Screen")
+            modeDockState.showMode(for: .fullScreen)
             capturedWindowImage = nil
             selection = bounds
             stage = .editing
@@ -1114,15 +988,13 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             onRecordRegion?(bounds, .mp4)
             return
         case .recordWindow:
-            modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = L10n.t("窗口录屏", "Rec Window")
+            modeDockState.showMode(for: .recordWindow)
             selectionPurpose = .recordWindow(.mp4)
             selection = nil
             stage = .choosingWindow
             if let pt = mousePosition { updateHoveredWindow(at: pt) }
         case .recordWindowGIF:
-            modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = L10n.t("窗口 GIF", "Window GIF")
+            modeDockState.showMode(for: .recordWindowGIF)
             selectionPurpose = .recordWindow(.gif)
             selection = nil
             stage = .choosingWindow
@@ -1131,21 +1003,18 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             onStartDelayRegion3s?()
             return
         case .colorPicker:
-            modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = L10n.t("屏幕取色", "Color Picker")
+            modeDockState.showMode(for: .colorPicker)
             selection = nil
             stage = .colorPicking
         case .measure:
-            modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = L10n.t("像素测量", "Ruler")
+            modeDockState.showMode(for: .measure)
             selection = nil
             stage = .measuring
         case .whiteboard:
             onStartWhiteboard?()
             return
         case .mirrorRegion:
-            modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = L10n.t("区域镜像", "Area Mirror")
+            modeDockState.showMode(for: .mirrorRegion)
             if let rect = existingSelection, rect.width >= 48, rect.height >= 48 {
                 onMirrorRegion?(rect)
                 return
@@ -1154,8 +1023,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selection = nil
             stage = .selecting
         case .mirrorWindow:
-            modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = L10n.t("窗口镜像", "Window Mirror")
+            modeDockState.showMode(for: .mirrorWindow)
             selectionPurpose = .mirrorWindow
             selection = nil
             stage = .choosingWindow

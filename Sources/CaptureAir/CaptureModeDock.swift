@@ -92,6 +92,47 @@ final class CaptureModeDockState {
     var isDimmed = false
     var selectionAspect: CaptureSelectionAspect = .free
     var selectionSnapping = true
+
+    func activatePrimaryTab(_ tab: QuickCaptureTab) {
+        if visibleTabs.contains(tab) {
+            activeTab = tab
+            secondaryLabel = nil
+        } else {
+            activeTab = nil
+            secondaryLabel = tab.title
+        }
+    }
+
+    func showMode(for mode: CaptureMode) {
+        switch mode {
+        case .region:
+            activatePrimaryTab(.region)
+        case .scrolling:
+            activatePrimaryTab(.scrolling)
+        case .silentOCR:
+            activatePrimaryTab(.ocr)
+        case .recordRegion, .recordFullScreen:
+            activatePrimaryTab(.recordMP4)
+        case .recordGIF:
+            activatePrimaryTab(.recordGIF)
+        case .recordWindow:
+            activeTab = nil; secondaryLabel = L10n.t("窗口录屏", "Rec Window")
+        case .recordWindowGIF:
+            activeTab = nil; secondaryLabel = L10n.t("窗口 GIF", "Window GIF")
+        case .window:
+            activeTab = nil; secondaryLabel = L10n.t("窗口截图", "Window")
+        case .fullScreen:
+            activeTab = nil; secondaryLabel = L10n.t("全屏截图", "Full Screen")
+        case .colorPicker:
+            activeTab = nil; secondaryLabel = L10n.t("屏幕取色", "Color Picker")
+        case .measure:
+            activeTab = nil; secondaryLabel = L10n.t("像素测量", "Ruler")
+        case .mirrorRegion:
+            activeTab = nil; secondaryLabel = L10n.t("区域镜像", "Area Mirror")
+        case .mirrorWindow:
+            activeTab = nil; secondaryLabel = L10n.t("窗口镜像", "Window Mirror")
+        }
+    }
 }
 
 struct CaptureModeDock: View {
