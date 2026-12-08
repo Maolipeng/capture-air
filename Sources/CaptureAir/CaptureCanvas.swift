@@ -13,16 +13,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         case measuring
     }
 
-    private enum HandleKind: CaseIterable {
-        case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
-    }
-
     private enum Drag {
         case select(CGPoint)
         case move(CGPoint, CGRect)
         case moveLayer(startPixel: CGPoint, original: AnnotationLayer)
         case resizeLayer(handle: AnnotationLayer.ControlHandle, original: AnnotationLayer)
-        case resize(handle: HandleKind, original: CGRect)
+        case resize(handle: CaptureSelectionGeometry.HandleKind, original: CGRect)
         case mark(startPixel: CGPoint, points: [CGPoint])
         case measure(start: CGPoint, end: CGPoint)
     }
@@ -102,8 +98,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     var editingText: Bool { textField != nil }
 
-    private var scaleX: CGFloat { CGFloat(document.sourceImage.width) / max(1, sourceViewRect.width) }
-    private var scaleY: CGFloat { CGFloat(document.sourceImage.height) / max(1, sourceViewRect.height) }
+    private var selectionGeometry: CaptureSelectionGeometry {
+        CaptureSelectionGeometry(sourceViewRect: sourceViewRect, imageBounds: document.fullBounds)
+    }
+
+    private var scaleX: CGFloat { selectionGeometry.scaleX }
+    private var scaleY: CGFloat { selectionGeometry.scaleY }
     private var modeDockTopY: CGFloat { max(14, topSafeInset + 10) }
     private var topBadgeY: CGFloat {
         if let modeDock, modeDock.frame.minY < max(120, topSafeInset + 90) {
@@ -194,33 +194,9 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
     // MARK: - Coordinate Conversion (View Points <-> Source Image Pixels)
 
-    private func toPixel(_ viewPoint: CGPoint) -> CGPoint {
-        CGPoint(
-            x: (viewPoint.x - sourceViewRect.minX) * scaleX,
-            y: (viewPoint.y - sourceViewRect.minY) * scaleY
-        )
-    }
-
-    private func toPixel(_ viewRect: CGRect) -> CGRect {
-        let bounded = viewRect.intersection(sourceViewRect)
-        guard !bounded.isEmpty else { return .zero }
-        let full = document.fullBounds
-        return CGRect(
-            x: (bounded.minX - sourceViewRect.minX) * scaleX,
-            y: (bounded.minY - sourceViewRect.minY) * scaleY,
-            width: bounded.width * scaleX,
-            height: bounded.height * scaleY
-        ).integral.intersection(full)
-    }
-
-    private func toView(_ pixelRect: CGRect) -> CGRect {
-        CGRect(
-            x: sourceViewRect.minX + pixelRect.minX / scaleX,
-            y: sourceViewRect.minY + pixelRect.minY / scaleY,
-            width: pixelRect.width / scaleX,
-            height: pixelRect.height / scaleY
-        )
-    }
+    private func toPixel(_ point: CGPoint) -> CGPoint { selectionGeometry.toPixel(point) }
+    private func toPixel(_ rect: CGRect) -> CGRect { selectionGeometry.toPixel(rect) }
+    private func toView(_ rect: CGRect) -> CGRect { selectionGeometry.toView(rect) }
 
     // MARK: - Tracking & Cursors
 
@@ -259,7 +235,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         }
         addCursorRect(bounds, cursor: cursor)
         if stage == .editing, let selection {
-            for (_, center) in handlePoints(of: selection) {
+            for (_, center) in selectionGeometry.handlePoints(of: selection) {
                 let handle = CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)
                 addCursorRect(handle.intersection(bounds), cursor: .crosshair)
             }
@@ -372,7 +348,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             path.stroke()
 
             if stage == .editing {
-                for (_, pt) in handlePoints(of: outline) {
+                for (_, pt) in selectionGeometry.handlePoints(of: outline) {
                     let dot = CGRect(x: pt.x - 4, y: pt.y - 4, width: 8, height: 8)
                     context.saveGState()
                     context.setShadow(offset: CGSize(width: 0, height: 1), blur: 3,
@@ -1069,7 +1045,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                         let nextH = max(12, min(sourceViewRect.maxY - selection.minY, selection.height + dy))
                         self.selection = CGRect(x: selection.minX, y: selection.minY, width: nextW, height: nextH)
                     } else {
-                        self.selection = moved(selection, dx: dx, dy: dy)
+                        self.selection = selectionGeometry.moved(selection, dx: dx, dy: dy)
                     }
                     refresh()
                     return
@@ -1221,7 +1197,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 selection = CGRect(spanning: start, bounded)
             }
         case .move(let start, let rect):
-            selection = moved(rect, dx: point.x - start.x, dy: point.y - start.y)
+            selection = selectionGeometry.moved(rect, dx: point.x - start.x, dy: point.y - start.y)
         case .moveLayer(let startPixel, let original):
             let endPixel = toPixel(bounded)
             let movedLayer = original.translated(dx: endPixel.x - startPixel.x, dy: endPixel.y - startPixel.y)
@@ -1232,7 +1208,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             let updated = original.resized(handle: handle, to: targetPixel, shiftSnap: shiftHeld)
             document.updateLayer(updated)
         case .resize(let handle, let orig):
-            selection = resized(orig, handle: handle, to: bounded)
+            selection = selectionGeometry.resized(orig, handle: handle, to: bounded)
         case .measure(let start, _):
             measureStart = start
             measureEnd = bounded
@@ -1306,45 +1282,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         refresh()
     }
 
-    private func moved(_ rect: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
-        CGRect(
-            x: min(max(sourceViewRect.minX, rect.minX + dx), sourceViewRect.maxX - rect.width),
-            y: min(max(sourceViewRect.minY, rect.minY + dy), sourceViewRect.maxY - rect.height),
-            width: rect.width, height: rect.height
-        )
-    }
-
-    private func resized(_ orig: CGRect, handle: HandleKind, to point: CGPoint) -> CGRect {
-        let minSide: CGFloat = 8
-        var minX = orig.minX, maxX = orig.maxX, minY = orig.minY, maxY = orig.maxY
-        switch handle {
-        case .topLeft:     minX = min(point.x, maxX - minSide); minY = min(point.y, maxY - minSide)
-        case .top:         minY = min(point.y, maxY - minSide)
-        case .topRight:    maxX = max(point.x, minX + minSide); minY = min(point.y, maxY - minSide)
-        case .right:       maxX = max(point.x, minX + minSide)
-        case .bottomRight: maxX = max(point.x, minX + minSide); maxY = max(point.y, minY + minSide)
-        case .bottom:      maxY = max(point.y, minY + minSide)
-        case .bottomLeft:  minX = min(point.x, maxX - minSide); maxY = max(point.y, minY + minSide)
-        case .left:        minX = min(point.x, maxX - minSide)
-        }
-        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY).intersection(sourceViewRect)
-    }
-
-    private func handlePoints(of rect: CGRect) -> [(HandleKind, CGPoint)] {
-        [
-            (.topLeft, CGPoint(x: rect.minX, y: rect.minY)),
-            (.top, CGPoint(x: rect.midX, y: rect.minY)),
-            (.topRight, CGPoint(x: rect.maxX, y: rect.minY)),
-            (.right, CGPoint(x: rect.maxX, y: rect.midY)),
-            (.bottomRight, CGPoint(x: rect.maxX, y: rect.maxY)),
-            (.bottom, CGPoint(x: rect.midX, y: rect.maxY)),
-            (.bottomLeft, CGPoint(x: rect.minX, y: rect.maxY)),
-            (.left, CGPoint(x: rect.minX, y: rect.midY))
-        ]
-    }
-
     private func resizeDrag(at point: CGPoint, selection: CGRect) -> Drag? {
-        guard let hit = handlePoints(of: selection).first(where: { hypot(point.x - $0.1.x, point.y - $0.1.y) <= 8 }) else {
+        guard let hit = selectionGeometry.handlePoints(of: selection).first(where: { hypot(point.x - $0.1.x, point.y - $0.1.y) <= 8 }) else {
             return nil
         }
         return .resize(handle: hit.0, original: selection)

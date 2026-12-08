@@ -166,6 +166,18 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertEqual(doc.state.layers.count, 2)
     }
 
+    func testCaptureSelectionGeometryClipsAndMapsViewPointsToSourcePixels() {
+        let view = CGRect(x: 40, y: 30, width: 200, height: 100)
+        let geometry = CaptureSelectionGeometry(sourceViewRect: view, imageBounds: CGRect(x: 0, y: 0, width: 400, height: 300))
+        XCTAssertEqual(geometry.toPixel(CGPoint(x: 55, y: 45)), CGPoint(x: 30, y: 45))
+        XCTAssertEqual(geometry.toPixel(CGRect(x: 20, y: 25, width: 45, height: 15)), CGRect(x: 0, y: 0, width: 50, height: 30))
+        XCTAssertEqual(geometry.toView(CGRect(x: 0, y: 0, width: 50, height: 30)), CGRect(x: 40, y: 30, width: 25, height: 10))
+
+        let selection = CGRect(x: 60, y: 50, width: 80, height: 40)
+        XCTAssertEqual(geometry.moved(selection, dx: -100, dy: 200), CGRect(x: 40, y: 90, width: 80, height: 40))
+        XCTAssertEqual(geometry.resized(selection, handle: .topLeft, to: CGPoint(x: 160, y: 90)), CGRect(x: 132, y: 82, width: 8, height: 8))
+    }
+
     @MainActor
     func testEditorCropMapsRotatedPreviewAndKeepsAnnotationsUndoable() throws {
         let image = makeTestImage(width: 160, height: 120)
