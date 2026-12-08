@@ -505,6 +505,10 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertTrue(AIProviderConfig(endpointURL: "https://api.openai.com/v1/chat/completions").isValidHTTPS)
         XCTAssertTrue(AIProviderConfig(endpointURL: "http://localhost:11434/v1/chat/completions").isValidHTTPS)
         XCTAssertFalse(AIProviderConfig(endpointURL: "http://evil.example.com/v1/chat").isValidHTTPS)
+        XCTAssertFalse(AIProviderConfig(endpointURL: "ftp://localhost/model").isValidHTTPS)
+        XCTAssertFalse(AIProviderConfig(endpointURL: "https://user:pass@example.com/model").isValidHTTPS)
+        XCTAssertFalse(AIProviderConfig(endpointURL: "http://localhost.evil.example/model").isValidHTTPS)
+        XCTAssertTrue(AIProviderConfig(endpointURL: "http://127.0.0.1:11434/model").isValidHTTPS)
     }
 
     @MainActor

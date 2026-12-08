@@ -12,7 +12,9 @@ public enum KeychainStore {
             kSecAttrService: service,
             kSecAttrAccount: account
         ]
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
         var addQuery = query
         addQuery[kSecValueData] = data
         return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
@@ -80,7 +82,8 @@ public struct AIProviderConfig: Identifiable, Codable, Equatable, Sendable {
         guard let url = URL(string: endpointURL), let scheme = url.scheme?.lowercased(), url.host != nil else {
             return false
         }
-        return scheme == "https" || url.host == "localhost" || url.host == "127.0.0.1"
+        guard url.user == nil, url.password == nil, let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        return scheme == "https" || (scheme == "http" && (host == "localhost" || host == "127.0.0.1"))
     }
 }
 
@@ -145,6 +148,18 @@ public struct SanitizedImagePayload: Sendable {
 
     public var base64DataURL: String {
         "data:image/jpeg;base64,\(jpegData.base64EncodedString())"
+    }
+}
+
+// Never follow redirects: the approved endpoint is the only destination for screenshot data and credentials.
+private final class AIEndpointSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }
 
@@ -222,8 +237,16 @@ public enum AIServiceClient {
         request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
+        let sessionConfig = URLSessionConfiguration.ephemeral
+        sessionConfig.urlCache = nil
+        sessionConfig.httpCookieStorage = nil
+        sessionConfig.httpShouldSetCookies = false
+        sessionConfig.urlCredentialStorage = nil
+        let session = URLSession(configuration: sessionConfig, delegate: AIEndpointSessionDelegate(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+
         if config.supportsStreaming {
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 var errBody = ""
                 for try await line in bytes.lines {
@@ -247,7 +270,7 @@ public enum AIServiceClient {
             guard !accumulated.isEmpty else { throw AIServiceError.emptyResponse }
             return accumulated
         } else {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 let text = String(data: data.prefix(240), encoding: .utf8) ?? ""
                 throw AIServiceError.httpStatus(http.statusCode, text)

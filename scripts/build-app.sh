@@ -63,7 +63,15 @@ for lproj in Resources/*.lproj; do
         cp -R "$lproj" "$app/Contents/Resources/"
     fi
 done
-codesign --force --sign "$sign_identity" "$app"
+if [[ "${CAPTURE_AIR_DISTRIBUTION:-0}" == 1 ]]; then
+    if ! security find-identity -v -p codesigning | grep -F "$sign_identity" | grep -q 'Developer ID Application:'; then
+        echo "error: distribution requires CAPTURE_AIR_SIGN_IDENTITY for Developer ID Application" >&2
+        exit 1
+    fi
+    codesign --force --options runtime --timestamp --sign "$sign_identity" "$app"
+else
+    codesign --force --sign "$sign_identity" "$app"
+fi
 codesign --verify --strict "$app"
 
 # Keep the previous bundle available until the replacement has been signed.

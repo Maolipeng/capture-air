@@ -45,6 +45,10 @@ enum ScreenshotOutput {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let staged = directory.appending(path: ".capture-air-\(UUID()).\(fileExtension)")
         defer { try? fm.removeItem(at: staged) }
+        // Stage privately so interrupted writes never expose a partial final image.
+        guard fm.createFile(atPath: staged.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
         try data.write(to: staged)
         var url = directory.appending(path: "\(baseName).\(fileExtension)")
         var suffix = 2
