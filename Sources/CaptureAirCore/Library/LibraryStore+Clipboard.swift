@@ -3,6 +3,10 @@ import Foundation
 import SQLite3
 
 extension LibraryStore {
+    public func clipboardFileURL(for entry: ClipboardEntry) -> URL? {
+        entry.fileName.map { clipboardDirectory.appending(path: $0) }
+    }
+
     // MARK: - Clipboard History
 
     @discardableResult

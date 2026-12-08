@@ -194,7 +194,7 @@ extension LibraryStore {
                         guard sqlite3_step(updStmt) == SQLITE_DONE else { throw lastError() }
                         touchProjectKitLocked(id: kitID, at: now, db: db)
 
-                        guard let asset = fetchAssetLocked(id: assetID) else {
+                        guard let asset = fetchAssetLocked(id: assetID, db: db) else {
                             throw LibraryStoreError.sqlFailed("Asset not found")
                         }
                         return ProjectKitItem(
@@ -224,7 +224,7 @@ extension LibraryStore {
             guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
             touchProjectKitLocked(id: kitID, at: now, db: db)
 
-            guard let asset = fetchAssetLocked(id: assetID) else {
+            guard let asset = fetchAssetLocked(id: assetID, db: db) else {
                 throw LibraryStoreError.sqlFailed("Asset not found")
             }
             return ProjectKitItem(
