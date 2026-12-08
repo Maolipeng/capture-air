@@ -54,7 +54,7 @@ struct CaptureAirApp: App {
     @NSApplicationDelegateAdaptor(CaptureAirDelegate.self) private var delegate
 
     var body: some Scene {
-        let symbol = delegate.controller.isRecording ? "record.circle.fill"
+        let symbol = delegate.controller.recording.isActive ? "record.circle.fill"
             : delegate.controller.isScrolling ? "scroll"
             : delegate.controller.isWhiteboardActive ? "scribble.variable"
             : delegate.controller.isMirrorActive ? "rectangle.on.rectangle" : "viewfinder"
@@ -108,28 +108,28 @@ private struct CaptureMenu: View {
             Divider()
         }
 
-        if controller.isRecording {
-            Button(controller.isRecordingPaused ? L10n.t("恢复录制", "Resume Recording") : L10n.t("暂停录制", "Pause Recording")) { controller.toggleRecordingPauseFromMenu() }
-            if controller.isRecordingMP4 {
-                Button(controller.isRecordingSystemAudioOn ? L10n.t("静音系统声音", "Mute System Audio") : L10n.t("开启系统声音", "Unmute System Audio")) {
-                    controller.toggleRecordingSystemAudioFromMenu()
+        if controller.recording.isActive {
+            Button(controller.recording.isPaused ? L10n.t("恢复录制", "Resume Recording") : L10n.t("暂停录制", "Pause Recording")) { controller.recording.togglePause() }
+            if controller.recording.isMP4 {
+                Button(controller.recording.isSystemAudioOn ? L10n.t("静音系统声音", "Mute System Audio") : L10n.t("开启系统声音", "Unmute System Audio")) {
+                    controller.recording.toggleSystemAudio()
                 }
                 if #available(macOS 15.0, *) {
-                    Button(controller.isRecordingMicrophoneOn ? L10n.t("静音麦克风", "Mute Microphone") : L10n.t("开启麦克风", "Unmute Microphone")) {
-                        controller.toggleRecordingMicrophoneFromMenu()
+                    Button(controller.recording.isMicrophoneOn ? L10n.t("静音麦克风", "Mute Microphone") : L10n.t("开启麦克风", "Unmute Microphone")) {
+                        controller.recording.toggleMicrophone()
                     }
                 }
             }
-            Button(controller.isRecordingMouseTrailOn ? L10n.t("关闭鼠标轨迹", "Hide Mouse Trail") : L10n.t("开启鼠标轨迹", "Show Mouse Trail")) {
-                controller.toggleRecordingMouseTrailFromMenu()
+            Button(controller.recording.isMouseTrailOn ? L10n.t("关闭鼠标轨迹", "Hide Mouse Trail") : L10n.t("开启鼠标轨迹", "Show Mouse Trail")) {
+                controller.recording.toggleMouseTrail()
             }
-            Button(L10n.t("添加步骤标记 (⌥⇧M)", "Add Step Marker (⌥⇧M)")) { controller.addRecordingMarkerFromMenu() }
-            Button(L10n.t("停止录制并交付", "Stop & Review Recording")) { controller.stopRecordingFromMenu() }
-            Button(L10n.t("取消录制", "Cancel Recording")) { controller.cancelRecordingFromMenu() }
+            Button(L10n.t("添加步骤标记 (⌥⇧M)", "Add Step Marker (⌥⇧M)")) { controller.recording.addStepMarker() }
+            Button(L10n.t("停止录制并交付", "Stop & Review Recording")) { controller.recording.stopAndDeliver() }
+            Button(L10n.t("取消录制", "Cancel Recording")) { controller.recording.cancel() }
             Divider()
         }
 
-        if let sec = controller.countdownSeconds {
+        if let sec = controller.feedback.countdownSeconds {
             Button(L10n.t("取消延时截图（剩余 \(sec) 秒）", "Cancel Delayed Capture (\(sec)s left)")) { controller.cancelDelay() }
             Divider()
         }
@@ -185,7 +185,7 @@ private struct CaptureMenu: View {
                 Button(L10n.t("5 秒后 · 全屏截图", "Full Screen in 5s")) { controller.startDelayed(.fullScreen, seconds: 5) }
             }
         }
-        .disabled(controller.isCapturing || controller.isRecording)
+        .disabled(controller.isCapturing || controller.recording.isActive)
 
         Divider()
 
@@ -201,7 +201,7 @@ private struct CaptureMenu: View {
             Button(L10n.t("录制上次选区 (GIF)…", "Record Last Area (GIF)…")) { controller.recordLastSelection(format: .gif) }
                 .disabled(!controller.canReuseLastSelection(forRecording: true))
         }
-        .disabled(controller.isCapturing || controller.isRecording)
+        .disabled(controller.isCapturing || controller.recording.isActive)
 
         Button(L10n.t("剪贴板悬浮窗    \(controller.shortcuts.hint(for: .clipboardPanel))", "Clipboard Panel    \(controller.shortcuts.hint(for: .clipboardPanel))")) {
             controller.toggleClipboardFloatingPanel()
@@ -217,9 +217,9 @@ private struct CaptureMenu: View {
             Button(L10n.t("快捷翻译…", "Quick Translate…")) { controller.openQuickTranslate() }
             Divider()
             Button(L10n.t("屏幕取色", "Color Picker")) { controller.start(.colorPicker) }
-                .disabled(controller.isCapturing || controller.isRecording)
+                .disabled(controller.isCapturing || controller.recording.isActive)
             Button(L10n.t("像素测量", "Pixel Ruler")) { controller.start(.measure) }
-                .disabled(controller.isCapturing || controller.isRecording)
+                .disabled(controller.isCapturing || controller.recording.isActive)
             Divider()
             Button(controller.isWhiteboardActive ? L10n.t("退出演示画板", "Close Whiteboard") : L10n.t("开启屏幕画板    \(controller.shortcuts.hint(for: .whiteboard))", "Screen Whiteboard    \(controller.shortcuts.hint(for: .whiteboard))")) {
                 controller.toggleWhiteboard()
@@ -228,9 +228,9 @@ private struct CaptureMenu: View {
                 controller.desktopIcons.toggleManualHide()
             }
             Button(L10n.t("实时区域镜像…", "Live Area Mirror…")) { controller.start(.mirrorRegion) }
-                .disabled(controller.isCapturing || controller.isRecording || controller.isMirrorActive)
+                .disabled(controller.isCapturing || controller.recording.isActive || controller.isMirrorActive)
             Button(L10n.t("实时窗口镜像…", "Live Window Mirror…")) { controller.start(.mirrorWindow) }
-                .disabled(controller.isCapturing || controller.isRecording || controller.isMirrorActive)
+                .disabled(controller.isCapturing || controller.recording.isActive || controller.isMirrorActive)
             Divider()
             Button(L10n.t("AI 助手面板…", "AI Assistant…")) { controller.openAIPanel() }
             Button(L10n.t("超级动作编排…", "Super Actions…")) { controller.openSuperActions() }

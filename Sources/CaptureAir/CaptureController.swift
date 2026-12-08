@@ -12,7 +12,6 @@ final class CaptureController: NSObject {
     let pins = PinManager()
     let ocrPanel = OCRPanelController()
     let editorManager = ImageEditorWindowManager()
-    let recordingStudio = RecordingStudioWindowManager()
     let quickOverlay = QuickOverlayController()
     let whiteboard = PresentationWhiteboard()
     let liveMirror = LiveMirrorSession()
@@ -20,34 +19,27 @@ final class CaptureController: NSObject {
     let superActions = SuperActionsWindowController()
     let onboarding = OnboardingWindowController()
     let desktopIcons = DesktopIconManager()
+    let feedback = CaptureFeedback()
+    @ObservationIgnored private(set) lazy var recording = RecordingCaptureWorkflow(
+        preferences: preferences, desktopIcons: desktopIcons, feedback: feedback
+    )
+
+    private let recordingStudio = RecordingStudioWindowManager()
+    private let scrolling = ScrollingCaptureWorkflow()
     @ObservationIgnored let libraryStore: LibraryStore?
     @ObservationIgnored let clipboardMonitor: ClipboardMonitor?
     @ObservationIgnored private var libraryWindow: LibraryWindowController?
     @ObservationIgnored private var clipboardFloating: ClipboardFloatingController?
 
     private(set) var isCapturing = false
-    private(set) var isScrolling = false
-    private(set) var isRecording = false
-    private(set) var isRecordingMP4 = false
-    private(set) var isRecordingPaused = false
-    private(set) var isRecordingSystemAudioOn = false
-    private(set) var isRecordingMicrophoneOn = false
-    private(set) var isRecordingMouseTrailOn = false
     private(set) var isWhiteboardActive = false
     private(set) var isMirrorActive = false
-    private(set) var countdownSeconds: Int?
+    var isScrolling: Bool { scrolling.isActive }
     private(set) var activeProjectKit: ProjectKit?
     private(set) var recentProjectKits: [ProjectKit] = []
 
     @ObservationIgnored private var session: CaptureSession?
-    @ObservationIgnored private var scrolling: ScrollingCapture?
-    @ObservationIgnored private var recorder: ScreenRecorder?
-    @ObservationIgnored private lazy var recordingSetup = RecordingSetupWindow(preferences: preferences)
     @ObservationIgnored private var request: Task<Void, Never>?
-    @ObservationIgnored private var countdownTask: Task<Void, Never>?
-    @ObservationIgnored private var countdownPanel: NSPanel?
-    @ObservationIgnored private var toastPanel: NSPanel?
-    @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var settingsWindow: NSWindow?
     @ObservationIgnored private var requestedPermission = false
     @ObservationIgnored private var diffBaseline: DiffBaseline?
@@ -58,6 +50,15 @@ final class CaptureController: NSObject {
         self.libraryStore = store
         self.clipboardMonitor = store.map { ClipboardMonitor(store: $0) }
         super.init()
+        recording.canStart = { [weak self] in self?.isCapturing == false }
+        recording.onError = { [weak self] title, message in self?.showAlert(title, message) }
+        recording.onFinished = { [weak self] media in self?.deliverRecording(media) }
+        recording.onSnapshot = { [weak self] image, sourceApp in
+            guard let self else { return }
+            try? copyImageToClipboard(image)
+            _ = recordCaptureAsset(image, kind: .screenshot, appName: sourceApp)
+            showToast(L10n.t("已截取当前录制帧并复制到剪贴板", "Recording frame copied to clipboard"))
+        }
 
         if let store {
             Task.detached(priority: .utility) {
@@ -205,10 +206,10 @@ final class CaptureController: NSObject {
 
     func start(_ mode: CaptureMode, initialSelection: CGRect? = nil) {
         let isContinuousMode = mode == .scrolling || mode == .recordRegion || mode == .recordFullScreen || mode == .recordGIF || mode == .recordWindow || mode == .recordWindowGIF || mode == .mirrorRegion || mode == .mirrorWindow
-        guard !isCapturing && !(isContinuousMode && (isRecording || isMirrorActive)) else { return }
-        if isRecording && !isContinuousMode { return }
+        guard !isCapturing && !(isContinuousMode && (recording.isActive || isMirrorActive)) else { return }
+        if recording.isActive && !isContinuousMode { return }
         cancelDelay()
-        guard let screen = currentMouseScreen() else { return }
+        guard let screen = NSScreen.captureMouseScreen else { return }
         let previous = NSWorkspace.shared.frontmostApplication
         let previousApp = previous?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : previous
         isCapturing = true
@@ -235,7 +236,7 @@ final class CaptureController: NSObject {
                         showToast(L10n.t("上次选区已超出显示范围或小于 64 × 64 点，请重新框选。", "The last area is outside the display or smaller than 64 × 64 pt. Select a new area."))
                         return
                     }
-                    presentRecordingSetup(snapshot: snapshot, region: region, format: mode == .recordGIF ? .gif : .mp4, previousApp: previousApp)
+                    recording.presentRegionSetup(snapshot: snapshot, region: region, format: mode == .recordGIF ? .gif : .mp4, previousApp: previousApp)
                 } catch is CancellationError {
                     return
                 } catch {
@@ -280,31 +281,10 @@ final class CaptureController: NSObject {
 
     func startDelayed(_ mode: CaptureMode, seconds: Int) {
         guard !isCapturing, seconds > 0 else { return }
-        cancelDelay()
-        countdownSeconds = seconds
-        showCountdownHUD(seconds: seconds)
-
-        countdownTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            for remaining in stride(from: seconds, through: 1, by: -1) {
-                self.countdownSeconds = remaining
-                self.showCountdownHUD(seconds: remaining)
-                try? await Task.sleep(for: .seconds(1))
-                if Task.isCancelled { return }
-            }
-            self.dismissCountdownHUD()
-            self.countdownSeconds = nil
-            self.countdownTask = nil
-            self.start(mode)
-        }
+        feedback.startCountdown(seconds: seconds) { [weak self] in self?.start(mode) }
     }
 
-    func cancelDelay() {
-        countdownTask?.cancel()
-        countdownTask = nil
-        countdownSeconds = nil
-        dismissCountdownHUD()
-    }
+    func cancelDelay() { feedback.cancelCountdown() }
 
     func startReuseLastSelection() {
         startUsingLastSelection(.region)
@@ -315,7 +295,7 @@ final class CaptureController: NSObject {
     }
 
     private func startUsingLastSelection(_ mode: CaptureMode) {
-        guard let screen = currentMouseScreen(),
+        guard let screen = NSScreen.captureMouseScreen,
               let rect = lastSelection(on: screen) else {
             showToast(L10n.t("当前显示器暂无上次选区记录", "No previous area saved for this display"))
             return
@@ -324,7 +304,7 @@ final class CaptureController: NSObject {
     }
 
     func canReuseLastSelection(forRecording: Bool = false) -> Bool {
-        guard let screen = currentMouseScreen(), let rect = lastSelection(on: screen) else { return false }
+        guard let screen = NSScreen.captureMouseScreen, let rect = lastSelection(on: screen) else { return false }
         let minimum: CGFloat = forRecording ? 64 : 6
         return rect.width >= minimum && rect.height >= minimum
     }
@@ -438,10 +418,10 @@ final class CaptureController: NSObject {
         request?.cancel()
         request = nil
         cancelDelay()
-        if let scrolling, scrolling.state.progress.frames > 0 {
+        if scrolling.hasFrames {
             completeScroll()
-        } else if isRecording {
-            recorder?.stopAndDeliver()
+        } else if recording.isActive {
+            recording.stopAndDeliver()
         } else {
             finish()
         }
@@ -474,44 +454,6 @@ final class CaptureController: NSObject {
 
     func cancelScrollFromMenu() {
         finish()
-    }
-
-    func toggleRecordingPauseFromMenu() {
-        recorder?.togglePause()
-        isRecordingPaused = recorder?.hudState.isPaused ?? false
-    }
-
-    func toggleRecordingSystemAudioFromMenu() {
-        recorder?.toggleSystemAudio()
-        syncRecordingAudioFlags()
-    }
-
-    func toggleRecordingMicrophoneFromMenu() {
-        recorder?.toggleMicrophone()
-        syncRecordingAudioFlags()
-    }
-
-    func toggleRecordingMouseTrailFromMenu() {
-        recorder?.toggleMouseTrail()
-        syncRecordingAudioFlags()
-    }
-
-    private func syncRecordingAudioFlags() {
-        isRecordingSystemAudioOn = recorder?.hudState.isSystemAudioEnabled ?? false
-        isRecordingMicrophoneOn = recorder?.hudState.isMicrophoneEnabled ?? false
-        isRecordingMouseTrailOn = recorder?.hudState.isMouseTrailEnabled ?? false
-    }
-
-    func addRecordingMarkerFromMenu() {
-        recorder?.addStepMarker()
-    }
-
-    func stopRecordingFromMenu() {
-        recorder?.stopAndDeliver()
-    }
-
-    func cancelRecordingFromMenu() {
-        recorder?.cancel()
     }
 
     func showOnboardingIfNeeded() {
@@ -550,14 +492,14 @@ final class CaptureController: NSObject {
         if let png = pb.data(forType: .png),
            let ns = NSImage(data: png),
            let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            pins.addPin(image: cg, scale: currentMouseScreen()?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
+            pins.addPin(image: cg, scale: NSScreen.captureMouseScreen?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
             showToast(L10n.t("已将剪贴板图片置顶为贴图", "Pinned image from clipboard"))
             return
         }
         if let tiff = pb.data(forType: .tiff),
            let ns = NSImage(data: tiff),
            let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            pins.addPin(image: cg, scale: currentMouseScreen()?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
+            pins.addPin(image: cg, scale: NSScreen.captureMouseScreen?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
             showToast(L10n.t("已将剪贴板图片置顶为贴图", "Pinned image from clipboard"))
             return
         }
@@ -565,7 +507,7 @@ final class CaptureController: NSObject {
            let latestImgEntry = (try? store.fetchClipboardEntries(limit: 30))?.first(where: { $0.kind == .image }),
            let url = store.clipboardFileURL(for: latestImgEntry),
            let cg = try? ImageDocument.loadNormalizedImage(from: url) {
-            pins.addPin(image: cg, scale: currentMouseScreen()?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
+            pins.addPin(image: cg, scale: NSScreen.captureMouseScreen?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
             showToast(L10n.t("已将最近剪贴板图片置顶为贴图", "Pinned recent clipboard image"))
             return
         }
@@ -575,7 +517,7 @@ final class CaptureController: NSObject {
     func handleWhiteboardHotkey() {
         if isWhiteboardActive {
             whiteboard.toggleClickThrough()
-        } else if let screen = currentMouseScreen() {
+        } else if let screen = NSScreen.captureMouseScreen {
             whiteboard.start(on: screen)
             isWhiteboardActive = true
         }
@@ -585,7 +527,7 @@ final class CaptureController: NSObject {
         if isWhiteboardActive {
             whiteboard.stop()
             isWhiteboardActive = false
-        } else if let screen = currentMouseScreen() {
+        } else if let screen = NSScreen.captureMouseScreen {
             whiteboard.start(on: screen)
             isWhiteboardActive = true
         }
@@ -619,7 +561,11 @@ final class CaptureController: NSObject {
             canvas.onCancel = { [weak self] in self?.finish() }
             canvas.onScrollRegion = { [weak self, weak session] region in
                 guard let self, let session, self.session === session else { return }
-                self.startScroll(in: session, entry: entry, region: region)
+                self.scrolling.start(
+                    in: session, entry: entry, region: region,
+                    onFinish: { [weak self] in self?.completeScroll() },
+                    onCancel: { [weak self] in self?.finish() }
+                )
             }
             canvas.onRecordRegion = { [weak self, weak session] region, format in
                 guard let self, let session, self.session === session else { return }
@@ -627,13 +573,13 @@ final class CaptureController: NSObject {
                 let key = ScreenCapture.displayUUID(for: snapshot.displayID) ?? "\(snapshot.displayID)"
                 self.preferences.recordSelection(region, for: key)
                 self.finish(restorePreviousApp: false)
-                self.presentRecordingSetup(snapshot: snapshot, region: region, format: format, previousApp: previousApp)
+                self.recording.presentRegionSetup(snapshot: snapshot, region: region, format: format, previousApp: previousApp)
             }
             canvas.onRecordWindow = { [weak self, weak session] target, format in
                 guard let self, let session, self.session === session else { return }
                 let previousApp = session.previousApp
                 self.finish(restorePreviousApp: false)
-                self.presentWindowRecordingSetup(snapshot: snapshot, target: target, format: format, previousApp: previousApp)
+                self.recording.presentWindowSetup(snapshot: snapshot, target: target, format: format, previousApp: previousApp)
             }
             canvas.onMirrorRegion = { [weak self, weak session] region in
                 guard let self, let session, self.session === session else { return }
@@ -709,7 +655,7 @@ final class CaptureController: NSObject {
                 guard let self, let session, self.session === session else { return }
                 let screenFrame = snapshot.screenFrame
                 self.finish(restorePreviousApp: true)
-                if let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) ?? self.currentMouseScreen() {
+                if let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) ?? NSScreen.captureMouseScreen {
                     self.whiteboard.start(on: screen)
                     self.isWhiteboardActive = true
                 }
@@ -852,254 +798,45 @@ final class CaptureController: NSObject {
         showToast(L10n.t("已跨 \(composed.displayCount) 屏拼接并复制 · 已在编辑器打开", "Stitched \(composed.displayCount) displays, copied & opened in Editor"))
     }
 
-    private func startScroll(in session: CaptureSession, entry: CaptureSession.DisplayEntry, region: CGRect) {
-        guard scrolling == nil else { return }
-        let snapshot = entry.snapshot
-        let screenFrame = snapshot.screenFrame
-        let scaleX = CGFloat(snapshot.image.width) / screenFrame.width
-        let scaleY = CGFloat(snapshot.image.height) / screenFrame.height
-        let pixels = CGRect(x: region.minX * scaleX, y: region.minY * scaleY,
-                            width: region.width * scaleX, height: region.height * scaleY).integral
-        let aligned = CGRect(x: pixels.minX / scaleX, y: pixels.minY / scaleY,
-                             width: pixels.width / scaleX, height: pixels.height / scaleY)
-        let visible = NSScreen.screens.first(where: { $0.frame == screenFrame })?.visibleFrame ?? screenFrame
-        do {
-            let capture = try ScrollingCapture(
-                displayID: snapshot.displayID,
-                scaleFactor: snapshot.scaleFactor,
-                region: aligned,
-                screenFrame: screenFrame,
-                visibleFrame: visible,
-                pixelSize: pixels.size,
-                onFinish: { [weak self] in self?.completeScroll() },
-                onCancel: { [weak self] in self?.finish() }
-            )
-            scrolling = capture
-            isScrolling = true
-            session.orderOutAll()
-            if NSApp.isActive { session.previousApp?.activate() }
-            Task { @MainActor [weak self, weak session] in
-                do {
-                    try await capture.start()
-                } catch {
-                    guard let self, let session, self.session === session, self.scrolling === capture else { return }
-                    capture.cancel()
-                    self.scrolling = nil
-                    self.isScrolling = false
-                    entry.canvas.show(L10n.t("无法开始长截图。\(error.localizedDescription)", "Couldn't start scrolling capture. \(error.localizedDescription)"))
-                    session.present()
-                }
-            }
-        } catch {
-            entry.canvas.show(L10n.t("无法准备长截图。\(error.localizedDescription)", "Couldn't prepare scrolling capture. \(error.localizedDescription)"))
-        }
-    }
-
     private func completeScroll() {
-        guard let scrolling, let current = session, !scrolling.state.isFinishing else { return }
+        guard let current = session else { return }
         let appName = current.previousApp?.localizedName
         let appVersion = current.previousApp?.bundleURL
             .flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
-        let scale = scrolling.scaleFactor
-        Task { @MainActor [weak self, weak current] in
-            guard let self, let current, self.session === current, self.scrolling === scrolling else { return }
-            do {
-                let image = try await scrolling.result()
-                guard self.session === current, self.scrolling === scrolling else { return }
-                self.scrolling = nil
-                self.isScrolling = false
-                self.finish(restorePreviousApp: false)
-                // Hand stitched long image directly to the scrollable Image Editor
-                // so tall captures remain 1:1 readable and annotations scale accurately.
-                let doc = ImageDocument(
-                    sourceImage: image,
-                    sourceScale: scale,
-                    sourceAppName: appName,
-                    sourceAppVersion: appVersion
-                )
-                let recorded = self.recordCaptureAsset(image, kind: .scrolling, appName: appName)
-                self.openEditor(
-                    document: doc,
-                    title: L10n.t("拾屏 · 滚动长截图（\(image.width) × \(image.height) px）", "Capture Air · Scrolling Capture (\(image.width) × \(image.height) px)"),
-                    sourceAssetID: recorded.asset?.id
-                )
-            } catch {
-                // Progress panel retains accepted segments so user can retry or undo.
-            }
-        }
-    }
-
-    // MARK: - Output Handlers
-
-    private func presentRecordingSetup(
-        snapshot: ScreenCapture.Snapshot,
-        region: CGRect,
-        format: RecordingFormat,
-        previousApp: NSRunningApplication?
-    ) {
-        let scaleX = CGFloat(snapshot.image.width) / snapshot.screenFrame.width
-        let scaleY = CGFloat(snapshot.image.height) / snapshot.screenFrame.height
-        let pixels = CGRect(
-            x: region.minX * scaleX, y: region.minY * scaleY,
-            width: region.width * scaleX, height: region.height * scaleY
-        ).integral
-        let aligned = CGRect(
-            x: pixels.minX / scaleX, y: pixels.minY / scaleY,
-            width: pixels.width / scaleX, height: pixels.height / scaleY
-        )
-
-        let summary = L10n.t("选区 \(Int(pixels.width)) × \(Int(pixels.height)) px", "Area \(Int(pixels.width)) × \(Int(pixels.height)) px")
-        recordingSetup.present(format: format, scope: .region, summary: summary) { [weak self] options in
-            self?.launchRecording(
-                snapshot: snapshot, region: aligned, pixelSize: pixels.size,
-                options: options, previousApp: previousApp
+        scrolling.complete { [weak self, weak current] image, scale in
+            guard let self, let current, self.session === current else { return }
+            finish(restorePreviousApp: false)
+            let doc = ImageDocument(
+                sourceImage: image, sourceScale: scale,
+                sourceAppName: appName, sourceAppVersion: appVersion
+            )
+            let recorded = recordCaptureAsset(image, kind: .scrolling, appName: appName)
+            openEditor(
+                document: doc,
+                title: L10n.t("拾屏 · 滚动长截图（\(image.width) × \(image.height) px）", "Capture Air · Scrolling Capture (\(image.width) × \(image.height) px)"),
+                sourceAssetID: recorded.asset?.id
             )
         }
     }
 
-    private func presentWindowRecordingSetup(
-        snapshot: ScreenCapture.Snapshot,
-        target: WindowTarget,
-        format: RecordingFormat,
-        previousApp: NSRunningApplication?
-    ) {
-        let scale = max(1, snapshot.scaleFactor)
-        let rawSize = target.window.frame.size
-        let pixelSize = CGSize(
-            width: max(64, (rawSize.width * scale).rounded()),
-            height: max(64, (rawSize.height * scale).rounded())
-        )
-
-        let summary = L10n.t("窗口「\(target.name)」· \(Int(pixelSize.width)) × \(Int(pixelSize.height)) px（隔离弹窗）", "Window \"\(target.name)\" · \(Int(pixelSize.width)) × \(Int(pixelSize.height)) px (Isolated)")
-        recordingSetup.present(format: format, scope: .window, summary: summary) { [weak self] options in
-            self?.launchRecording(
-                snapshot: snapshot, region: target.rect, pixelSize: pixelSize, options: options,
-                previousApp: previousApp, targetWindowID: target.window.windowID, overrideAppName: target.appName
-            )
-        }
-    }
-
-    private func launchRecording(
-        snapshot: ScreenCapture.Snapshot,
-        region: CGRect,
-        pixelSize: CGSize,
-        options: RecordingOptions,
-        previousApp: NSRunningApplication?,
-        targetWindowID: CGWindowID? = nil,
-        overrideAppName: String? = nil
-    ) {
-        guard !isRecording && !isCapturing else { return }
-        let visible = NSScreen.screens.first(where: { $0.frame == snapshot.screenFrame })?.visibleFrame ?? snapshot.screenFrame
-        let sourceApp = overrideAppName ?? previousApp?.localizedName
-        let beginNow: @MainActor () -> Void = { [weak self] in
-            guard let self else { return }
-            if options.hideDesktopIcons {
-                self.desktopIcons.beginRecordingHide()
+    private func deliverRecording(_ media: RecordedMedia) {
+        var trackedVideoAssetID = autoCollectRecordedMediaIntoActiveKit(media)
+        recordingStudio.open(media: media) { [weak self] url, w, h, dur, thumb, app in
+            guard let self, let store = self.libraryStore else { return }
+            let title = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Rec-{date}-{time}"), appName: app)
+            if let asset = try? store.recordVideoAsset(
+                sourceURL: url, title: title, width: w, height: h,
+                durationSeconds: dur, sourceApp: app, thumbnailImage: thumb
+            ) {
+                if let kit = self.activeProjectKit {
+                    _ = try? store.addAssetToProjectKit(
+                        kitID: kit.id, assetID: asset.id, replacingAssetID: trackedVideoAssetID
+                    )
+                    trackedVideoAssetID = asset.id
+                    self.refreshProjectKitState()
+                }
             }
-            do {
-                let rec = try ScreenRecorder(
-                    displayID: snapshot.displayID,
-                    region: region,
-                    screenFrame: snapshot.screenFrame,
-                    visibleFrame: visible,
-                    pixelSize: pixelSize,
-                    options: options,
-                    sourceAppName: sourceApp,
-                    targetWindowID: targetWindowID
-                )
-                rec.onSnapshot = { [weak self] img in
-                    guard let self else { return }
-                    try? self.copyImageToClipboard(img)
-                    _ = self.recordCaptureAsset(img, kind: .screenshot, appName: sourceApp)
-                    self.showToast(L10n.t("已截取当前录制帧并复制到剪贴板", "Recording frame copied to clipboard"))
-                }
-                rec.onAudioStateChanged = { [weak self] in
-                    self?.syncRecordingAudioFlags()
-                }
-                rec.onCancelled = { [weak self] in
-                    self?.desktopIcons.endRecordingHide()
-                    self?.recorder = nil
-                    self?.isRecording = false
-                    self?.isRecordingMP4 = false
-                    self?.isRecordingPaused = false
-                    self?.isRecordingSystemAudioOn = false
-                    self?.isRecordingMicrophoneOn = false
-                    self?.isRecordingMouseTrailOn = false
-                }
-                rec.onFinished = { [weak self] media in
-                    guard let self else { return }
-                    self.desktopIcons.endRecordingHide()
-                    self.recorder = nil
-                    self.isRecording = false
-                    self.isRecordingMP4 = false
-                    self.isRecordingPaused = false
-                    self.isRecordingSystemAudioOn = false
-                    self.isRecordingMicrophoneOn = false
-                    self.isRecordingMouseTrailOn = false
-                    let autoCollectedAssetID = self.autoCollectRecordedMediaIntoActiveKit(media)
-                    var trackedVideoAssetID = autoCollectedAssetID
-                    self.recordingStudio.open(media: media) { [weak self] url, w, h, dur, thumb, app in
-                        guard let self, let store = self.libraryStore else { return }
-                        let title = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Rec-{date}-{time}"), appName: app)
-                        if let asset = try? store.recordVideoAsset(
-                            sourceURL: url, title: title, width: w, height: h,
-                            durationSeconds: dur, sourceApp: app, thumbnailImage: thumb
-                        ) {
-                            if let kit = self.activeProjectKit {
-                                _ = try? store.addAssetToProjectKit(
-                                    kitID: kit.id, assetID: asset.id, replacingAssetID: trackedVideoAssetID
-                                )
-                                trackedVideoAssetID = asset.id
-                                self.refreshProjectKitState()
-                            }
-                        }
-                        self.libraryWindow?.reloadIfVisible()
-                    }
-                }
-                self.recorder = rec
-                self.isRecording = true
-                self.isRecordingMP4 = options.format == .mp4
-                self.isRecordingPaused = false
-                self.syncRecordingAudioFlags()
-                previousApp?.activate()
-                Task { @MainActor [weak self] in
-                    do {
-                        try await rec.start()
-                        self?.syncRecordingAudioFlags()
-                    } catch {
-                        rec.cancel()
-                        self?.desktopIcons.endRecordingHide()
-                        self?.recorder = nil
-                        self?.isRecording = false
-                        self?.isRecordingMP4 = false
-                        self?.isRecordingSystemAudioOn = false
-                        self?.isRecordingMicrophoneOn = false
-                        self?.showAlert(L10n.t("无法开始录制", "Couldn't Start Recording"), error.localizedDescription)
-                    }
-                }
-            } catch {
-                self.desktopIcons.endRecordingHide()
-                self.showAlert(L10n.t("无法初始化录制", "Couldn't Initialize Recording"), error.localizedDescription)
-            }
-        }
-
-        if options.countdownSeconds > 0 {
-            countdownSeconds = options.countdownSeconds
-            countdownTask = Task { @MainActor [weak self] in
-                guard let self else { return }
-                for rem in stride(from: options.countdownSeconds, through: 1, by: -1) {
-                    self.countdownSeconds = rem
-                    self.showCountdownHUD(seconds: rem)
-                    try? await Task.sleep(for: .seconds(1))
-                    if Task.isCancelled { return }
-                }
-                self.dismissCountdownHUD()
-                self.countdownSeconds = nil
-                self.countdownTask = nil
-                beginNow()
-            }
-        } else {
-            beginNow()
+            self.libraryWindow?.reloadIfVisible()
         }
     }
 
@@ -1516,9 +1253,7 @@ final class CaptureController: NSObject {
     private func finish(restorePreviousApp: Bool = true) {
         let current = session
         session = nil
-        scrolling?.cancel()
-        scrolling = nil
-        isScrolling = false
+        scrolling.cancel()
         isCapturing = false
         current?.savePanel?.cancel(nil)
         current?.orderOutAll()
@@ -1528,88 +1263,9 @@ final class CaptureController: NSObject {
         }
     }
 
-    // MARK: - HUDs & Permissions
+    // MARK: - Permissions
 
-    private func showCountdownHUD(seconds: Int) {
-        let screen = currentMouseScreen() ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let size = CGSize(width: 224, height: 56)
-        let rect = CGRect(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 44, width: size.width, height: size.height)
-
-        let panel = countdownPanel ?? {
-            let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            p.backgroundColor = .clear
-            p.isOpaque = false
-            p.hasShadow = true
-            p.ignoresMouseEvents = true
-            p.hidesOnDeactivate = false
-            p.level = AirTheme.WindowPriority.hud
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-            countdownPanel = p
-            return p
-        }()
-        panel.setFrame(rect, display: true)
-        panel.contentView = NSHostingView(rootView:
-            AirFloatingChrome(cornerRadius: 24, padding: 10) {
-                HStack(spacing: 10) {
-                    AirLiveDot(color: AirTheme.glacialBlue, pulsing: true)
-                    Text(L10n.t("\(seconds) 秒后截图…", "Capturing in \(seconds)s…"))
-                        .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
-                }
-                .padding(.horizontal, 8)
-            }
-        )
-        panel.orderFrontRegardless()
-    }
-
-    private func dismissCountdownHUD() {
-        countdownPanel?.orderOut(nil)
-    }
-
-    func showToast(_ message: String) {
-        toastTask?.cancel()
-        let screen = currentMouseScreen() ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let view = NSHostingView(rootView:
-            AirFloatingChrome(cornerRadius: 22, padding: 9) {
-                HStack(spacing: 7) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(AirTheme.glacialBlue)
-                        .font(.system(size: 13))
-                    Text(message)
-                        .font(.system(size: 12.5, weight: .medium))
-                }
-                .padding(.horizontal, 8)
-            }
-        )
-        let size = view.fittingSize
-        let rect = CGRect(x: visible.midX - size.width / 2, y: visible.minY + 64, width: size.width, height: size.height)
-        let panel = toastPanel ?? {
-            let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            p.backgroundColor = .clear
-            p.isOpaque = false
-            p.hasShadow = true
-            p.ignoresMouseEvents = true
-            p.hidesOnDeactivate = false
-            p.level = AirTheme.WindowPriority.hud
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-            toastPanel = p
-            return p
-        }()
-        panel.setFrame(rect, display: true)
-        panel.contentView = view
-        panel.orderFrontRegardless()
-
-        toastTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1.8))
-            guard let self, !Task.isCancelled else { return }
-            self.toastPanel?.orderOut(nil)
-        }
-    }
-
-    private func currentMouseScreen() -> NSScreen? {
-        NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
-    }
+    func showToast(_ message: String) { feedback.showToast(message) }
 
     private func displayKey(for screen: NSScreen) -> String? {
         guard let id = ScreenCapture.displayID(for: screen) else { return nil }

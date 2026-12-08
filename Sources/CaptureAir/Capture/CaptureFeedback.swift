@@ -1,0 +1,124 @@
+import AppKit
+import CaptureAirCore
+import Observation
+import SwiftUI
+
+@MainActor
+@Observable
+final class CaptureFeedback {
+    private(set) var countdownSeconds: Int?
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private var countdownPanel: NSPanel?
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var toastPanel: NSPanel?
+
+    func startCountdown(seconds: Int, onElapsed: @escaping @MainActor () -> Void) {
+        cancelCountdown()
+        guard seconds > 0 else {
+            onElapsed()
+            return
+        }
+
+        countdownSeconds = seconds
+        showCountdownHUD(seconds: seconds)
+        countdownTask = Task { @MainActor [weak self] in
+            for remaining in stride(from: seconds, through: 1, by: -1) {
+                guard let self, !Task.isCancelled else { return }
+                if self.countdownSeconds != remaining {
+                    self.countdownSeconds = remaining
+                    self.showCountdownHUD(seconds: remaining)
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.dismissCountdownHUD()
+            self.countdownSeconds = nil
+            self.countdownTask = nil
+            onElapsed()
+        }
+    }
+
+    func cancelCountdown() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        countdownSeconds = nil
+        dismissCountdownHUD()
+    }
+
+    private func showCountdownHUD(seconds: Int) {
+        let screen = NSScreen.captureMouseScreen ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let size = CGSize(width: 224, height: 56)
+        let rect = CGRect(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 44, width: size.width, height: size.height)
+
+        let panel = countdownPanel ?? {
+            let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.backgroundColor = .clear
+            p.isOpaque = false
+            p.hasShadow = true
+            p.ignoresMouseEvents = true
+            p.hidesOnDeactivate = false
+            p.level = AirTheme.WindowPriority.hud
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            countdownPanel = p
+            return p
+        }()
+        panel.setFrame(rect, display: true)
+        panel.contentView = NSHostingView(rootView:
+            AirFloatingChrome(cornerRadius: 24, padding: 10) {
+                HStack(spacing: 10) {
+                    AirLiveDot(color: AirTheme.glacialBlue, pulsing: true)
+                    Text(L10n.t("\(seconds) 秒后截图…", "Capturing in \(seconds)s…"))
+                        .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+                }
+                .padding(.horizontal, 8)
+            }
+        )
+        panel.orderFrontRegardless()
+    }
+
+    private func dismissCountdownHUD() {
+        countdownPanel?.orderOut(nil)
+    }
+
+    func showToast(_ message: String) {
+        toastTask?.cancel()
+        let screen = NSScreen.captureMouseScreen ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let view = NSHostingView(rootView:
+            AirFloatingChrome(cornerRadius: 22, padding: 9) {
+                HStack(spacing: 7) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(AirTheme.glacialBlue)
+                        .font(.system(size: 13))
+                    Text(message)
+                        .font(.system(size: 12.5, weight: .medium))
+                }
+                .padding(.horizontal, 8)
+            }
+        )
+        let size = view.fittingSize
+        let rect = CGRect(x: visible.midX - size.width / 2, y: visible.minY + 64, width: size.width, height: size.height)
+        let panel = toastPanel ?? {
+            let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.backgroundColor = .clear
+            p.isOpaque = false
+            p.hasShadow = true
+            p.ignoresMouseEvents = true
+            p.hidesOnDeactivate = false
+            p.level = AirTheme.WindowPriority.hud
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            toastPanel = p
+            return p
+        }()
+        panel.setFrame(rect, display: true)
+        panel.contentView = view
+        panel.orderFrontRegardless()
+
+        toastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.8))
+            guard let self, !Task.isCancelled else { return }
+            self.toastPanel?.orderOut(nil)
+        }
+    }
+}
