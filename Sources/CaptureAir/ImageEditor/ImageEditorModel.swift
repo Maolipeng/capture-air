@@ -26,6 +26,8 @@ final class ImageEditorModel {
     @ObservationIgnored var cropDraft: CGRect?
     private(set) var cropPreview: CGImage?
     var isCropping: Bool { cropPreview != nil }
+    @ObservationIgnored private var pendingCropEdge: VerticalEdge?
+    private(set) var cropRevealRequestID = 0
 
     @ObservationIgnored var hasInitializedFit = false
     @ObservationIgnored var lastViewportSize: CGSize = .zero
@@ -169,6 +171,18 @@ final class ImageEditorModel {
         }
         self.cropDraft = nil
         cropPreview = nil
+        pendingCropEdge = nil
+    }
+
+    func revealCropEdge(_ edge: VerticalEdge) {
+        guard isCropping else { return }
+        pendingCropEdge = edge
+        cropRevealRequestID += 1
+    }
+
+    func takePendingCropEdge() -> VerticalEdge? {
+        defer { pendingCropEdge = nil }
+        return pendingCropEdge
     }
 
     func applyViewportLayout(viewportSize: CGSize, imagePixelSize: CGSize) {

@@ -24,6 +24,7 @@ struct ImageEditorView: View {
                         zoom: model.zoom,
                         zoomMode: model.zoomMode,
                         isCropping: model.isCropping,
+                        cropRevealRequestID: model.cropRevealRequestID,
                         showOriginalPreview: model.showOriginalPreview,
                         selectedLayerID: model.selectedLayerID,
                         pendingSuggestionCount: model.pendingSuggestions.count
@@ -71,6 +72,12 @@ struct ImageEditorView: View {
             Label(L10n.t("拖动边缘调整裁剪范围", "Drag the edges to crop"), systemImage: "crop")
                 .font(AirType.control)
             Spacer()
+            AirIconButton(icon: "arrow.up.to.line", title: L10n.t("跳到裁剪框上边", "Jump to Top Crop Edge")) {
+                model.revealCropEdge(.top)
+            }
+            AirIconButton(icon: "arrow.down.to.line", title: L10n.t("跳到裁剪框下边", "Jump to Bottom Crop Edge")) {
+                model.revealCropEdge(.bottom)
+            }
             Button(L10n.t("取消", "Cancel")) { model.endCrop(apply: false) }
                 .keyboardShortcut(.cancelAction)
             Button(L10n.t("应用裁剪", "Apply Crop")) { model.endCrop(apply: true) }

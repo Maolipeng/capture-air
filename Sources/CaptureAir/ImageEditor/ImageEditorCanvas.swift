@@ -10,6 +10,7 @@ struct ScrollableEditorCanvas: NSViewRepresentable {
     let zoom: Double
     let zoomMode: PreviewZoomMode
     let isCropping: Bool
+    let cropRevealRequestID: Int
     let showOriginalPreview: Bool
     let selectedLayerID: UUID?
     let pendingSuggestionCount: Int
@@ -58,7 +59,7 @@ struct ScrollableEditorCanvas: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        _ = (documentVersion, zoom, zoomMode, isCropping, showOriginalPreview, selectedLayerID, pendingSuggestionCount)
+        _ = (documentVersion, zoom, zoomMode, isCropping, cropRevealRequestID, showOriginalPreview, selectedLayerID, pendingSuggestionCount)
         guard let canvas = scrollView.documentView as? EditorDocumentView else { return }
         canvas.syncWithModel()
     }
@@ -174,6 +175,14 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             let topX = max(0, ((nextSize.width - viewport.width) / 2).rounded())
             clip.scroll(to: NSPoint(x: topX, y: 0))
             enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+        if let scroll = enclosingScrollView, let draft = model.cropDraft, let edge = model.takePendingCropEdge() {
+            let crop = cropViewRect(draft, in: imageViewRect)
+            let clip = scroll.contentView
+            let targetY = edge == .top ? crop.minY - margin : crop.maxY + margin - clip.bounds.height
+            let target = NSRect(x: clip.bounds.minX, y: targetY, width: clip.bounds.width, height: clip.bounds.height)
+            clip.scroll(to: clip.constrainBoundsRect(target).origin)
+            scroll.reflectScrolledClipView(clip)
         }
         needsDisplay = true
     }
