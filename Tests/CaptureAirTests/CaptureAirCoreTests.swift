@@ -1109,6 +1109,69 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertTrue(policy.ids.isEmpty)
     }
 
+    func testAnnotationControlHandlesResizeAndRedactionStyleSwitching() {
+        // 1. Arrow endpoint handle hit-test & 45-degree shift snap
+        let arrow = AnnotationLayer(shape: .arrow(start: CGPoint(x: 10, y: 10), tip: CGPoint(x: 110, y: 10)), color: .red, strokeWidth: 4)
+        XCTAssertEqual(arrow.controlHandles.count, 2)
+        XCTAssertEqual(arrow.hitTestHandle(CGPoint(x: 108, y: 12), tolerance: 10), .end)
+        let snapped = arrow.resized(handle: .end, to: CGPoint(x: 110, y: 105), shiftSnap: true)
+        if case .arrow(let s, let t) = snapped.shape {
+            XCTAssertEqual(s.x, 10, accuracy: 0.1)
+            XCTAssertEqual(t.x - s.x, t.y - s.y, accuracy: 1.0, "Shift snap should lock arrow to 45° diagonal")
+        } else {
+            XCTFail("Expected arrow shape")
+        }
+
+        // 2. Redaction rect corner resize + non-destructive blur <-> mosaic <-> solid switching
+        let blur = AnnotationLayer(shape: .blur(rect: CGRect(x: 20, y: 30, width: 100, height: 60), radius: 18), color: .black, strokeWidth: 4)
+        XCTAssertEqual(blur.controlHandles.count, 4)
+        XCTAssertEqual(blur.redactionStyle, .blur)
+        let resizedBlur = blur.resized(handle: .bottomRight, to: CGPoint(x: 220, y: 130))
+        if case .blur(let r, _) = resizedBlur.shape {
+            XCTAssertEqual(r.width, 200, accuracy: 0.5)
+            XCTAssertEqual(r.height, 100, accuracy: 0.5)
+        } else {
+            XCTFail("Expected resized blur")
+        }
+
+        let asMosaic = resizedBlur.withRedactionStyle(.mosaic, sourceScale: 2.0)
+        XCTAssertEqual(asMosaic.redactionStyle, .mosaic)
+        let asSolid = asMosaic.withRedactionStyle(.solid, sourceScale: 2.0)
+        XCTAssertEqual(asSolid.redactionStyle, .solid)
+        let backToBlur = asSolid.withRedactionStyle(.blur, sourceScale: 2.0)
+        XCTAssertEqual(backToBlur.redactionStyle, .blur)
+
+        // 3. Loupe rim radius resize
+        let loupe = AnnotationLayer(shape: .loupe(center: CGPoint(x: 100, y: 100), radius: 50, magnification: 2.0), color: .blue, strokeWidth: 4)
+        XCTAssertEqual(loupe.hitTestHandle(CGPoint(x: 150, y: 100), tolerance: 8), .radius)
+        let bigLoupe = loupe.resized(handle: .radius, to: CGPoint(x: 200, y: 100))
+        if case .loupe(_, let radius, _) = bigLoupe.shape {
+            XCTAssertEqual(radius, 100, accuracy: 0.5)
+        } else {
+            XCTFail("Expected loupe shape")
+        }
+    }
+
+    func testKeystrokeFormatterPrivacyFilterAndModifierOrdering() {
+        // Plain typing (passwords / chat) must NEVER be emitted!
+        XCTAssertNil(KeystrokeFormatter.formatTokens(keyCode: 0, charactersIgnoringModifiers: "a", modifiers: []))
+        XCTAssertNil(KeystrokeFormatter.formatTokens(keyCode: 0, charactersIgnoringModifiers: "A", modifiers: [.shift]))
+
+        // Modifier shortcut combos emit crisp macOS keycap order: ⌃ ⌥ ⇧ ⌘ Key
+        XCTAssertEqual(
+            KeystrokeFormatter.formatTokens(keyCode: 8, charactersIgnoringModifiers: "c", modifiers: [.command]),
+            ["⌘", "C"]
+        )
+        XCTAssertEqual(
+            KeystrokeFormatter.formatTokens(keyCode: 0, charactersIgnoringModifiers: "a", modifiers: [.option, .shift]),
+            ["⌥", "⇧", "A"]
+        )
+        XCTAssertEqual(
+            KeystrokeFormatter.formatTokens(keyCode: 53, charactersIgnoringModifiers: nil, modifiers: []),
+            ["Esc"]
+        )
+    }
+
     private func sampleRGB(in image: CGImage, x: Int, y: Int) throws -> (r: UInt8, g: UInt8, b: UInt8) {
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         var pixel = [UInt8](repeating: 0, count: 4)

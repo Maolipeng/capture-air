@@ -85,3 +85,75 @@ public struct QuickOverlayStackPolicy<ID: Hashable & Sendable>: Sendable {
         ids.removeAll()
     }
 }
+
+/// Privacy-safe keystroke badge formatter for screen recording overlays.
+/// Emits keycap tokens ONLY for modifier combos (⌘ / ⌥ / ⌃) and explicit action keys
+/// (Esc, Return, Tab, Delete, arrows, F1–F12) so passwords and regular typing never leak.
+public enum KeystrokeFormatter {
+    public struct Modifiers: OptionSet, Sendable {
+        public let rawValue: UInt
+        public init(rawValue: UInt) { self.rawValue = rawValue }
+        public static let command = Modifiers(rawValue: 1 << 0)
+        public static let option  = Modifiers(rawValue: 1 << 1)
+        public static let control = Modifiers(rawValue: 1 << 2)
+        public static let shift   = Modifiers(rawValue: 1 << 3)
+    }
+
+    public static func formatTokens(
+        keyCode: UInt16,
+        charactersIgnoringModifiers: String?,
+        modifiers: Modifiers
+    ) -> [String]? {
+        let special = specialKeyLabel(for: keyCode)
+        let hasPrimaryModifier = modifiers.contains(.command) || modifiers.contains(.option) || modifiers.contains(.control)
+        guard hasPrimaryModifier || special != nil else {
+            return nil
+        }
+
+        let keyLabel: String
+        if let special {
+            keyLabel = special
+        } else if let chars = charactersIgnoringModifiers?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !chars.isEmpty {
+            keyLabel = chars.uppercased()
+        } else {
+            return nil
+        }
+
+        var tokens: [String] = []
+        if modifiers.contains(.control) { tokens.append("⌃") }
+        if modifiers.contains(.option)  { tokens.append("⌥") }
+        if modifiers.contains(.shift)   { tokens.append("⇧") }
+        if modifiers.contains(.command) { tokens.append("⌘") }
+        tokens.append(keyLabel)
+        return tokens
+    }
+
+    private static func specialKeyLabel(for keyCode: UInt16) -> String? {
+        switch keyCode {
+        case 36, 76: return "↩"
+        case 48: return "⇥"
+        case 49: return "Space"
+        case 51: return "⌫"
+        case 53: return "Esc"
+        case 117: return "⌦"
+        case 123: return "←"
+        case 124: return "→"
+        case 125: return "↓"
+        case 126: return "↑"
+        case 122: return "F1"
+        case 120: return "F2"
+        case 99:  return "F3"
+        case 118: return "F4"
+        case 96:  return "F5"
+        case 97:  return "F6"
+        case 98:  return "F7"
+        case 100: return "F8"
+        case 101: return "F9"
+        case 109: return "F10"
+        case 103: return "F11"
+        case 111: return "F12"
+        default: return nil
+        }
+    }
+}

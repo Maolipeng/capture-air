@@ -315,8 +315,167 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
+    public enum ControlHandle: Equatable, Sendable {
+        case start
+        case end
+        case topLeft
+        case topRight
+        case bottomRight
+        case bottomLeft
+        case radius
+    }
+
+    public enum RedactionStyle: String, CaseIterable, Identifiable, Sendable {
+        case blur
+        case mosaic
+        case solid
+
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .blur: "模糊"
+            case .mosaic: "马赛克"
+            case .solid: "遮盖"
+            }
+        }
+    }
+
+    public var redactionStyle: RedactionStyle? {
+        switch shape {
+        case .blur: .blur
+        case .mosaic: .mosaic
+        case .solidRedact: .solid
+        default: nil
+        }
+    }
+
+    /// Switches a redaction layer non-destructively between Gaussian blur, pixel mosaic, and solid redaction
+    /// while preserving its exact bounding rectangle.
+    public func withRedactionStyle(_ style: RedactionStyle, sourceScale: CGFloat) -> AnnotationLayer {
+        let rect: CGRect
+        switch shape {
+        case .blur(let r, _), .mosaic(let r, _), .solidRedact(let r):
+            rect = r
+        default:
+            return self
+        }
+        var copy = self
+        switch style {
+        case .blur:
+            copy.shape = .blur(rect: rect, radius: max(10, 9 * sourceScale))
+        case .mosaic:
+            copy.shape = .mosaic(rect: rect, blockSize: max(12, 11 * sourceScale))
+        case .solid:
+            copy.shape = .solidRedact(rect)
+            if copy.color == .white { copy.color = .black }
+        }
+        return copy
+    }
+
+    /// Interactive drag handles for resizing or re-aiming this annotation layer in source-pixel coordinates.
+    public var controlHandles: [(handle: ControlHandle, point: CGPoint)] {
+        switch shape {
+        case .arrow(let s, let t), .line(let s, let t):
+            return [(.start, s), (.end, t)]
+        case .rectangle(let r), .ellipse(let r), .spotlight(let r), .blur(let r, _), .mosaic(let r, _), .solidRedact(let r):
+            return [
+                (.topLeft, CGPoint(x: r.minX, y: r.minY)),
+                (.topRight, CGPoint(x: r.maxX, y: r.minY)),
+                (.bottomRight, CGPoint(x: r.maxX, y: r.maxY)),
+                (.bottomLeft, CGPoint(x: r.minX, y: r.maxY))
+            ]
+        case .loupe(let center, let radius, _):
+            return [(.radius, CGPoint(x: center.x + radius, y: center.y))]
+        case .brush, .highlighter, .stepNumber, .stamp, .text, .callout:
+            return []
+        }
+    }
+
+    public func hitTestHandle(_ point: CGPoint, tolerance: CGFloat = 14) -> ControlHandle? {
+        for item in controlHandles {
+            if hypot(point.x - item.point.x, point.y - item.point.y) <= tolerance {
+                return item.handle
+            }
+        }
+        return nil
+    }
+
+    /// Returns a new layer with the specified control handle dragged to `target` in source-pixel coordinates.
+    public func resized(handle: ControlHandle, to target: CGPoint, shiftSnap: Bool = false) -> AnnotationLayer {
+        var copy = self
+        let minSide: CGFloat = 10
+
+        func snappedEndpoint(anchor: CGPoint, moving: CGPoint) -> CGPoint {
+            guard shiftSnap else { return moving }
+            let dx = moving.x - anchor.x
+            let dy = moving.y - anchor.y
+            let dist = hypot(dx, dy)
+            let angle = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4)
+            return CGPoint(x: anchor.x + cos(angle) * dist, y: anchor.y + sin(angle) * dist)
+        }
+
+        func resizedRect(_ orig: CGRect, corner: ControlHandle, to pt: CGPoint) -> CGRect {
+            let anchor: CGPoint
+            switch corner {
+            case .topLeft: anchor = CGPoint(x: orig.maxX, y: orig.maxY)
+            case .topRight: anchor = CGPoint(x: orig.minX, y: orig.maxY)
+            case .bottomRight: anchor = CGPoint(x: orig.minX, y: orig.minY)
+            case .bottomLeft: anchor = CGPoint(x: orig.maxX, y: orig.minY)
+            default: return orig
+            }
+            let adjusted: CGPoint
+            if shiftSnap {
+                let dx = pt.x - anchor.x
+                let dy = pt.y - anchor.y
+                let side = max(minSide, max(abs(dx), abs(dy)))
+                adjusted = CGPoint(x: anchor.x + (dx >= 0 ? side : -side), y: anchor.y + (dy >= 0 ? side : -side))
+            } else {
+                let dx = abs(pt.x - anchor.x) < minSide ? (pt.x >= anchor.x ? minSide : -minSide) : (pt.x - anchor.x)
+                let dy = abs(pt.y - anchor.y) < minSide ? (pt.y >= anchor.y ? minSide : -minSide) : (pt.y - anchor.y)
+                adjusted = CGPoint(x: anchor.x + dx, y: anchor.y + dy)
+            }
+            return CGRect(spanning: anchor, adjusted)
+        }
+
+        switch shape {
+        case .arrow(let s, let t):
+            if handle == .start {
+                copy.shape = .arrow(start: snappedEndpoint(anchor: t, moving: target), tip: t)
+            } else if handle == .end {
+                copy.shape = .arrow(start: s, tip: snappedEndpoint(anchor: s, moving: target))
+            }
+        case .line(let s, let e):
+            if handle == .start {
+                copy.shape = .line(start: snappedEndpoint(anchor: e, moving: target), end: e)
+            } else if handle == .end {
+                copy.shape = .line(start: s, end: snappedEndpoint(anchor: s, moving: target))
+            }
+        case .rectangle(let r):
+            copy.shape = .rectangle(resizedRect(r, corner: handle, to: target))
+        case .ellipse(let r):
+            copy.shape = .ellipse(resizedRect(r, corner: handle, to: target))
+        case .spotlight(let r):
+            copy.shape = .spotlight(resizedRect(r, corner: handle, to: target))
+        case .solidRedact(let r):
+            copy.shape = .solidRedact(resizedRect(r, corner: handle, to: target))
+        case .blur(let r, let radius):
+            copy.shape = .blur(rect: resizedRect(r, corner: handle, to: target), radius: radius)
+        case .mosaic(let r, let block):
+            copy.shape = .mosaic(rect: resizedRect(r, corner: handle, to: target), blockSize: block)
+        case .loupe(let center, _, let mag):
+            if handle == .radius {
+                let nextRadius = max(24, hypot(target.x - center.x, target.y - center.y))
+                copy.shape = .loupe(center: center, radius: nextRadius, magnification: mag)
+            }
+        default:
+            break
+        }
+        return copy
+    }
+
     public func hitTest(_ point: CGPoint, tolerance: CGFloat = 12) -> Bool {
-        boundingBox.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+        if hitTestHandle(point, tolerance: tolerance) != nil { return true }
+        return boundingBox.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
     }
 
     public func translated(dx: CGFloat, dy: CGFloat) -> AnnotationLayer {

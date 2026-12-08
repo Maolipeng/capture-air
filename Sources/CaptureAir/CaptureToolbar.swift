@@ -20,6 +20,7 @@ enum ToolbarAction {
     case stroke(StrokePreset)
     case fontSize(FontSizePreset)
     case stampKind(StampKind)
+    case redactionStyle(AnnotationLayer.RedactionStyle)
     case exportScale(ExportScale)
     case undo
     case redo
@@ -41,6 +42,7 @@ final class ToolbarState {
     var canUndo = false
     var canRedo = false
     var hasSelectedLayer = false
+    var selectedRedactionStyle: AnnotationLayer.RedactionStyle? = nil
     var isAnalyzing = false
 }
 
@@ -121,7 +123,34 @@ struct CaptureToolbar: View {
 
     private var actionsAndStyleRow: some View {
         HStack(spacing: 5) {
-            if state.tool.supportsColor || state.hasSelectedLayer {
+            if let redactionStyle = state.selectedRedactionStyle {
+                HStack(spacing: 2) {
+                    ForEach(AnnotationLayer.RedactionStyle.allCases) { style in
+                        let active = redactionStyle == style
+                        Button {
+                            perform(.redactionStyle(style))
+                        } label: {
+                            Text(style.title)
+                                .font(.system(size: 12, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
+                                .padding(.horizontal, 9)
+                                .frame(height: 24)
+                                .background(
+                                    active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help("切换脱敏样式：\(style.title)")
+                    }
+                }
+                .padding(2)
+                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+
+                AirIconButton(icon: "trash", title: "删除所选标注 (Delete)", size: CGSize(width: 28, height: 28), iconSize: 13) {
+                    perform(.deleteSelectedLayer)
+                }
+            } else if state.tool.supportsColor || state.hasSelectedLayer {
                 AirColorSwatchGrid(
                     selected: state.color,
                     dotSize: 16,

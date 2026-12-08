@@ -146,6 +146,13 @@ private struct CaptureMenu: View {
             Divider()
         }
 
+        if controller.desktopIcons.isHiddenByApp {
+            Button("● 桌面图标已隐藏（点击立即恢复）") {
+                controller.desktopIcons.toggleManualHide()
+            }
+            Divider()
+        }
+
         if let kit = controller.activeProjectKit {
             Button("● 正在采集：\(kit.name)（\(kit.itemCount) 项）") {
                 controller.openLibrary(tab: .projectKits)
@@ -164,11 +171,12 @@ private struct CaptureMenu: View {
                     controller.handleShortcut(action)
                 }
             }
-            Button("全屏截图") { controller.start(.fullScreen) }
             Button("重用上次选区    \(controller.shortcuts.hint(for: .reuseLastSelection))") { controller.startReuseLastSelection() }
                 .disabled(!controller.canReuseLastSelection())
 
-            Menu("延时截图") {
+            Menu("全屏与延时截图") {
+                Button("立即全屏截图") { controller.start(.fullScreen) }
+                Divider()
                 Button("3 秒后 · 区域截图") { controller.startDelayed(.region, seconds: 3) }
                 Button("5 秒后 · 区域截图") { controller.startDelayed(.region, seconds: 5) }
                 Divider()
@@ -190,40 +198,6 @@ private struct CaptureMenu: View {
         }
         .disabled(controller.isCapturing || controller.isRecording)
 
-        Divider()
-
-        Group {
-            Button("屏幕取色") { controller.start(.colorPicker) }
-            Button("像素测量") { controller.start(.measure) }
-        }
-        .disabled(controller.isCapturing || controller.isRecording)
-
-        Menu("演示与镜像") {
-            Button(controller.isWhiteboardActive ? "退出演示画板" : "开启屏幕画板    \(controller.shortcuts.hint(for: .whiteboard))") {
-                controller.toggleWhiteboard()
-            }
-            Button(controller.desktopIcons.isHiddenByApp ? "恢复显示桌面图标" : "临时隐藏桌面图标（演示清洁桌面）") {
-                controller.desktopIcons.toggleManualHide()
-            }
-            Divider()
-            Button("实时区域镜像…") { controller.start(.mirrorRegion) }
-                .disabled(controller.isCapturing || controller.isRecording || controller.isMirrorActive)
-            Button("实时窗口镜像…") { controller.start(.mirrorWindow) }
-                .disabled(controller.isCapturing || controller.isRecording || controller.isMirrorActive)
-        }
-
-        Divider()
-
-        Button("AI 助手面板…") { controller.openAIPanel() }
-        Button("超级动作编排…") { controller.openSuperActions() }
-
-        Divider()
-
-        Button("打开图片编辑…") { controller.openImageFile() }
-        Button("快捷翻译…") { controller.openQuickTranslate() }
-
-        Divider()
-
         Button("剪贴板悬浮窗    \(controller.shortcuts.hint(for: .clipboardPanel))") {
             controller.toggleClipboardFloatingPanel()
         }
@@ -232,6 +206,30 @@ private struct CaptureMenu: View {
         }
 
         Divider()
+
+        Menu("效率工具与演示") {
+            Button("打开图片编辑…") { controller.openImageFile() }
+            Button("快捷翻译…") { controller.openQuickTranslate() }
+            Divider()
+            Button("屏幕取色") { controller.start(.colorPicker) }
+                .disabled(controller.isCapturing || controller.isRecording)
+            Button("像素测量") { controller.start(.measure) }
+                .disabled(controller.isCapturing || controller.isRecording)
+            Divider()
+            Button(controller.isWhiteboardActive ? "退出演示画板" : "开启屏幕画板    \(controller.shortcuts.hint(for: .whiteboard))") {
+                controller.toggleWhiteboard()
+            }
+            Button(controller.desktopIcons.isHiddenByApp ? "恢复显示桌面图标" : "临时隐藏桌面图标（清洁桌面）") {
+                controller.desktopIcons.toggleManualHide()
+            }
+            Button("实时区域镜像…") { controller.start(.mirrorRegion) }
+                .disabled(controller.isCapturing || controller.isRecording || controller.isMirrorActive)
+            Button("实时窗口镜像…") { controller.start(.mirrorWindow) }
+                .disabled(controller.isCapturing || controller.isRecording || controller.isMirrorActive)
+            Divider()
+            Button("AI 助手面板…") { controller.openAIPanel() }
+            Button("超级动作编排…") { controller.openSuperActions() }
+        }
 
         Menu("项目物料集") {
             Button("新建并开始采集…") { controller.promptCreateProjectKit() }
@@ -250,27 +248,29 @@ private struct CaptureMenu: View {
             }
         }
 
-        Button("资料库与历史…") { controller.openLibrary(tab: .history) }
-            .keyboardShortcut("l", modifiers: .command)
-        Button("剪贴板历史…") { controller.openLibrary(tab: .clipboard) }
-        Button("晾衣架…") { controller.openLibrary(tab: .stash) }
-
-        Divider()
-
-        Button("显示全部置顶贴图 (\(controller.pins.pinCount))") { controller.pins.showAll() }
-            .disabled(controller.pins.pinCount == 0)
-        if controller.pins.ghostCount > 0 {
-            Button("恢复鼠标穿透贴图 (\(controller.pins.ghostCount))") { controller.pins.restoreAllGhostPins() }
+        Menu("资料库与置顶贴图") {
+            Button("资料库与历史…") { controller.openLibrary(tab: .history) }
+                .keyboardShortcut("l", modifiers: .command)
+            Button("剪贴板历史…") { controller.openLibrary(tab: .clipboard) }
+            Button("晾衣架…") { controller.openLibrary(tab: .stash) }
+            Divider()
+            Button("显示全部置顶贴图 (\(controller.pins.pinCount))") { controller.pins.showAll() }
+                .disabled(controller.pins.pinCount == 0)
+            if controller.pins.ghostCount > 0 {
+                Button("恢复鼠标穿透贴图 (\(controller.pins.ghostCount))") { controller.pins.restoreAllGhostPins() }
+            }
+            Button("关闭全部置顶贴图") { controller.pins.closeAll() }
+                .disabled(controller.pins.pinCount == 0)
         }
-        Button("关闭全部置顶贴图") { controller.pins.closeAll() }
-            .disabled(controller.pins.pinCount == 0)
 
         Divider()
 
         Button("设置…") { controller.showSettings() }
             .keyboardShortcut(",", modifiers: .command)
-        Button("新手上手指南…") { controller.showOnboarding() }
-        Button("屏幕录制权限…") { controller.openPermissionSettings() }
+        Menu("上手引导与权限") {
+            Button("新手上手指南…") { controller.showOnboarding() }
+            Button("屏幕录制权限…") { controller.openPermissionSettings() }
+        }
 
         Divider()
 
@@ -584,6 +584,9 @@ struct CaptureSettings: View {
                     .font(AirType.rowTitle)
                 Divider()
                 Toggle("默认显示鼠标点击波纹", isOn: $preferences.recordShowClickRipple)
+                    .font(AirType.rowTitle)
+                Divider()
+                Toggle("默认显示快捷键按键提示（仅组合键与功能键）", isOn: $preferences.recordShowKeystrokes)
                     .font(AirType.rowTitle)
                 Divider()
                 Toggle("录制期间自动隐藏桌面图标（停录自动恢复）", isOn: $preferences.recordHideDesktopIcons)

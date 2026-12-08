@@ -1034,6 +1034,7 @@ final class CaptureController: NSObject {
             microphoneDeviceID: preferences.recordMicrophoneDeviceID,
             showClickRipple: preferences.recordShowClickRipple,
             showMouseTrail: preferences.recordShowMouseTrail,
+            showKeystrokes: preferences.recordShowKeystrokes,
             hideDesktopIcons: preferences.recordHideDesktopIcons,
             countdownSeconds: preferences.recordCountdownSeconds
         )
@@ -1050,6 +1051,7 @@ final class CaptureController: NSObject {
                 }
                 self.preferences.recordShowClickRipple = chosen.showClickRipple
                 self.preferences.recordShowMouseTrail = chosen.showMouseTrail
+                self.preferences.recordShowKeystrokes = chosen.showKeystrokes
                 self.preferences.recordHideDesktopIcons = chosen.hideDesktopIcons
                 self.preferences.recordCountdownSeconds = chosen.countdownSeconds
                 self.recordSetupWindow?.close()

@@ -21,6 +21,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         case select(CGPoint)
         case move(CGPoint, CGRect)
         case moveLayer(startPixel: CGPoint, original: AnnotationLayer)
+        case resizeLayer(handle: AnnotationLayer.ControlHandle, original: AnnotationLayer)
         case resize(handle: HandleKind, original: CGRect)
         case mark(startPixel: CGPoint, points: [CGPoint])
         case measure(start: CGPoint, end: CGPoint)
@@ -467,9 +468,19 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             if layer.id == selectedLayerID {
                 context.saveGState()
                 context.setStrokeColor(CGColor(srgbRed: 0.15, green: 0.56, blue: 1.0, alpha: 0.95))
-                context.setLineWidth(max(2.5, 2.0 * document.sourceScale))
+                context.setLineWidth(max(2.0, 1.8 * document.sourceScale))
                 context.setLineDash(phase: 0, lengths: [8 * document.sourceScale, 5 * document.sourceScale])
                 context.stroke(layer.boundingBox.insetBy(dx: -4, dy: -4))
+                context.setLineDash(phase: 0, lengths: [])
+                let handleR = max(5.5, 5.0 * document.sourceScale)
+                for item in layer.controlHandles {
+                    let hRect = CGRect(x: item.point.x - handleR, y: item.point.y - handleR, width: handleR * 2, height: handleR * 2)
+                    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+                    context.fillEllipse(in: hRect)
+                    context.setStrokeColor(CGColor(srgbRed: 0.08, green: 0.45, blue: 0.95, alpha: 1))
+                    context.setLineWidth(max(2.0, 1.8 * document.sourceScale))
+                    context.strokeEllipse(in: hRect)
+                }
                 context.restoreGState()
             }
         }
@@ -703,6 +714,16 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             } else if selection.contains(point) {
                 let px = toPixel(point)
                 let hitTolerance = 14 * document.sourceScale
+
+                // First: check control handles on the currently selected layer (in ANY tool!)
+                if let selID = selectedLayerID,
+                   let selected = document.state.layers.first(where: { $0.id == selID }),
+                   let handle = selected.hitTestHandle(px, tolerance: hitTolerance) {
+                    drag = .resizeLayer(handle: handle, original: selected)
+                    refresh()
+                    return
+                }
+
                 let hitLayer = document.state.layers.reversed().first(where: { $0.hitTest(px, tolerance: hitTolerance) })
 
                 // Double-clicking any existing text / callout layer edits it in place in ANY tool!
@@ -722,12 +743,18 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 if wantsDirectLayerDrag, let hitLayer {
                     selectedLayerID = hitLayer.id
                     toolbarState.hasSelectedLayer = true
+                    toolbarState.selectedRedactionStyle = hitLayer.redactionStyle
                     toolbarState.color = hitLayer.color
-                    drag = .moveLayer(startPixel: px, original: hitLayer)
+                    if let handle = hitLayer.hitTestHandle(px, tolerance: hitTolerance) {
+                        drag = .resizeLayer(handle: handle, original: hitLayer)
+                    } else {
+                        drag = .moveLayer(startPixel: px, original: hitLayer)
+                    }
                     refresh()
                     return
                 }
 
+                toolbarState.selectedRedactionStyle = nil
                 switch toolbarState.tool {
                 case .move:
                     selectedLayerID = nil
@@ -843,7 +870,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             if let previewLayer {
                 document.appendLayer(previewLayer)
             }
-        case .move, .moveLayer, .resize, .measure:
+        case .move, .moveLayer, .resizeLayer, .resize, .measure:
             break
         }
 
@@ -1107,6 +1134,11 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             let endPixel = toPixel(bounded)
             let movedLayer = original.translated(dx: endPixel.x - startPixel.x, dy: endPixel.y - startPixel.y)
             document.updateLayer(movedLayer)
+        case .resizeLayer(let handle, let original):
+            let targetPixel = toPixel(bounded)
+            let shiftHeld = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+            let updated = original.resized(handle: handle, to: targetPixel, shiftSnap: shiftHeld)
+            document.updateLayer(updated)
         case .resize(let handle, let orig):
             selection = resized(orig, handle: handle, to: bounded)
         case .measure(let start, _):
@@ -1471,11 +1503,19 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             toolbarState.fontSize = preset
         case .stampKind(let kind):
             toolbarState.stampKind = kind
+        case .redactionStyle(let style):
+            if let selID = selectedLayerID,
+               let layer = document.state.layers.first(where: { $0.id == selID }) {
+                let updated = layer.withRedactionStyle(style, sourceScale: document.sourceScale)
+                document.updateLayer(updated)
+                toolbarState.selectedRedactionStyle = updated.redactionStyle
+            }
         case .deleteSelectedLayer:
             if let selID = selectedLayerID {
                 document.removeLayer(id: selID)
                 selectedLayerID = nil
                 toolbarState.hasSelectedLayer = false
+                toolbarState.selectedRedactionStyle = nil
             }
         case .exportScale(let scale):
             toolbarState.exportScale = scale

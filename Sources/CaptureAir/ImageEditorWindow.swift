@@ -431,6 +431,20 @@ final class ImageEditorModel {
         }
     }
 
+    var selectedRedactionStyle: AnnotationLayer.RedactionStyle? {
+        guard let selID = selectedLayerID,
+              let layer = document.state.layers.first(where: { $0.id == selID }) else { return nil }
+        return layer.redactionStyle
+    }
+
+    func switchSelectedRedactionStyle(_ style: AnnotationLayer.RedactionStyle) {
+        guard let selID = selectedLayerID,
+              let layer = document.state.layers.first(where: { $0.id == selID }) else { return }
+        let updated = layer.withRedactionStyle(style, sourceScale: document.sourceScale)
+        document.updateLayer(updated)
+        statusMessage = "已切换所选脱敏为「\(style.title)」"
+    }
+
     func deleteSelectedLayer() {
         guard let id = selectedLayerID else { return }
         document.removeLayer(id: id)
@@ -720,6 +734,31 @@ private struct ImageEditorView: View {
                     .padding(14)
                 }
 
+                if let redactionStyle = model.selectedRedactionStyle {
+                    HStack(spacing: 2) {
+                        ForEach(AnnotationLayer.RedactionStyle.allCases) { style in
+                            let active = redactionStyle == style
+                            Button {
+                                model.switchSelectedRedactionStyle(style)
+                            } label: {
+                                Text(style.title)
+                                    .font(.system(size: 12, weight: active ? .semibold : .medium))
+                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
+                                    .padding(.horizontal, 8)
+                                    .frame(height: 24)
+                                    .background(
+                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .help("一键切换脱敏方式：\(style.title)")
+                        }
+                    }
+                    .padding(3)
+                    .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+
                 if model.selectedLayerID != nil {
                     Button {
                         model.deleteSelectedLayer()
@@ -967,6 +1006,31 @@ private struct ImageEditorView: View {
                     }
                 }
 
+                if let redactionStyle = model.selectedRedactionStyle {
+                    HStack(spacing: 2) {
+                        ForEach(AnnotationLayer.RedactionStyle.allCases) { style in
+                            let active = redactionStyle == style
+                            Button {
+                                model.switchSelectedRedactionStyle(style)
+                            } label: {
+                                Text(style.title)
+                                    .font(.system(size: 12, weight: active ? .semibold : .medium))
+                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
+                                    .padding(.horizontal, 8)
+                                    .frame(height: 24)
+                                    .background(
+                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .help("一键切换脱敏方式：\(style.title)")
+                        }
+                    }
+                    .padding(3)
+                    .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+
                 if model.selectedLayerID != nil {
                     Button(role: .destructive) {
                         model.deleteSelectedLayer()
@@ -1189,6 +1253,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var dragStart: CGPoint?
     private var dragPoints: [CGPoint] = []
     private var movingLayerOrig: AnnotationLayer?
+    private var resizingLayerHandle: AnnotationLayer.ControlHandle?
     private var textField: NSTextField?
     private var textPixelOrigin: CGPoint?
     private var editingTextLayerID: UUID?
@@ -1412,6 +1477,18 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             path.lineWidth = 1.5
             path.setLineDash([4, 3], count: 2, phase: 0)
             path.stroke()
+
+            let handleR: CGFloat = 5.0
+            for item in layer.controlHandles {
+                let viewPt = toViewRect(CGRect(origin: item.point, size: .zero)).origin
+                let hRect = CGRect(x: viewPt.x - handleR, y: viewPt.y - handleR, width: handleR * 2, height: handleR * 2)
+                let circle = NSBezierPath(ovalIn: hRect)
+                NSColor.white.setFill()
+                circle.fill()
+                NSColor.systemBlue.setStroke()
+                circle.lineWidth = 1.8
+                circle.stroke()
+            }
         }
 
         for suggestion in model.pendingSuggestions {
@@ -1537,6 +1614,18 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
         let px = toSourcePixel(pt)
         let hitTolerance = 16 / max(0.01, scaleToView)
+
+        // First: check control handles on the currently selected layer (in ANY tool!)
+        if let selID = model.selectedLayerID,
+           let selected = model.document.state.layers.first(where: { $0.id == selID }),
+           let handle = selected.hitTestHandle(px, tolerance: hitTolerance) {
+            movingLayerOrig = selected
+            resizingLayerHandle = handle
+            dragStart = px
+            needsDisplay = true
+            return
+        }
+
         let hitLayer = model.document.state.layers.reversed().first(where: { $0.hitTest(px, tolerance: hitTolerance) })
 
         // Double-click any existing text / callout layer to re-edit in place in ANY tool!
@@ -1554,6 +1643,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             model.selectedLayerID = hitLayer.id
             model.color = hitLayer.color
             movingLayerOrig = hitLayer
+            resizingLayerHandle = hitLayer.hitTestHandle(px, tolerance: hitTolerance)
             dragStart = px
             needsDisplay = true
             return
@@ -1612,8 +1702,13 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let end = toSourcePixel(pt)
 
         if let orig = movingLayerOrig {
-            let moved = orig.translated(dx: end.x - start.x, dy: end.y - start.y)
-            model.document.updateLayer(moved)
+            if let handle = resizingLayerHandle {
+                let updated = orig.resized(handle: handle, to: end, shiftSnap: event.modifierFlags.contains(.shift))
+                model.document.updateLayer(updated)
+            } else {
+                let moved = orig.translated(dx: end.x - start.x, dy: end.y - start.y)
+                model.document.updateLayer(moved)
+            }
             syncWithModel()
             return
         }
@@ -1678,6 +1773,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         dragStart = nil
         dragPoints.removeAll()
         movingLayerOrig = nil
+        resizingLayerHandle = nil
     }
 
     override func keyDown(with event: NSEvent) {

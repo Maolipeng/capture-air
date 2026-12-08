@@ -46,6 +46,7 @@ struct RecordingOptions {
     var microphoneDeviceID: String = ""
     var showClickRipple: Bool = false
     var showMouseTrail: Bool = false
+    var showKeystrokes: Bool = false
     var hideDesktopIcons: Bool = false
     var countdownSeconds: Int = 3
 }
@@ -74,6 +75,7 @@ final class RecordingHUDState {
     var isSystemAudioEnabled = false
     var isMicrophoneEnabled = false
     var isMouseTrailEnabled = false
+    var isKeystrokesEnabled = false
     var isAudioToggling = false
     var isCollapsed = false
 }
@@ -716,6 +718,7 @@ final class ScreenRecorder {
     private let border: NSPanel
     private let controls: NSPanel
     private let mouseEffects: MouseEffectsController
+    private let keystrokeOverlay: KeystrokeOverlayController
     private let markerHotkey = DynamicMarkerHotkey()
 
     private var stream: SCStream?
@@ -788,6 +791,7 @@ final class ScreenRecorder {
         hud.isSystemAudioEnabled = isMP4 && options.captureSystemAudio
         hud.isMicrophoneEnabled = isMP4 && options.captureMicrophone
         hud.isMouseTrailEnabled = options.showMouseTrail
+        hud.isKeystrokesEnabled = options.showKeystrokes
 
         self.sink = try RecordingStreamSink(
             format: options.format,
@@ -812,6 +816,7 @@ final class ScreenRecorder {
         border.ignoresMouseEvents = true
         border.contentView = RecordingBorderView(frame: CGRect(origin: .zero, size: border.frame.size))
         mouseEffects = MouseEffectsController(desktopRegion: desktopRegion)
+        keystrokeOverlay = KeystrokeOverlayController(desktopRegion: desktopRegion)
 
         let expandedSize = Self.expandedHUDSize(isMP4: isMP4)
         let controlsRect = Self.controlsFrame(size: expandedSize, around: desktopRegion, visible: visibleFrame)
@@ -829,6 +834,7 @@ final class ScreenRecorder {
             toggleSystemAudio: { [weak self] in self?.toggleSystemAudio() },
             toggleMicrophone: { [weak self] in self?.toggleMicrophone() },
             toggleMouseTrail: { [weak self] in self?.toggleMouseTrail() },
+            toggleKeystrokes: { [weak self] in self?.toggleKeystrokes() },
             togglePause: { [weak self] in self?.togglePause() },
             addMarker: { [weak self] in self?.addStepMarker() },
             takeSnapshot: { [weak self] in self?.captureQuickSnapshot() },
@@ -853,7 +859,7 @@ final class ScreenRecorder {
 
     private static let collapsedHUDSize = CGSize(width: 204, height: 46)
     private static func expandedHUDSize(isMP4: Bool) -> CGSize {
-        CGSize(width: isMP4 ? 610 : 514, height: 56)
+        CGSize(width: isMP4 ? 648 : 552, height: 56)
     }
 
     func start() async throws {
@@ -876,6 +882,7 @@ final class ScreenRecorder {
         controls.orderFrontRegardless()
         if targetWindowID == nil {
             mouseEffects.prepareOnScreen()
+            keystrokeOverlay.prepareOnScreen()
         }
 
         // For single-window recording, isolate the target window directly via desktopIndependentWindow
@@ -886,7 +893,7 @@ final class ScreenRecorder {
         } else {
             filter = try await ScreenCapture.freshDisplayFilter(
                 for: displayID,
-                exceptingWindowIDs: [mouseEffects.windowID]
+                exceptingWindowIDs: [mouseEffects.windowID, keystrokeOverlay.windowID]
             )
         }
         if isStopped { throw CancellationError() }
@@ -912,6 +919,9 @@ final class ScreenRecorder {
         segmentResumeDate = Date()
         hudState.phase = options.format == .gif ? "录制 GIF 中（上限 20s）" : "录制中"
         mouseEffects.start(showTrail: hudState.isMouseTrailEnabled, showRipple: options.showClickRipple)
+        if targetWindowID == nil {
+            keystrokeOverlay.start(enabled: hudState.isKeystrokesEnabled)
+        }
         if options.format == .mp4 {
             markerHotkey.start { [weak self] in self?.addStepMarker() }
         }
@@ -925,6 +935,14 @@ final class ScreenRecorder {
         mouseEffects.showTrail = next
         flashStatusNote(next ? "鼠标轨迹：已开启" : "鼠标轨迹：已关闭")
         onAudioStateChanged?()
+    }
+
+    func toggleKeystrokes() {
+        guard !hudState.isFinalizing, !isStopped else { return }
+        let next = !hudState.isKeystrokesEnabled
+        hudState.isKeystrokesEnabled = next
+        keystrokeOverlay.isEnabled = next
+        flashStatusNote(next ? "快捷键提示：已开启" : "快捷键提示：已关闭")
     }
 
     func toggleSystemAudio() {
@@ -1152,6 +1170,7 @@ final class ScreenRecorder {
         timer?.invalidate()
         timer = nil
         mouseEffects.stop()
+        keystrokeOverlay.stop()
         markerHotkey.stop()
     }
 
@@ -1192,6 +1211,7 @@ private struct RecordingHUDView: View {
     let toggleSystemAudio: () -> Void
     let toggleMicrophone: () -> Void
     let toggleMouseTrail: () -> Void
+    let toggleKeystrokes: () -> Void
     let togglePause: () -> Void
     let addMarker: () -> Void
     let takeSnapshot: () -> Void
@@ -1299,6 +1319,14 @@ private struct RecordingHUDView: View {
                     )
 
                     AirIconButton(
+                        icon: "command",
+                        title: state.isKeystrokesEnabled ? "快捷键按键提示：已开启（点击关闭）" : "快捷键按键提示：已关闭（点击开启）",
+                        isSelected: state.isKeystrokesEnabled,
+                        size: CGSize(width: 30, height: 30),
+                        action: toggleKeystrokes
+                    )
+
+                    AirIconButton(
                         icon: state.isPaused ? "play.fill" : "pause.fill",
                         title: state.isPaused ? "恢复录制" : "暂停录制",
                         size: CGSize(width: 30, height: 30),
@@ -1354,7 +1382,7 @@ private struct RecordingHUDView: View {
                 }
             }
             .disabled(state.isFinalizing)
-            .frame(width: state.format == .mp4 ? 590 : 494, height: 36)
+            .frame(width: state.format == .mp4 ? 628 : 532, height: 36)
         }
         .fixedSize()
     }
@@ -1477,6 +1505,7 @@ struct RecordingSetupView: View {
                 }
                 Toggle("显示鼠标移动轨迹（渐隐拖尾，直接录进画面）", isOn: $options.showMouseTrail)
                 Toggle("显示鼠标点击波纹高亮（左键蓝色 / 右键橙色）", isOn: $options.showClickRipple)
+                Toggle("显示快捷键按键提示（仅组合键与功能键，不记录打字）", isOn: $options.showKeystrokes)
                 Toggle("录制期间自动隐藏桌面图标（停录自动恢复）", isOn: $options.hideDesktopIcons)
                 HStack {
                     Text("开始前倒计时")
