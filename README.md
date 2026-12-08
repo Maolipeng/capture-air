@@ -4,8 +4,8 @@
 基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「标注美化、OCR/脱敏、长截图、资料库管理、录屏步骤稿、实时镜像与 AI 交付」的完整桌面工作流。
 
 > **官网下载页（可选 M 系列专用 / 通用版）**：https://maolipeng.github.io/capture-air/  
-> **Apple Silicon（M 系列专用 · v0.2.0）**：[下载 DMG（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.0/CaptureAir-v0.2.0-arm64.dmg) ｜ [下载 ZIP（1.8 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.0/CaptureAir-v0.2.0-arm64.zip)  
-> **Universal（Apple Silicon + Intel 通用版 · v0.2.0）**：[下载通用 DMG（3.7 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.0/CaptureAir-v0.2.0-universal.dmg) ｜ [下载通用 ZIP（3.5 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.0/CaptureAir-v0.2.0-universal.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
+> **Apple Silicon（M 系列专用 · v0.2.1）**：[下载 DMG（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.dmg) ｜ [下载 ZIP（1.8 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.zip)  
+> **Universal（Apple Silicon + Intel 通用版 · v0.2.1）**：[下载通用 DMG（3.7 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.dmg) ｜ [下载通用 ZIP（3.5 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
