@@ -907,6 +907,29 @@ public struct ImageDocument: Sendable {
         mutate { $0.cropRect = clamped }
     }
 
+    /// Trims the current image using a normalized rectangle in the rotated, top-left-origin preview.
+    public mutating func trimDisplayedImage(to selection: CGRect) {
+        let rect = selection.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard !rect.isEmpty else { return }
+        let sourceRect: CGRect
+        switch ((state.quarterTurns % 4) + 4) % 4 {
+        case 1:
+            sourceRect = CGRect(x: rect.minY, y: 1 - rect.maxX, width: rect.height, height: rect.width)
+        case 2:
+            sourceRect = CGRect(x: 1 - rect.maxX, y: 1 - rect.maxY, width: rect.width, height: rect.height)
+        case 3:
+            sourceRect = CGRect(x: 1 - rect.maxY, y: rect.minX, width: rect.height, height: rect.width)
+        default:
+            sourceRect = rect
+        }
+        let crop = state.cropRect.integral.intersection(fullBounds)
+        let minX = (crop.minX + sourceRect.minX * crop.width).rounded()
+        let maxX = (crop.minX + sourceRect.maxX * crop.width).rounded()
+        let minY = (crop.minY + sourceRect.minY * crop.height).rounded()
+        let maxY = (crop.minY + sourceRect.maxY * crop.height).rounded()
+        setCropRect(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
+    }
+
     /// Renders cropped + redacted + rotated image without decorative padding/watermark for OCR/QR/AI/diff.
     @MainActor
     public func renderForAnalysis() throws -> CGImage {

@@ -1396,7 +1396,7 @@ final class CaptureController: NSObject {
             let latestDoc = editorModelRef?.document ?? document
             let shouldRecordKit = self.activeProjectKit != nil
             let shouldRecordEditableHistory = self.preferences.historyEnabled
-                && latestDoc.hasNonDestructiveEdits
+                && (latestDoc.hasNonDestructiveEdits || latestDoc.state.cropRect != document.state.cropRect)
                 && latestDoc.version != lastPersistedVersion
             guard shouldRecordKit || shouldRecordEditableHistory else { return }
             let result = self.recordCaptureAsset(

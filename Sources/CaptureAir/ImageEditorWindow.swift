@@ -23,6 +23,9 @@ final class ImageEditorModel {
     var pendingSuggestions: [RedactionSuggestion] = []
     var statusMessage: String?
     var isAnalyzing = false
+    @ObservationIgnored var cropDraft: CGRect?
+    private(set) var cropPreview: CGImage?
+    var isCropping: Bool { cropPreview != nil }
 
     @ObservationIgnored var hasInitializedFit = false
     @ObservationIgnored var lastViewportSize: CGSize = .zero
@@ -145,6 +148,27 @@ final class ImageEditorModel {
         cachedOriginalCrop = crop
         cachedOriginalImage = cropped
         return cropped
+    }
+
+    func beginCrop() {
+        let hasDecorations = document.state.beautify.enabled || document.state.watermark.enabled || document.state.retro.enabled
+        cropPreview = hasDecorations ? (try? document.renderForAnalysis()) : renderPreviewImage()
+        guard cropPreview != nil else {
+            statusMessage = L10n.t("无法预览裁剪。", "Couldn't preview the crop.")
+            return
+        }
+        showOriginalPreview = false
+        cropDraft = CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
+
+    func endCrop(apply: Bool) {
+        guard let cropDraft else { return }
+        if apply {
+            document.trimDisplayedImage(to: cropDraft)
+            selectedLayerID = nil
+        }
+        self.cropDraft = nil
+        cropPreview = nil
     }
 
     func applyViewportLayout(viewportSize: CGSize, imagePixelSize: CGSize) {
@@ -488,7 +512,11 @@ private struct ImageEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            topToolbar
+            if model.isCropping {
+                cropToolbar
+            } else {
+                topToolbar
+            }
             Divider()
             HSplitView {
                 ZStack(alignment: .bottom) {
@@ -497,6 +525,7 @@ private struct ImageEditorView: View {
                         documentVersion: model.document.version,
                         zoom: model.zoom,
                         zoomMode: model.zoomMode,
+                        isCropping: model.isCropping,
                         showOriginalPreview: model.showOriginalPreview,
                         selectedLayerID: model.selectedLayerID,
                         pendingSuggestionCount: model.pendingSuggestions.count
@@ -513,7 +542,7 @@ private struct ImageEditorView: View {
                             .padding(.bottom, model.pendingSuggestions.isEmpty ? 16 : 64)
                     }
 
-                    if !model.pendingSuggestions.isEmpty {
+                    if !model.isCropping, !model.pendingSuggestions.isEmpty {
                         smartRedactionBar
                             .padding(.bottom, 16)
                     }
@@ -522,6 +551,7 @@ private struct ImageEditorView: View {
 
                 if model.showInspector {
                     inspectorSidebar
+                        .disabled(model.isCropping)
                         .frame(width: 296)
                         .background(.regularMaterial)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -536,6 +566,22 @@ private struct ImageEditorView: View {
         .sheet(isPresented: $model.showDiffSheet) {
             ScreenshotDiffSheet(model: model)
         }
+    }
+
+    private var cropToolbar: some View {
+        HStack {
+            Label(L10n.t("拖动边缘调整裁剪范围", "Drag the edges to crop"), systemImage: "crop")
+                .font(AirType.control)
+            Spacer()
+            Button(L10n.t("取消", "Cancel")) { model.endCrop(apply: false) }
+                .keyboardShortcut(.cancelAction)
+            Button(L10n.t("应用裁剪", "Apply Crop")) { model.endCrop(apply: true) }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 
     private var topToolbar: some View {
@@ -555,6 +601,9 @@ private struct ImageEditorView: View {
 
                     AirIconButton(icon: "rotate.right", title: L10n.t("顺时针旋转 90°", "Rotate 90° Clockwise"), size: CGSize(width: 28, height: 28)) {
                         model.document.rotateClockwise()
+                    }
+                    AirIconButton(icon: "crop", title: L10n.t("裁剪", "Crop"), size: CGSize(width: 28, height: 28)) {
+                        model.beginCrop()
                     }
                 }
                 .padding(2.5)
@@ -1231,6 +1280,7 @@ private struct ScrollableEditorCanvas: NSViewRepresentable {
     let documentVersion: Int
     let zoom: Double
     let zoomMode: PreviewZoomMode
+    let isCropping: Bool
     let showOriginalPreview: Bool
     let selectedLayerID: UUID?
     let pendingSuggestionCount: Int
@@ -1283,7 +1333,7 @@ private struct ScrollableEditorCanvas: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        _ = (documentVersion, zoom, zoomMode, showOriginalPreview, selectedLayerID, pendingSuggestionCount)
+        _ = (documentVersion, zoom, zoomMode, isCropping, showOriginalPreview, selectedLayerID, pendingSuggestionCount)
         guard let canvas = scrollView.documentView as? EditorDocumentView else { return }
         canvas.syncWithModel()
     }
@@ -1306,6 +1356,8 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var cachedComposite: CGImage?
     private var cachedOriginal: CGImage?
     private var cachedVersion: Int = -1
+    private var lastIsCropping = false
+    private var cropDrag: (horizontal: NSRectEdge?, vertical: NSRectEdge?, origin: CGPoint, rect: CGRect)?
 
     private var isSpaceHeld = false
     private var isPanning = false
@@ -1340,6 +1392,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var margin: CGFloat { PreviewZoomCalculator.defaultMargin }
 
     private var activeImage: CGImage {
+        if let cropPreview = model.cropPreview { return cropPreview }
         if model.showOriginalPreview {
             return cachedOriginal ?? model.document.sourceImage
         }
@@ -1366,11 +1419,16 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
     }
 
     func syncWithModel() {
+        let cropModeChanged = lastIsCropping != model.isCropping
+        if cropModeChanged {
+            lastIsCropping = model.isCropping
+            cropDrag = nil
+        }
         let versionChanged = cachedVersion != model.document.version
         refreshCachedImagesIfNeeded()
         let img = activeImage
         let viewport = enclosingScrollView?.contentView.bounds.size ?? NSSize(width: 840, height: 640)
-        if (!model.hasInitializedFit || versionChanged) && viewport.width >= 120 && viewport.height >= 120 {
+        if (!model.hasInitializedFit || versionChanged || cropModeChanged) && viewport.width >= 120 && viewport.height >= 120 {
             model.applyViewportLayout(
                 viewportSize: viewport,
                 imagePixelSize: CGSize(width: img.width, height: img.height)
@@ -1458,7 +1516,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let drawRect = imageViewRect
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let needsChecker = model.document.state.beautify.enabled
+        let needsChecker = !model.isCropping && model.document.state.beautify.enabled
             && !model.showOriginalPreview
             && model.document.state.beautify.background == .transparent
 
@@ -1488,6 +1546,10 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         frameBorder.lineWidth = 1
         frameBorder.stroke()
 
+        if let draft = model.cropDraft {
+            drawCrop(draft, in: drawRect, context: context)
+            return
+        }
         if model.showOriginalPreview { return }
 
         // Draw live drag preview overlay & selection outline.
@@ -1541,6 +1603,62 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             (suggestion.selected ? NSColor.systemOrange : NSColor.systemGray).setStroke()
             NSBezierPath(rect: box).stroke()
         }
+    }
+
+    private func cropViewRect(_ draft: CGRect, in image: CGRect) -> CGRect {
+        CGRect(x: image.minX + draft.minX * image.width, y: image.minY + draft.minY * image.height,
+               width: draft.width * image.width, height: draft.height * image.height)
+    }
+
+    private func drawCrop(_ draft: CGRect, in image: CGRect, context: CGContext) {
+        let frame = cropViewRect(draft, in: image)
+        context.saveGState()
+        context.addRect(image)
+        context.addRect(frame)
+        context.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
+        context.fillPath(using: .evenOdd)
+        context.setStrokeColor(NSColor.systemBlue.cgColor)
+        context.setLineWidth(2)
+        context.stroke(frame)
+        context.setFillColor(NSColor.white.cgColor)
+        let corners = [CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
+                       CGPoint(x: frame.minX, y: frame.maxY), CGPoint(x: frame.maxX, y: frame.maxY)]
+        let edgeCenters = [CGPoint(x: frame.midX, y: frame.minY), CGPoint(x: frame.midX, y: frame.maxY),
+                           CGPoint(x: frame.minX, y: frame.midY), CGPoint(x: frame.maxX, y: frame.midY)]
+        for point in corners + edgeCenters {
+            let handle = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
+            context.fill(handle)
+            context.stroke(handle)
+        }
+        context.restoreGState()
+    }
+
+    private func beginCropDrag(at point: CGPoint, draft: CGRect) {
+        let frame = cropViewRect(draft, in: imageViewRect)
+        let tolerance: CGFloat = 10
+        guard frame.insetBy(dx: -tolerance, dy: -tolerance).contains(point) else { return }
+        let horizontal: NSRectEdge? = min(abs(point.x - frame.minX), abs(point.x - frame.maxX)) <= tolerance
+            ? (point.x <= frame.midX ? .minX : .maxX) : nil
+        let vertical: NSRectEdge? = min(abs(point.y - frame.minY), abs(point.y - frame.maxY)) <= tolerance
+            ? (point.y <= frame.midY ? .minY : .maxY) : nil
+        guard horizontal != nil || vertical != nil else { return }
+        cropDrag = (horizontal, vertical, point, draft)
+    }
+
+    private func updateCropDrag(at point: CGPoint) {
+        guard let drag = cropDrag else { return }
+        let image = imageViewRect
+        let minWidth = min(1, 4 / CGFloat(activeImage.width))
+        let minHeight = min(1, 4 / CGFloat(activeImage.height))
+        let dx = (point.x - drag.origin.x) / max(1, image.width)
+        let dy = (point.y - drag.origin.y) / max(1, image.height)
+        var (left, right, top, bottom) = (drag.rect.minX, drag.rect.maxX, drag.rect.minY, drag.rect.maxY)
+        if drag.horizontal == .minX { left = max(0, min(right - minWidth, left + dx)) }
+        if drag.horizontal == .maxX { right = min(1, max(left + minWidth, right + dx)) }
+        if drag.vertical == .minY { top = max(0, min(bottom - minHeight, top + dy)) }
+        if drag.vertical == .maxY { bottom = min(1, max(top + minHeight, bottom + dy)) }
+        model.cropDraft = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+        needsDisplay = true
     }
 
     private func zoomAround(windowPoint: NSPoint, factor: Double) {
@@ -1646,6 +1764,10 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
         let pt = convert(event.locationInWindow, from: nil)
         if finishText(commit: true) { return }
+        if let draft = model.cropDraft {
+            beginCropDrag(at: pt, draft: draft)
+            return
+        }
 
         if !model.pendingSuggestions.isEmpty {
             if let idx = model.pendingSuggestions.firstIndex(where: { toViewRect($0.rect).contains(pt) }) {
@@ -1740,6 +1862,11 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             updatePan()
             return
         }
+        if model.isCropping {
+            if cropDrag != nil { autoscroll(with: event) }
+            updateCropDrag(at: convert(event.locationInWindow, from: nil))
+            return
+        }
         guard let start = dragStart else { return }
         let pt = convert(event.locationInWindow, from: nil)
         let end = toSourcePixel(pt)
@@ -1808,6 +1935,11 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             endPan()
             return
         }
+        if model.isCropping {
+            updateCropDrag(at: convert(event.locationInWindow, from: nil))
+            cropDrag = nil
+            return
+        }
         if let previewLayer {
             model.document.appendLayer(previewLayer)
             self.previewLayer = nil
@@ -1824,6 +1956,14 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             if !isSpaceHeld {
                 isSpaceHeld = true
                 NSCursor.openHand.set()
+            }
+            return
+        }
+        if model.isCropping {
+            switch event.keyCode {
+            case 36, 76: model.endCrop(apply: true)
+            case 53: model.endCrop(apply: false)
+            default: super.keyDown(with: event)
             }
             return
         }

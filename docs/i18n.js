@@ -88,7 +88,7 @@
     featHeadH2: 'Capture, annotate, record, and organize',
     featHeadP: 'Crafted from the ground up with Swift 6, AppKit & ScreenCaptureKit — instant response, zero Electron bloat, zero subscriptions.',
     f1Title: '16 Non-Destructive Tools & History Re-Editing',
-    f1Desc: 'All 16 source-pixel tools sit in a fixed 2-row bar with zero layout shift. Drag corner/endpoint handles, switch Blur ↔ Pixelate ↔ Solid in one click, double-click text to edit, and reopen past screenshots from History with every vector layer intact.',
+    f1Desc: 'Crop and annotate after capture. Drag the bottom crop edge to trim excess content from a scrolling capture. Use 16 annotation tools, double-click text to edit it, and reopen annotated screenshots from History.',
     f1L1: 'Line / Ellipse / Callout / Review Stamps',
     f1L2: 'Gaussian Blur / Pixelate / Smart Secret Redact',
     f1L3: '2× Loupe / Spotlight / Non-Destructive History',

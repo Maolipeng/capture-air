@@ -167,6 +167,31 @@ final class CaptureAirCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testEditorCropMapsRotatedPreviewAndKeepsAnnotationsUndoable() throws {
+        let image = makeTestImage(width: 160, height: 120)
+        let initialCrop = CGRect(x: 20, y: 10, width: 120, height: 80)
+        let arrow = AnnotationLayer(shape: .arrow(start: CGPoint(x: 55, y: 45), tip: CGPoint(x: 75, y: 55)), color: .red)
+        let expected = [
+            CGRect(x: 50, y: 20, width: 60, height: 40),
+            CGRect(x: 35, y: 30, width: 60, height: 40),
+            CGRect(x: 50, y: 40, width: 60, height: 40),
+            CGRect(x: 65, y: 30, width: 60, height: 40)
+        ]
+        for turns in 0..<4 {
+            let state = ImageDocument.State(cropRect: initialCrop, quarterTurns: turns, layers: [arrow])
+            var document = ImageDocument(sourceImage: image, state: state)
+            document.trimDisplayedImage(to: CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.5))
+            XCTAssertEqual(document.state.cropRect, expected[turns])
+            XCTAssertEqual(document.state.layers, [arrow])
+            let output = try document.renderComposite()
+            XCTAssertEqual(output.width, turns.isMultiple(of: 2) ? 60 : 40)
+            XCTAssertEqual(output.height, turns.isMultiple(of: 2) ? 40 : 60)
+            XCTAssertTrue(document.undo())
+            XCTAssertEqual(document.state, state)
+        }
+    }
+
+    @MainActor
     func testImageDocumentBeautifyRotateAndExportEncoders() throws {
         let img = makeTestImage(width: 120, height: 80)
         var doc = ImageDocument(sourceImage: img, sourceScale: 2.0)
