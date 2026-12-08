@@ -602,10 +602,9 @@ private struct MacOS15TranslationRunner: ViewModifier {
         if TranslationError.unableToIdentifyLanguage ~= error {
             return L10n.t("未能自动识别原文语言，请手动选择「源语言」后重试", "Could not detect source language. Select a source language and try again.")
         }
-        if #available(macOS 26.0, *), TranslationError.notInstalled ~= error {
-            return L10n.t("尚未下载离线语言包，请在系统弹窗中确认下载后重试", "Offline language pack not downloaded. Approve the download prompt and try again.")
-        }
-        return L10n.t("无法翻译当前片段，请尝试手动选择「源语言」或检查离线语言包（\(error.localizedDescription)）", "Unable to translate. Try selecting a source language or checking offline language packs (\(error.localizedDescription)).")
+        // The macOS 15 SDK cannot name newer TranslationError cases even inside
+        // a runtime availability check. The fallback also covers missing packs.
+        return L10n.t("无法翻译当前片段，请尝试手动选择「源语言」或确认系统语言包下载（\(error.localizedDescription)）", "Unable to translate. Try selecting a source language or approving the offline language pack download (\(error.localizedDescription)).")
     }
 }
 #endif

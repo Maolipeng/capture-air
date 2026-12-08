@@ -21,7 +21,7 @@ struct ScrollableEditorCanvas: NSViewRepresentable {
 
     final class Coordinator: NSObject {
         var frameObserver: NSObjectProtocol?
-        weak var canvas: EditorDocumentView?
+        fileprivate weak var canvas: EditorDocumentView?
         weak var scrollView: NSScrollView?
 
         deinit {

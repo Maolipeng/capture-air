@@ -1,4 +1,6 @@
 import AppKit
+// AVFoundation's older SDK annotations omit Sendable for AVAssetTrack.
+@preconcurrency import AVFoundation
 import AVKit
 import CaptureAirCore
 import SwiftUI

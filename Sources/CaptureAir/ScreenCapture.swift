@@ -1,6 +1,7 @@
 import AppKit
 import CaptureAirCore
-import ScreenCaptureKit
+// Older SDKs do not annotate SCShareableContent as Sendable.
+@preconcurrency import ScreenCaptureKit
 
 enum CaptureMode {
     case region

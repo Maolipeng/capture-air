@@ -33,3 +33,5 @@ This branch is intentionally incremental. No version bump or release.
 - Run the full macOS CI suite after extraction; manual editor, capture, recording and sheet interaction checks are still required.
 
 - CI run 48022830352 stopped at compilation because the macOS runner SDK lacks CIContext Sendable conformance. Use a narrow nonisolated(unsafe) declaration for the documented thread-safe shared context; do not disable Swift 6 concurrency checks globally. Re-run the full suite before merge.
+
+- CI 48023034715 progressed past the shared CIContext error but found a canvas access-level issue and macOS 15 SDK compatibility errors for SCShareableContent, AVAssetTrack and TranslationError.notInstalled. Narrow access level to fileprivate, use scoped preconcurrency imports at framework boundaries, and retain a missing-language-pack fallback compatible with the older SDK. No global concurrency flags changed. Full test execution is still pending.
