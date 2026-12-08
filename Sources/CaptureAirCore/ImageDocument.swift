@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 public enum CaptureError: LocalizedError, Sendable {
     case displayUnavailable
+    case windowUnavailable
     case unableToRender
     case unableToCopy
     case invalidImage
@@ -12,6 +13,7 @@ public enum CaptureError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .displayUnavailable: "当前显示器不可用，请重新发起截图。"
+        case .windowUnavailable: "目标窗口已关闭或不可用，请重新选择窗口。"
         case .unableToRender: "无法生成截图，请重新选取区域。"
         case .unableToCopy: "无法写入剪贴板，可以改用保存。"
         case .invalidImage: "无法读取该图片文件。"

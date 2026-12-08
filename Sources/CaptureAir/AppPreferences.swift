@@ -169,6 +169,9 @@ final class AppPreferences {
     var recordShowMouseTrail: Bool {
         didSet { defaults.set(recordShowMouseTrail, forKey: "recordShowMouseTrail") }
     }
+    var recordHideDesktopIcons: Bool {
+        didSet { defaults.set(recordHideDesktopIcons, forKey: "recordHideDesktopIcons") }
+    }
 
     var recordCountdownSeconds: Int {
         didSet { defaults.set(recordCountdownSeconds, forKey: "recordCountdownSeconds") }
@@ -232,6 +235,7 @@ final class AppPreferences {
         recordMicrophoneDeviceID = defaults.string(forKey: "recordMicrophoneDeviceID") ?? ""
         recordShowClickRipple = defaults.bool(forKey: "recordShowClickRipple")
         recordShowMouseTrail = defaults.bool(forKey: "recordShowMouseTrail")
+        recordHideDesktopIcons = defaults.bool(forKey: "recordHideDesktopIcons")
         recordCountdownSeconds = defaults.object(forKey: "recordCountdownSeconds") as? Int ?? 3
         toolColors = defaults.dictionary(forKey: "annotationToolColorsV1") as? [String: String] ?? [:]
         activeProjectKitIDString = defaults.string(forKey: "activeProjectKitID") ?? ""

@@ -46,6 +46,7 @@ struct RecordingOptions {
     var microphoneDeviceID: String = ""
     var showClickRipple: Bool = false
     var showMouseTrail: Bool = false
+    var hideDesktopIcons: Bool = false
     var countdownSeconds: Int = 3
 }
 
@@ -705,6 +706,7 @@ final class ScreenRecorder {
     let hudState = RecordingHUDState()
 
     private let displayID: CGDirectDisplayID
+    private let targetWindowID: CGWindowID?
     private let options: RecordingOptions
     private let sourceAppName: String?
     private let outputWidth: Int
@@ -737,9 +739,11 @@ final class ScreenRecorder {
         visibleFrame: CGRect,
         pixelSize: CGSize,
         options: RecordingOptions,
-        sourceAppName: String?
+        sourceAppName: String?,
+        targetWindowID: CGWindowID? = nil
     ) throws {
         self.displayID = displayID
+        self.targetWindowID = targetWindowID
         self.options = options
         self.sourceAppName = sourceAppName
 
@@ -754,7 +758,11 @@ final class ScreenRecorder {
 
         let isMP4 = options.format == .mp4
         let cfg = SCStreamConfiguration()
-        cfg.sourceRect = region
+        if targetWindowID == nil {
+            cfg.sourceRect = region
+        } else {
+            cfg.ignoreShadowsSingleWindow = true
+        }
         cfg.width = outputWidth
         cfg.height = outputHeight
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
@@ -862,16 +870,25 @@ final class ScreenRecorder {
             }
         }
 
-        border.orderFrontRegardless()
+        if targetWindowID == nil {
+            border.orderFrontRegardless()
+        }
         controls.orderFrontRegardless()
-        mouseEffects.prepareOnScreen()
+        if targetWindowID == nil {
+            mouseEffects.prepareOnScreen()
+        }
 
-        // Exclude Capture Air's red border & control bar, while KEEPING the transparent
-        // mouseEffects overlay window visible inside the captured video stream!
-        let filter = try await ScreenCapture.freshDisplayFilter(
-            for: displayID,
-            exceptingWindowIDs: [mouseEffects.windowID]
-        )
+        // For single-window recording, isolate the target window directly via desktopIndependentWindow
+        // so overlapping apps and notifications never bleed into the recording.
+        let filter: SCContentFilter
+        if let targetWindowID {
+            filter = try await ScreenCapture.freshWindowFilter(for: targetWindowID)
+        } else {
+            filter = try await ScreenCapture.freshDisplayFilter(
+                for: displayID,
+                exceptingWindowIDs: [mouseEffects.windowID]
+            )
+        }
         if isStopped { throw CancellationError() }
 
         let stream = SCStream(filter: filter, configuration: streamConfig, delegate: sink)
@@ -1460,6 +1477,7 @@ struct RecordingSetupView: View {
                 }
                 Toggle("显示鼠标移动轨迹（渐隐拖尾，直接录进画面）", isOn: $options.showMouseTrail)
                 Toggle("显示鼠标点击波纹高亮（左键蓝色 / 右键橙色）", isOn: $options.showClickRipple)
+                Toggle("录制期间自动隐藏桌面图标（停录自动恢复）", isOn: $options.hideDesktopIcons)
                 HStack {
                     Text("开始前倒计时")
                     Spacer()

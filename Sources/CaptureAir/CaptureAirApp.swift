@@ -7,6 +7,7 @@ final class CaptureAirDelegate: NSObject, NSApplicationDelegate {
     let controller = CaptureController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        controller.desktopIcons.restoreIfLeftHiddenFromPreviousRun()
         controller.preferences.applyAppearance()
         installStandardEditMenu()
         controller.shortcuts.start { [weak controller] in controller?.handleShortcut($0) }
@@ -14,6 +15,7 @@ final class CaptureAirDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller.desktopIcons.restoreImmediatelyOnTerminate()
         controller.shortcuts.stop()
     }
 
@@ -180,9 +182,11 @@ private struct CaptureMenu: View {
 
         Menu("屏幕录制与 GIF") {
             Button("区域录屏 (MP4)…") { controller.start(.recordRegion) }
+            Button("录制指定窗口 (MP4)…") { controller.start(.recordWindow) }
             Button("全屏录屏 (MP4)…") { controller.start(.recordFullScreen) }
             Divider()
-            Button("录制 GIF 动图…") { controller.start(.recordGIF) }
+            Button("录制区域 GIF 动图…") { controller.start(.recordGIF) }
+            Button("录制指定窗口 GIF…") { controller.start(.recordWindowGIF) }
         }
         .disabled(controller.isCapturing || controller.isRecording)
 
@@ -197,6 +201,9 @@ private struct CaptureMenu: View {
         Menu("演示与镜像") {
             Button(controller.isWhiteboardActive ? "退出演示画板" : "开启屏幕画板    \(controller.shortcuts.hint(for: .whiteboard))") {
                 controller.toggleWhiteboard()
+            }
+            Button(controller.desktopIcons.isHiddenByApp ? "恢复显示桌面图标" : "临时隐藏桌面图标（演示清洁桌面）") {
+                controller.desktopIcons.toggleManualHide()
             }
             Divider()
             Button("实时区域镜像…") { controller.start(.mirrorRegion) }
@@ -577,6 +584,9 @@ struct CaptureSettings: View {
                     .font(AirType.rowTitle)
                 Divider()
                 Toggle("默认显示鼠标点击波纹", isOn: $preferences.recordShowClickRipple)
+                    .font(AirType.rowTitle)
+                Divider()
+                Toggle("录制期间自动隐藏桌面图标（停录自动恢复）", isOn: $preferences.recordHideDesktopIcons)
                     .font(AirType.rowTitle)
             }
         }

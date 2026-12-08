@@ -33,6 +33,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     var onWindow: ((WindowTarget) -> Void)?
     var onScrollRegion: ((CGRect) -> Void)?
     var onRecordRegion: ((CGRect, RecordingFormat) -> Void)?
+    var onRecordWindow: ((WindowTarget, RecordingFormat) -> Void)?
     var onMirrorRegion: ((CGRect) -> Void)?
     var onMirrorWindow: ((WindowTarget) -> Void)?
     var onColorPicked: ((SampledColor, ColorCopyFormat) -> Void)?
@@ -58,6 +59,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
     private var selectsScrollRegion: Bool
     private var recordRegionFormat: RecordingFormat?
+    private var recordWindowFormat: RecordingFormat?
     private var selectsMirrorRegion: Bool
     private var selectsMirrorWindow: Bool
     private var selectsOCRRegion = false
@@ -140,6 +142,11 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         case .recordGIF: .gif
         default: nil
         }
+        self.recordWindowFormat = switch mode {
+        case .recordWindow: .mp4
+        case .recordWindowGIF: .gif
+        default: nil
+        }
         self.selectsMirrorRegion = mode == .mirrorRegion
         self.selectsMirrorWindow = mode == .mirrorWindow
         self.selectsSilentOCRRegion = mode == .silentOCR
@@ -161,7 +168,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             }
         case .scrolling, .silentOCR, .recordRegion, .recordGIF, .mirrorRegion:
             stage = .selecting
-        case .window, .mirrorWindow:
+        case .window, .mirrorWindow, .recordWindow, .recordWindowGIF:
             stage = .choosingWindow
         case .fullScreen, .recordFullScreen:
             stage = .editing
@@ -672,7 +679,9 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         case .choosingWindow:
             updateHoveredWindow(at: point)
             guard let hoveredWindow else { return }
-            if selectsMirrorWindow {
+            if let fmt = recordWindowFormat {
+                onRecordWindow?(hoveredWindow, fmt)
+            } else if selectsMirrorWindow {
                 onMirrorWindow?(hoveredWindow)
             } else {
                 stage = .loadingWindow
@@ -865,7 +874,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             if stage == .selecting && !selectsScrollRegion && !selectsOCRRegion && !selectsSilentOCRRegion && !selectsMirrorRegion && recordRegionFormat == nil {
                 switchMode(.window)
                 return
-            } else if stage == .choosingWindow && !selectsMirrorWindow {
+            } else if stage == .choosingWindow && !selectsMirrorWindow && recordWindowFormat == nil {
                 switchMode(.tab(.region))
                 return
             }
@@ -1623,6 +1632,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             activatePrimaryDockTab(.recordMP4)
         case .recordGIF:
             activatePrimaryDockTab(.recordGIF)
+        case .recordWindow:
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "窗口录屏"
+        case .recordWindowGIF:
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "窗口 GIF"
         case .window:
             modeDockState.activeTab = nil; modeDockState.secondaryLabel = "窗口截图"
         case .fullScreen:
@@ -1641,6 +1654,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private func resetModeFlags() {
         selectsScrollRegion = false
         recordRegionFormat = nil
+        recordWindowFormat = nil
         selectsMirrorRegion = false
         selectsMirrorWindow = false
         selectsOCRRegion = false
@@ -1727,6 +1741,20 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         case .recordFullScreen:
             onRecordRegion?(bounds, .mp4)
             return
+        case .recordWindow:
+            modeDockState.activeTab = nil
+            modeDockState.secondaryLabel = "窗口录屏"
+            recordWindowFormat = .mp4
+            selection = nil
+            stage = .choosingWindow
+            if let pt = mousePosition { updateHoveredWindow(at: pt) }
+        case .recordWindowGIF:
+            modeDockState.activeTab = nil
+            modeDockState.secondaryLabel = "窗口 GIF"
+            recordWindowFormat = .gif
+            selection = nil
+            stage = .choosingWindow
+            if let pt = mousePosition { updateHoveredWindow(at: pt) }
         case .delayRegion3s:
             onStartDelayRegion3s?()
             return

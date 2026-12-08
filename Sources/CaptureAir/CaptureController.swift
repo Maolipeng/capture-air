@@ -122,6 +122,7 @@ final class CaptureController: NSObject {
     let aiPanel = AIPanelController()
     let superActions = SuperActionsWindowController()
     let onboarding = OnboardingWindowController()
+    let desktopIcons = DesktopIconManager()
     @ObservationIgnored let libraryStore: LibraryStore?
     @ObservationIgnored let clipboardMonitor: ClipboardMonitor?
     @ObservationIgnored private var libraryWindow: LibraryWindowController?
@@ -301,7 +302,7 @@ final class CaptureController: NSObject {
     }
 
     func start(_ mode: CaptureMode, initialSelection: CGRect? = nil) {
-        let isContinuousMode = mode == .scrolling || mode == .recordRegion || mode == .recordFullScreen || mode == .recordGIF || mode == .mirrorRegion || mode == .mirrorWindow
+        let isContinuousMode = mode == .scrolling || mode == .recordRegion || mode == .recordFullScreen || mode == .recordGIF || mode == .recordWindow || mode == .recordWindowGIF || mode == .mirrorRegion || mode == .mirrorWindow
         guard !isCapturing && !(isContinuousMode && (isRecording || isMirrorActive)) else { return }
         if isRecording && !isContinuousMode { return }
         cancelDelay()
@@ -704,6 +705,12 @@ final class CaptureController: NSObject {
                 self.finish(restorePreviousApp: false)
                 self.presentRecordingSetup(snapshot: snapshot, region: region, format: format, previousApp: previousApp)
             }
+            canvas.onRecordWindow = { [weak self, weak session] target, format in
+                guard let self, let session, self.session === session else { return }
+                let previousApp = session.previousApp
+                self.finish(restorePreviousApp: false)
+                self.presentWindowRecordingSetup(snapshot: snapshot, target: target, format: format, previousApp: previousApp)
+            }
             canvas.onMirrorRegion = { [weak self, weak session] region in
                 guard let self, let session, self.session === session else { return }
                 let scaleX = CGFloat(snapshot.image.width) / snapshot.screenFrame.width
@@ -1027,6 +1034,7 @@ final class CaptureController: NSObject {
             microphoneDeviceID: preferences.recordMicrophoneDeviceID,
             showClickRipple: preferences.recordShowClickRipple,
             showMouseTrail: preferences.recordShowMouseTrail,
+            hideDesktopIcons: preferences.recordHideDesktopIcons,
             countdownSeconds: preferences.recordCountdownSeconds
         )
         let setupView = RecordingSetupView(
@@ -1042,6 +1050,7 @@ final class CaptureController: NSObject {
                 }
                 self.preferences.recordShowClickRipple = chosen.showClickRipple
                 self.preferences.recordShowMouseTrail = chosen.showMouseTrail
+                self.preferences.recordHideDesktopIcons = chosen.hideDesktopIcons
                 self.preferences.recordCountdownSeconds = chosen.countdownSeconds
                 self.recordSetupWindow?.close()
                 self.recordSetupWindow = nil
@@ -1050,7 +1059,9 @@ final class CaptureController: NSObject {
                     region: aligned,
                     pixelSize: pixels.size,
                     options: chosen,
-                    previousApp: previousApp
+                    previousApp: previousApp,
+                    targetWindowID: nil,
+                    overrideAppName: nil
                 )
             },
             onCancel: { [weak self] in
@@ -1068,17 +1079,89 @@ final class CaptureController: NSObject {
         AirTheme.presentWindow(win, level: AirTheme.WindowPriority.popup)
     }
 
+    private func presentWindowRecordingSetup(
+        snapshot: ScreenCapture.Snapshot,
+        target: WindowTarget,
+        format: RecordingFormat,
+        previousApp: NSRunningApplication?
+    ) {
+        let scale = max(1, snapshot.scaleFactor)
+        let rawSize = target.window.frame.size
+        let pixelSize = CGSize(
+            width: max(64, (rawSize.width * scale).rounded()),
+            height: max(64, (rawSize.height * scale).rounded())
+        )
+
+        recordSetupWindow?.close()
+        let summary = "窗口「\(target.name)」· \(Int(pixelSize.width)) × \(Int(pixelSize.height)) px（隔离弹窗）"
+        let initialOptions = RecordingOptions(
+            format: format,
+            quality: RecordingQuality(rawValue: preferences.recordQualityRaw) ?? .hd1080p,
+            captureSystemAudio: format == .mp4 ? preferences.recordSystemAudio : false,
+            captureMicrophone: format == .mp4 ? preferences.recordMicrophone : false,
+            microphoneDeviceID: preferences.recordMicrophoneDeviceID,
+            showClickRipple: false,
+            showMouseTrail: false,
+            hideDesktopIcons: preferences.recordHideDesktopIcons,
+            countdownSeconds: preferences.recordCountdownSeconds
+        )
+        let setupView = RecordingSetupView(
+            options: initialOptions,
+            targetSummary: summary,
+            onStart: { [weak self] chosen in
+                guard let self else { return }
+                if chosen.format == .mp4 {
+                    self.preferences.recordQualityRaw = chosen.quality.rawValue
+                    self.preferences.recordSystemAudio = chosen.captureSystemAudio
+                    self.preferences.recordMicrophone = chosen.captureMicrophone
+                    self.preferences.recordMicrophoneDeviceID = chosen.microphoneDeviceID
+                }
+                self.preferences.recordHideDesktopIcons = chosen.hideDesktopIcons
+                self.preferences.recordCountdownSeconds = chosen.countdownSeconds
+                self.recordSetupWindow?.close()
+                self.recordSetupWindow = nil
+                self.launchRecording(
+                    snapshot: snapshot,
+                    region: target.rect,
+                    pixelSize: pixelSize,
+                    options: chosen,
+                    previousApp: previousApp,
+                    targetWindowID: target.window.windowID,
+                    overrideAppName: target.appName
+                )
+            },
+            onCancel: { [weak self] in
+                self?.recordSetupWindow?.close()
+                self?.recordSetupWindow = nil
+            }
+        )
+        let win = NSWindow(contentViewController: NSHostingController(rootView: setupView))
+        win.title = format == .gif ? "录制指定窗口 (GIF)" : "录制指定窗口 (MP4)"
+        win.styleMask = [.titled, .closable]
+        win.isReleasedWhenClosed = false
+        AirTheme.styleWindow(win, unifiedToolbar: false, level: AirTheme.WindowPriority.popup)
+        win.center()
+        recordSetupWindow = win
+        AirTheme.presentWindow(win, level: AirTheme.WindowPriority.popup)
+    }
+
     private func launchRecording(
         snapshot: ScreenCapture.Snapshot,
         region: CGRect,
         pixelSize: CGSize,
         options: RecordingOptions,
-        previousApp: NSRunningApplication?
+        previousApp: NSRunningApplication?,
+        targetWindowID: CGWindowID? = nil,
+        overrideAppName: String? = nil
     ) {
         guard !isRecording && !isCapturing else { return }
         let visible = NSScreen.screens.first(where: { $0.frame == snapshot.screenFrame })?.visibleFrame ?? snapshot.screenFrame
+        let sourceApp = overrideAppName ?? previousApp?.localizedName
         let beginNow: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
+            if options.hideDesktopIcons {
+                self.desktopIcons.beginRecordingHide()
+            }
             do {
                 let rec = try ScreenRecorder(
                     displayID: snapshot.displayID,
@@ -1087,18 +1170,20 @@ final class CaptureController: NSObject {
                     visibleFrame: visible,
                     pixelSize: pixelSize,
                     options: options,
-                    sourceAppName: previousApp?.localizedName
+                    sourceAppName: sourceApp,
+                    targetWindowID: targetWindowID
                 )
                 rec.onSnapshot = { [weak self] img in
                     guard let self else { return }
                     try? self.copyImageToClipboard(img)
-                    _ = self.recordCaptureAsset(img, kind: .screenshot, appName: previousApp?.localizedName)
+                    _ = self.recordCaptureAsset(img, kind: .screenshot, appName: sourceApp)
                     self.showToast("已截取当前录制帧并复制到剪贴板")
                 }
                 rec.onAudioStateChanged = { [weak self] in
                     self?.syncRecordingAudioFlags()
                 }
                 rec.onCancelled = { [weak self] in
+                    self?.desktopIcons.endRecordingHide()
                     self?.recorder = nil
                     self?.isRecording = false
                     self?.isRecordingMP4 = false
@@ -1109,6 +1194,7 @@ final class CaptureController: NSObject {
                 }
                 rec.onFinished = { [weak self] media in
                     guard let self else { return }
+                    self.desktopIcons.endRecordingHide()
                     self.recorder = nil
                     self.isRecording = false
                     self.isRecordingMP4 = false
@@ -1148,6 +1234,7 @@ final class CaptureController: NSObject {
                         self?.syncRecordingAudioFlags()
                     } catch {
                         rec.cancel()
+                        self?.desktopIcons.endRecordingHide()
                         self?.recorder = nil
                         self?.isRecording = false
                         self?.isRecordingMP4 = false
@@ -1157,6 +1244,7 @@ final class CaptureController: NSObject {
                     }
                 }
             } catch {
+                self.desktopIcons.endRecordingHide()
                 self.showAlert("无法初始化录制", error.localizedDescription)
             }
         }

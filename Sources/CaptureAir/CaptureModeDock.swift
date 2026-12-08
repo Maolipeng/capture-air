@@ -47,6 +47,8 @@ enum QuickCaptureSwitchAction {
     case window
     case fullScreen
     case recordFullScreen
+    case recordWindow
+    case recordWindowGIF
     case delayRegion3s
     case colorPicker
     case measure
@@ -129,6 +131,12 @@ struct CaptureModeDock: View {
                     }
                     Button { onAction(.recordFullScreen) } label: {
                         Label("全屏录屏", systemImage: "record.circle.fill")
+                    }
+                    Button { onAction(.recordWindow) } label: {
+                        Label("录制指定窗口 (MP4)", systemImage: "macwindow.badge.plus")
+                    }
+                    Button { onAction(.recordWindowGIF) } label: {
+                        Label("录制指定窗口 (GIF)", systemImage: "photo.on.rectangle.angled")
                     }
                     Button { onAction(.delayRegion3s) } label: {
                         Label("延时 3 秒 · 区域截图", systemImage: "timer")

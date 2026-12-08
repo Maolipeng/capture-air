@@ -1,5 +1,6 @@
 import AppKit
 import CaptureAirCore
+import Observation
 import SwiftUI
 
 @MainActor
@@ -15,11 +16,61 @@ struct QuickOverlayKitContext {
 }
 
 @MainActor
+private final class QuickOverlayItem: Identifiable {
+    let id = UUID()
+    let image: CGImage
+    let fileURL: URL
+    let subtitle: String
+    let kitContext: QuickOverlayKitContext?
+    let onEdit: () -> Void
+    let onPin: () -> Void
+    let onStash: () -> Void
+    let onOCR: () -> Void
+
+    init(
+        image: CGImage,
+        fileURL: URL,
+        subtitle: String,
+        kitContext: QuickOverlayKitContext?,
+        onEdit: @escaping () -> Void,
+        onPin: @escaping () -> Void,
+        onStash: @escaping () -> Void,
+        onOCR: @escaping () -> Void
+    ) {
+        self.image = image
+        self.fileURL = fileURL
+        self.subtitle = subtitle
+        self.kitContext = kitContext
+        self.onEdit = onEdit
+        self.onPin = onPin
+        self.onStash = onStash
+        self.onOCR = onOCR
+    }
+}
+
+@MainActor
+@Observable
+private final class QuickOverlayStackState {
+    var items: [QuickOverlayItem] = []
+}
+
+@MainActor
 final class QuickOverlayController {
     private var panel: QuickOverlayPanel?
     private var dismissTask: Task<Void, Never>?
     private var isHovering = false
     private var isEditingLabel = false
+    private var stackPolicy = QuickOverlayStackPolicy<UUID>(maxCount: 4)
+    private var itemsByID: [UUID: QuickOverlayItem] = [:]
+    private let stackState = QuickOverlayStackState()
+    private var currentScreenVisibleFrame: CGRect = CGRect(x: 0, y: 0, width: 1280, height: 800)
+
+    private static let cardWidth: CGFloat = 296
+    private static let primaryHeight: CGFloat = 194
+    private static let primaryKitHeight: CGFloat = 248
+    private static let compactHeight: CGFloat = 76
+    private static let batchHeaderHeight: CGFloat = 34
+    private static let stackSpacing: CGFloat = 8
 
     func present(
         image: CGImage,
@@ -33,45 +84,120 @@ final class QuickOverlayController {
     ) {
         dismissTask?.cancel()
         isEditingLabel = false
+
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let cardSize = CGSize(width: 292, height: kitContext != nil ? 248 : 196)
-        let rect = CGRect(
-            x: visible.maxX - cardSize.width - 18,
-            y: visible.minY + 18,
-            width: cardSize.width,
-            height: cardSize.height
-        )
+        currentScreenVisibleFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
 
-        let p = panel ?? {
-            let created = QuickOverlayPanel(
-                contentRect: rect,
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered, defer: false
-            )
-            created.backgroundColor = .clear
-            created.isOpaque = false
-            created.hasShadow = true
-            created.level = AirTheme.WindowPriority.hud
-            created.isReleasedWhenClosed = false
-            created.hidesOnDeactivate = false
-            created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-            panel = created
-            return created
-        }()
-
-        let view = QuickOverlayCardView(
+        let item = QuickOverlayItem(
             image: image,
             fileURL: fileURL,
             subtitle: subtitle,
-            cardSize: cardSize,
             kitContext: kitContext,
+            onEdit: onEdit,
+            onPin: onPin,
+            onStash: onStash,
+            onOCR: onOCR
+        )
+        itemsByID[item.id] = item
+        let evicted = stackPolicy.push(item.id)
+        for oldID in evicted {
+            itemsByID.removeValue(forKey: oldID)
+        }
+        syncStackStateAndResize()
+        scheduleDismiss(delay: stackState.items.count > 1 ? 8.5 : 5.5)
+    }
+
+    func dismissItem(id: UUID) {
+        stackPolicy.remove(id)
+        itemsByID.removeValue(forKey: id)
+        if stackPolicy.ids.isEmpty {
+            dismiss()
+        } else {
+            syncStackStateAndResize()
+            if !isHovering && !isEditingLabel {
+                scheduleDismiss(delay: 5.0)
+            }
+        }
+    }
+
+    func stashAll() {
+        let currentItems = stackState.items
+        for item in currentItems {
+            item.onStash()
+        }
+        dismiss()
+    }
+
+    func dismiss() {
+        dismissTask?.cancel()
+        dismissTask = nil
+        isEditingLabel = false
+        isHovering = false
+        stackPolicy.removeAll()
+        itemsByID.removeAll()
+        stackState.items = []
+        panel?.orderOut(nil)
+    }
+
+    private func syncStackStateAndResize() {
+        // Policy keeps newest at index 0; render oldest-on-top, newest-at-bottom nearest the corner.
+        let orderedNewestFirst = stackPolicy.ids.compactMap { itemsByID[$0] }
+        stackState.items = orderedNewestFirst
+
+        let totalHeight = computedPanelHeight(for: orderedNewestFirst)
+        let size = CGSize(width: Self.cardWidth, height: totalHeight)
+        let rect = CGRect(
+            x: currentScreenVisibleFrame.maxX - size.width - 18,
+            y: currentScreenVisibleFrame.minY + 18,
+            width: size.width,
+            height: size.height
+        )
+
+        let p = ensurePanel(initialRect: rect)
+        if let host = p.contentView {
+            host.frame = CGRect(origin: .zero, size: size)
+        }
+        p.setFrame(rect, display: true)
+        p.orderFrontRegardless()
+    }
+
+    private func computedPanelHeight(for newestFirst: [QuickOverlayItem]) -> CGFloat {
+        guard let newest = newestFirst.first else { return Self.primaryHeight }
+        var total = newest.kitContext != nil ? Self.primaryKitHeight : Self.primaryHeight
+        let olderCount = max(0, newestFirst.count - 1)
+        if olderCount > 0 {
+            total += Self.batchHeaderHeight + Self.stackSpacing
+            total += CGFloat(olderCount) * (Self.compactHeight + Self.stackSpacing)
+        }
+        return total
+    }
+
+    private func ensurePanel(initialRect: CGRect) -> QuickOverlayPanel {
+        if let existing = panel { return existing }
+        let created = QuickOverlayPanel(
+            contentRect: initialRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        created.backgroundColor = .clear
+        created.isOpaque = false
+        created.hasShadow = true
+        created.level = AirTheme.WindowPriority.hud
+        created.isReleasedWhenClosed = false
+        created.hidesOnDeactivate = false
+        created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+
+        let root = QuickOverlayStackView(
+            state: stackState,
+            cardWidth: Self.cardWidth,
             onHoverChanged: { [weak self] hovering in
-                self?.isHovering = hovering
-                if !hovering && self?.isEditingLabel != true {
-                    self?.scheduleDismiss()
+                guard let self else { return }
+                self.isHovering = hovering
+                if !hovering && !self.isEditingLabel {
+                    self.scheduleDismiss(delay: self.stackState.items.count > 1 ? 6.5 : 4.5)
                 } else {
-                    self?.dismissTask?.cancel()
+                    self.dismissTask?.cancel()
                 }
             },
             onLabelEditingChanged: { [weak self] editing in
@@ -82,33 +208,25 @@ final class QuickOverlayController {
                     NSApp.activate()
                     self.panel?.makeKeyAndOrderFront(nil)
                 } else if !self.isHovering {
-                    self.scheduleDismiss(delay: 1.5)
+                    self.scheduleDismiss(delay: 1.8)
                 }
             },
             onLabelCommitted: { [weak self] in
                 self?.isEditingLabel = false
-                self?.scheduleDismiss(delay: 1.2)
+                if self?.isHovering != true {
+                    self?.scheduleDismiss(delay: 1.8)
+                }
             },
-            onEdit: { [weak self] in self?.dismiss(); onEdit() },
-            onPin: { [weak self] in self?.dismiss(); onPin() },
-            onStash: { [weak self] in onStash(); self?.dismiss() },
-            onOCR: { [weak self] in self?.dismiss(); onOCR() },
-            onClose: { [weak self] in self?.dismiss() }
+            onDismissItem: { [weak self] id in self?.dismissItem(id: id) },
+            onStashAll: { [weak self] in self?.stashAll() },
+            onDismissAll: { [weak self] in self?.dismiss() }
         )
-        let host = NSHostingView(rootView: view)
+        let host = NSHostingView(rootView: root)
         host.sizingOptions = []
-        host.frame = CGRect(origin: .zero, size: cardSize)
-        p.contentView = host
-        p.setFrame(rect, display: true)
-        p.orderFrontRegardless()
-        scheduleDismiss()
-    }
-
-    func dismiss() {
-        dismissTask?.cancel()
-        dismissTask = nil
-        isEditingLabel = false
-        panel?.orderOut(nil)
+        host.frame = CGRect(origin: .zero, size: initialRect.size)
+        created.contentView = host
+        panel = created
+        return created
     }
 
     private func scheduleDismiss(delay: Double = 5.5) {
@@ -121,13 +239,121 @@ final class QuickOverlayController {
     }
 }
 
-private struct QuickOverlayCardView: View {
-    let image: CGImage
-    let fileURL: URL
-    let subtitle: String
-    let cardSize: CGSize
-    let kitContext: QuickOverlayKitContext?
+private struct QuickOverlayStackView: View {
+    let state: QuickOverlayStackState
+    let cardWidth: CGFloat
     let onHoverChanged: (Bool) -> Void
+    let onLabelEditingChanged: (Bool) -> Void
+    let onLabelCommitted: () -> Void
+    let onDismissItem: (UUID) -> Void
+    let onStashAll: () -> Void
+    let onDismissAll: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if state.items.count > 1 {
+                AirFloatingChrome(cornerRadius: 11, padding: 6) {
+                    HStack(spacing: 6) {
+                        Text("最近 \(state.items.count) 张截图")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(AirTheme.floatingInk(scheme))
+                        Spacer()
+                        Button("全部入晾衣架", action: onStashAll)
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(AirTheme.glacialBlue)
+                        Text("·")
+                            .foregroundStyle(.tertiary)
+                        Button("全部关闭", action: onDismissAll)
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .frame(width: cardWidth, height: 34)
+            }
+
+            // Older cards sit compactly above the newest primary card so everything stays reachable.
+            ForEach(state.items.dropFirst().reversed()) { item in
+                QuickOverlayCompactCardView(
+                    item: item,
+                    cardWidth: cardWidth,
+                    onEdit: { onDismissItem(item.id); item.onEdit() },
+                    onPin: { onDismissItem(item.id); item.onPin() },
+                    onClose: { onDismissItem(item.id) }
+                )
+            }
+
+            if let newest = state.items.first {
+                QuickOverlayPrimaryCardView(
+                    item: newest,
+                    cardWidth: cardWidth,
+                    onLabelEditingChanged: onLabelEditingChanged,
+                    onLabelCommitted: onLabelCommitted,
+                    onEdit: { onDismissItem(newest.id); newest.onEdit() },
+                    onPin: { onDismissItem(newest.id); newest.onPin() },
+                    onStash: { newest.onStash(); onDismissItem(newest.id) },
+                    onOCR: { onDismissItem(newest.id); newest.onOCR() },
+                    onClose: { onDismissItem(newest.id) }
+                )
+            }
+        }
+        .onHover(perform: onHoverChanged)
+    }
+}
+
+private struct QuickOverlayCompactCardView: View {
+    let item: QuickOverlayItem
+    let cardWidth: CGFloat
+    let onEdit: () -> Void
+    let onPin: () -> Void
+    let onClose: () -> Void
+
+    @State private var hovered = false
+
+    var body: some View {
+        AirFloatingChrome(cornerRadius: 13, padding: 8) {
+            HStack(spacing: 10) {
+                DraggableThumbnailView(image: item.image, fileURL: item.fileURL)
+                    .frame(width: 82, height: 58)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(hovered ? AirTheme.glacialBlue.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: 1)
+                    )
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.subtitle)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                    Text("\(item.image.width) × \(item.image.height) · 可拖出")
+                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 2)
+
+                HStack(spacing: 2) {
+                    AirIconButton(icon: "slider.horizontal.3", title: "编辑", size: CGSize(width: 24, height: 24), iconSize: 12, action: onEdit)
+                    AirIconButton(icon: "pin", title: "置顶", size: CGSize(width: 24, height: 24), iconSize: 12, action: onPin)
+                    AirIconButton(icon: "xmark", title: "关闭", size: CGSize(width: 24, height: 24), iconSize: 11, action: onClose)
+                }
+            }
+        }
+        .frame(width: cardWidth, height: 76)
+        .onHover { flag in
+            withAnimation(AirTheme.gentleEase) { hovered = flag }
+        }
+    }
+}
+
+private struct QuickOverlayPrimaryCardView: View {
+    let item: QuickOverlayItem
+    let cardWidth: CGFloat
     let onLabelEditingChanged: (Bool) -> Void
     let onLabelCommitted: () -> Void
     let onEdit: () -> Void
@@ -143,12 +369,13 @@ private struct QuickOverlayCardView: View {
     @FocusState private var labelFocused: Bool
 
     var body: some View {
+        let height: CGFloat = item.kitContext != nil ? 248 : 194
         AirFloatingChrome(cornerRadius: 15, padding: 10) {
             VStack(spacing: 8) {
                 ZStack(alignment: .topTrailing) {
                     ZStack(alignment: .bottomLeading) {
-                        DraggableThumbnailView(image: image, fileURL: fileURL)
-                            .frame(height: 118)
+                        DraggableThumbnailView(image: item.image, fileURL: item.fileURL)
+                            .frame(height: 116)
                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -180,7 +407,7 @@ private struct QuickOverlayCardView: View {
                 }
 
                 HStack(spacing: 4) {
-                    Text(subtitle)
+                    Text(item.subtitle)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -191,7 +418,7 @@ private struct QuickOverlayCardView: View {
                     AirIconButton(icon: "text.viewfinder", title: "识别文字", size: CGSize(width: 26, height: 26), action: onOCR)
                 }
 
-                if let kitContext {
+                if let kitContext = item.kitContext {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 5) {
                             AirLiveDot(color: .green, size: 6, pulsing: false)
@@ -236,13 +463,16 @@ private struct QuickOverlayCardView: View {
                 }
             }
         }
-        .frame(width: cardSize.width, height: cardSize.height)
+        .frame(width: cardWidth, height: height)
+        .onChange(of: item.id) { _, _ in
+            labelDraft = ""
+            savedPreview = nil
+        }
         .onChange(of: labelFocused) { _, focused in
             onLabelEditingChanged(focused)
         }
         .onHover { flag in
             withAnimation(AirTheme.gentleEase) { hovered = flag }
-            onHoverChanged(flag)
         }
     }
 

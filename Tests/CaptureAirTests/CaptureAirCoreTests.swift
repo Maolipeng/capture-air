@@ -1064,6 +1064,51 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertLessThan(rightColor.r, 80)
     }
 
+    func testDesktopIconHideStatePreservesUserHiddenPreferenceAndRestoresCleanly() {
+        // Case 1: User already has desktop icons hidden (CreateDesktop = false) -> app must NOT claim ownership or unhide later.
+        let initial = DesktopIconHideState()
+        let alreadyHidden = initial.requestingHide(currentFinderCreateDesktop: false)
+        XCTAssertEqual(alreadyHidden.finderAction, .noOp)
+        XCTAssertFalse(alreadyHidden.nextState.hiddenByApp)
+        XCTAssertEqual(alreadyHidden.nextState.requestingRestore().finderAction, .noOp)
+
+        // Case 2: Default macOS state (CreateDesktop unset / nil) -> hides, then removes override cleanly on restore.
+        let hideDefault = initial.requestingHide(currentFinderCreateDesktop: nil)
+        XCTAssertEqual(hideDefault.finderAction, .setCreateDesktop(false))
+        XCTAssertTrue(hideDefault.nextState.hiddenByApp)
+        let restoreDefault = hideDefault.nextState.requestingRestore()
+        XCTAssertEqual(restoreDefault.finderAction, .removeCreateDesktopOverride)
+        XCTAssertFalse(restoreDefault.nextState.hiddenByApp)
+
+        // Case 3: Explicit true -> hides, then restores explicit true.
+        let hideExplicit = initial.requestingHide(currentFinderCreateDesktop: true)
+        XCTAssertEqual(hideExplicit.finderAction, .setCreateDesktop(false))
+        let restoreExplicit = hideExplicit.nextState.requestingRestore()
+        XCTAssertEqual(restoreExplicit.finderAction, .setCreateDesktop(true))
+        XCTAssertFalse(restoreExplicit.nextState.hiddenByApp)
+    }
+
+    func testQuickOverlayStackPolicyBoundsCapacityAndEvictsOldest() {
+        var policy = QuickOverlayStackPolicy<String>(maxCount: 4)
+        XCTAssertEqual(policy.push("a"), [])
+        XCTAssertEqual(policy.push("b"), [])
+        XCTAssertEqual(policy.push("c"), [])
+        XCTAssertEqual(policy.push("d"), [])
+        XCTAssertEqual(policy.ids, ["d", "c", "b", "a"])
+
+        // 5th capture pushes to top and evicts oldest ("a")
+        let evicted = policy.push("e")
+        XCTAssertEqual(evicted, ["a"])
+        XCTAssertEqual(policy.ids, ["e", "d", "c", "b"])
+
+        // Dismiss specific card in middle
+        XCTAssertTrue(policy.remove("c"))
+        XCTAssertEqual(policy.ids, ["e", "d", "b"])
+
+        policy.removeAll()
+        XCTAssertTrue(policy.ids.isEmpty)
+    }
+
     private func sampleRGB(in image: CGImage, x: Int, y: Int) throws -> (r: UInt8, g: UInt8, b: UInt8) {
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         var pixel = [UInt8](repeating: 0, count: 4)
