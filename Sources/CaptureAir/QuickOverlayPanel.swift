@@ -59,6 +59,7 @@ private final class QuickOverlayStackState {
 @MainActor
 final class QuickOverlayController {
     private var panel: QuickOverlayPanel?
+    private let previewWindow = QuickOverlayPreviewWindow()
     private var dismissTask: Task<Void, Never>?
     private var isHovering = false
     private var isEditingLabel = false
@@ -131,6 +132,7 @@ final class QuickOverlayController {
     }
 
     func dismiss() {
+        previewWindow.close()
         dismissTask?.cancel()
         dismissTask = nil
         isEditingLabel = false
@@ -220,6 +222,7 @@ final class QuickOverlayController {
                 }
             },
             onDismissItem: { [weak self] id in self?.dismissItem(id: id) },
+            onPreview: { [weak self] id in self?.previewItem(id: id) },
             onTogglePinOpen: { [weak self] id in
                 guard let self, let item = self.itemsByID[id] else { return }
                 item.isPinnedOpen.toggle()
@@ -244,12 +247,19 @@ final class QuickOverlayController {
         stackState.items.contains(where: \.isPinnedOpen)
     }
 
+    private func previewItem(id: UUID) {
+        guard let item = itemsByID[id] else { return }
+        dismissTask?.cancel()
+        previewWindow.onClose = { [weak self] in self?.scheduleDismiss() }
+        previewWindow.present(image: item.image, on: currentScreenVisibleFrame)
+    }
+
     private func scheduleDismiss(delay: Double = 5.5) {
         dismissTask?.cancel()
-        guard !hasAnyPinnedOpenItem else { return }
+        guard !hasAnyPinnedOpenItem, !previewWindow.isVisible else { return }
         dismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
-            guard let self, !Task.isCancelled, !self.isHovering, !self.isEditingLabel, !self.hasAnyPinnedOpenItem else { return }
+            guard let self, !Task.isCancelled, !self.isHovering, !self.isEditingLabel, !self.hasAnyPinnedOpenItem, !self.previewWindow.isVisible else { return }
             self.dismiss()
         }
     }
@@ -262,6 +272,7 @@ private struct QuickOverlayStackView: View {
     let onLabelEditingChanged: (Bool) -> Void
     let onLabelCommitted: () -> Void
     let onDismissItem: (UUID) -> Void
+    let onPreview: (UUID) -> Void
     let onTogglePinOpen: (UUID) -> Void
     let onStashAll: () -> Void
     let onDismissAll: () -> Void
@@ -304,9 +315,10 @@ private struct QuickOverlayStackView: View {
                 QuickOverlayCompactCardView(
                     item: item,
                     cardWidth: cardWidth,
+                    onPreview: { onPreview(item.id) },
                     onEdit: { onDismissItem(item.id); item.onEdit() },
                     onPin: { onDismissItem(item.id); item.onPin() },
-                    onDragDelivered: { onDismissItem(item.id) },
+                    onDragDelivered: { if !item.isPinnedOpen { onDismissItem(item.id) } },
                     onClose: { onDismissItem(item.id) }
                 )
             }
@@ -318,6 +330,7 @@ private struct QuickOverlayStackView: View {
                     onLabelEditingChanged: onLabelEditingChanged,
                     onLabelCommitted: onLabelCommitted,
                     onTogglePinOpen: { onTogglePinOpen(newest.id) },
+                    onPreview: { onPreview(newest.id) },
                     onDragDelivered: {
                         if !newest.isPinnedOpen { onDismissItem(newest.id) }
                     },
@@ -336,6 +349,7 @@ private struct QuickOverlayStackView: View {
 private struct QuickOverlayCompactCardView: View {
     let item: QuickOverlayItem
     let cardWidth: CGFloat
+    let onPreview: () -> Void
     let onEdit: () -> Void
     let onPin: () -> Void
     let onDragDelivered: () -> Void
@@ -346,7 +360,7 @@ private struct QuickOverlayCompactCardView: View {
     var body: some View {
         AirFloatingChrome(cornerRadius: 13, padding: 8) {
             HStack(spacing: 10) {
-                DraggableThumbnailView(image: item.image, fileURL: item.fileURL, onDragDelivered: onDragDelivered)
+                DraggableThumbnailView(image: item.image, fileURL: item.fileURL, onPreview: onPreview, onDragDelivered: onDragDelivered)
                     .frame(width: 82, height: 58)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .overlay(
@@ -367,6 +381,7 @@ private struct QuickOverlayCompactCardView: View {
                 Spacer(minLength: 2)
 
                 HStack(spacing: 2) {
+                    AirIconButton(icon: "eye", title: L10n.t("预览大图", "Preview Full Image"), size: CGSize(width: 24, height: 24), iconSize: 12, action: onPreview)
                     AirIconButton(icon: "slider.horizontal.3", title: L10n.t("编辑", "Edit"), size: CGSize(width: 24, height: 24), iconSize: 12, action: onEdit)
                     AirIconButton(icon: "pin", title: L10n.t("置顶", "Pin"), size: CGSize(width: 24, height: 24), iconSize: 12, action: onPin)
                     AirIconButton(icon: "xmark", title: L10n.t("关闭", "Close"), size: CGSize(width: 24, height: 24), iconSize: 11, action: onClose)
@@ -386,6 +401,7 @@ private struct QuickOverlayPrimaryCardView: View {
     let onLabelEditingChanged: (Bool) -> Void
     let onLabelCommitted: () -> Void
     let onTogglePinOpen: () -> Void
+    let onPreview: () -> Void
     let onDragDelivered: () -> Void
     let onEdit: () -> Void
     let onPin: () -> Void
@@ -405,7 +421,7 @@ private struct QuickOverlayPrimaryCardView: View {
             VStack(spacing: 8) {
                 ZStack(alignment: .topTrailing) {
                     ZStack(alignment: .bottomLeading) {
-                        DraggableThumbnailView(image: item.image, fileURL: item.fileURL, onDragDelivered: onDragDelivered)
+                        DraggableThumbnailView(image: item.image, fileURL: item.fileURL, onPreview: onPreview, onDragDelivered: onDragDelivered)
                             .frame(height: 116)
                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                             .overlay(
@@ -427,6 +443,7 @@ private struct QuickOverlayPrimaryCardView: View {
                     }
 
                     HStack(spacing: 4) {
+                        AirIconButton(icon: "eye", title: L10n.t("预览大图", "Preview Full Image"), size: CGSize(width: 22, height: 22), iconSize: 12, action: onPreview)
                         Button(action: onTogglePinOpen) {
                             Image(systemName: item.isPinnedOpen ? "lock.circle.fill" : "lock.open.fill")
                                 .font(.system(size: item.isPinnedOpen ? 17 : 12.5))
@@ -532,14 +549,15 @@ private struct QuickOverlayPrimaryCardView: View {
 private struct DraggableThumbnailView: NSViewRepresentable {
     let image: CGImage
     let fileURL: URL
+    let onPreview: () -> Void
     let onDragDelivered: () -> Void
 
     func makeNSView(context: Context) -> DraggableImageNSView {
-        DraggableImageNSView(image: image, fileURL: fileURL, onDragDelivered: onDragDelivered)
+        DraggableImageNSView(image: image, fileURL: fileURL, onPreview: onPreview, onDragDelivered: onDragDelivered)
     }
 
     func updateNSView(_ nsView: DraggableImageNSView, context: Context) {
-        nsView.update(image: image, fileURL: fileURL, onDragDelivered: onDragDelivered)
+        nsView.update(image: image, fileURL: fileURL, onPreview: onPreview, onDragDelivered: onDragDelivered)
     }
 }
 
@@ -547,24 +565,28 @@ private struct DraggableThumbnailView: NSViewRepresentable {
 private final class DraggableImageNSView: NSView, NSDraggingSource {
     private var cgImage: CGImage
     private var fileURL: URL
+    private var onPreview: () -> Void
     private var onDragDelivered: () -> Void
     private var dragStart: CGPoint?
 
-    init(image: CGImage, fileURL: URL, onDragDelivered: @escaping () -> Void) {
+    init(image: CGImage, fileURL: URL, onPreview: @escaping () -> Void, onDragDelivered: @escaping () -> Void) {
         self.cgImage = image
         self.fileURL = fileURL
+        self.onPreview = onPreview
         self.onDragDelivered = onDragDelivered
         super.init(frame: .zero)
-        toolTip = L10n.t("拖动缩略图可直接发送到浏览器、聊天软件或终端", "Drag thumbnail directly into browsers, chat apps, Finder, or Terminal")
+        toolTip = L10n.t("拖动发送，点选后按空格预览", "Drag to send, or click and press Space to preview")
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { true }
 
-    func update(image: CGImage, fileURL: URL, onDragDelivered: @escaping () -> Void) {
+    func update(image: CGImage, fileURL: URL, onPreview: @escaping () -> Void, onDragDelivered: @escaping () -> Void) {
         self.cgImage = image
         self.fileURL = fileURL
+        self.onPreview = onPreview
         self.onDragDelivered = onDragDelivered
         needsDisplay = true
     }
@@ -583,6 +605,21 @@ private final class DraggableImageNSView: NSView, NSDraggingSource {
 
     override func mouseDown(with event: NSEvent) {
         dragStart = convert(event.locationInWindow, from: nil)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard dragStart != nil else { return }
+        dragStart = nil
+        window?.makeKey()
+        window?.makeFirstResponder(self)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+            onPreview()
+        } else {
+            super.keyDown(with: event)
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
