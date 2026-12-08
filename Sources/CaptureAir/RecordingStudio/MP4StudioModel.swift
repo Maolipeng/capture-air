@@ -13,7 +13,9 @@ final class MP4StudioModel {
     let height: Int
     let sourceAppName: String?
     let thumbnail: CGImage?
-    let player: AVPlayer
+    private let playback: MP4Playback
+    private let stepPreviews: RecordingStepPreviews
+    var player: AVPlayer { playback.player }
     let onSaveToLibrary: (URL, Int, Int, Double, CGImage?, String?) -> Void
 
     var trimStart: Double = 0
@@ -27,18 +29,12 @@ final class MP4StudioModel {
     var beautifyEnabled: Bool = false
     var beautifyBackground: BackgroundPreset = .ocean
     var markers: [StepMarker]
-    private(set) var stepImages: [UUID: CGImage] = [:]
-    private(set) var unavailableStepImages: Set<UUID> = []
+    var stepImages: [UUID: CGImage] { stepPreviews.images }
+    var unavailableStepImages: Set<UUID> { stepPreviews.unavailable }
     var guideTitle: String = L10n.t("操作步骤说明", "Step-by-Step Guide")
     var statusMessage: String?
     var isWorking = false
     var activeTab = 0 // 0 = 裁剪与演示美化, 1 = 图文步骤稿
-    @ObservationIgnored private var timeObserverToken: Any?
-    @ObservationIgnored private var lastSkippedCutEnd: Double = -1
-    @ObservationIgnored private var resolvedVideoSize: CGSize?
-    @ObservationIgnored private var previewedStepTimes: [UUID: Double] = [:]
-    @ObservationIgnored private var pendingStepPreviews: [StepMarker] = []
-    @ObservationIgnored private var stepPreviewTask: Task<Void, Never>?
 
     init(
         url: URL, duration: Double, width: Int, height: Int,
@@ -55,102 +51,26 @@ final class MP4StudioModel {
         self.clickEvents = clickEvents
         self.sourceAppName = sourceAppName
         self.thumbnail = thumbnail
-        self.player = AVPlayer(url: url)
+        playback = MP4Playback(
+            sourceURL: url, duration: self.duration, fallbackSize: CGSize(width: max(2, width), height: max(2, height))
+        )
+        stepPreviews = RecordingStepPreviews(sourceURL: url)
         self.onSaveToLibrary = onSaveToLibrary
 
-        installPlaybackObserver()
-        preloadVideoNaturalSize()
-    }
-
-    private func preloadVideoNaturalSize() {
-        let asset = AVURLAsset(url: sourceURL)
-        Task {
-            if let track = try? await asset.loadTracks(withMediaType: .video).first,
-               let size = try? await track.load(.naturalSize),
-               size.width >= 2, size.height >= 2 {
-                await MainActor.run { [weak self] in
-                    guard let self else { return }
-                    self.resolvedVideoSize = size
-                    if self.autoZoomEnabled || self.beautifyEnabled {
-                        self.refreshLivePreview()
-                    }
-                }
-            }
+        playback.renderOptions = { [weak self] in self?.currentRenderOptions }
+        playback.ensurePlaybackObserver()
+        playback.preloadVideoNaturalSize { [weak self] in
+            guard let self, autoZoomEnabled || beautifyEnabled else { return }
+            refreshLivePreview()
+        }
+        stepPreviews.currentTime = { [weak self] id in
+            self?.markers.first(where: { $0.id == id })?.effectiveTimeSeconds
         }
     }
 
-    func teardownPlaybackObserver() {
-        player.pause()
-        if let token = timeObserverToken {
-            player.removeTimeObserver(token)
-            timeObserverToken = nil
-        }
-    }
-
-    func ensurePlaybackObserver() {
-        if timeObserverToken == nil {
-            installPlaybackObserver()
-        }
-    }
-
-    private func installPlaybackObserver() {
-        let interval = CMTime(value: 1, timescale: 30)
-        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            MainActor.assumeIsolated {
-                self?.handlePlaybackTick(at: CMTimeGetSeconds(time))
-            }
-        }
-    }
-
-    private func handlePlaybackTick(at seconds: Double) {
-        guard player.rate > 0, seconds.isFinite else {
-            lastSkippedCutEnd = -1
-            return
-        }
-        if seconds < trimStart - 0.05 {
-            player.seek(to: CMTime(seconds: trimStart, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-            return
-        }
-        if seconds >= trimEnd - 0.03 && trimEnd < duration - 0.05 {
-            player.pause()
-            player.seek(to: CMTime(seconds: trimEnd, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-            return
-        }
-        for cut in cutRanges where seconds >= cut.startSeconds && seconds < cut.endSeconds - 0.03 {
-            if abs(lastSkippedCutEnd - cut.endSeconds) > 0.02 {
-                lastSkippedCutEnd = cut.endSeconds
-                let target = min(trimEnd, cut.endSeconds)
-                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-            }
-            return
-        }
-        lastSkippedCutEnd = -1
-    }
-
-    /// Applies the exact GPU auto-zoom & gradient beautify composition to the live `AVPlayerItem`
-    /// so playback and scrubbing reflect export output in real time.
-    func refreshLivePreview() {
-        guard let item = player.currentItem else { return }
-        let currentTime = player.currentTime()
-        let wasPlaying = player.rate > 0
-
-        let targetSize = resolvedVideoSize ?? CGSize(width: max(2, width), height: max(2, height))
-        let videoComp = MediaExporter.makeDemoVideoComposition(
-            for: item.asset,
-            naturalSize: targetSize,
-            clicks: clickEvents,
-            autoZoomEnabled: autoZoomEnabled,
-            autoZoomScale: CGFloat(autoZoomScale),
-            beautifyEnabled: beautifyEnabled,
-            beautifyBackground: beautifyBackground
-        )
-        item.videoComposition = videoComp
-
-        // Force AVPlayer to repaint the current paused frame immediately with the new composition.
-        if !wasPlaying, currentTime.isValid {
-            player.seek(to: currentTime, toleranceBefore: .zero, toleranceAfter: .zero)
-        }
-    }
+    func teardownPlaybackObserver() { playback.teardownPlaybackObserver() }
+    func ensurePlaybackObserver() { playback.ensurePlaybackObserver() }
+    func refreshLivePreview() { playback.refresh(currentRenderOptions) }
 
     var enabledClickCount: Int {
         clickEvents.filter(\.isEnabled).count
@@ -297,45 +217,11 @@ final class MP4StudioModel {
 
     func removeMarker(id: UUID) {
         markers.removeAll { $0.id == id }
-        stepImages.removeValue(forKey: id)
-        unavailableStepImages.remove(id)
-        pendingStepPreviews.removeAll { $0.id == id }
-        previewedStepTimes.removeValue(forKey: id)
+        stepPreviews.remove(id: id)
     }
 
-    func cancelStepPreviews() {
-        stepPreviewTask?.cancel()
-        stepPreviewTask = nil
-        pendingStepPreviews.removeAll()
-        previewedStepTimes.removeAll()
-        stepImages.removeAll()
-        unavailableStepImages.removeAll()
-    }
-
-    func requestStepPreview(for marker: StepMarker) {
-        guard previewedStepTimes[marker.id] != marker.effectiveTimeSeconds else { return }
-        pendingStepPreviews.removeAll { $0.id == marker.id }
-        pendingStepPreviews.append(marker)
-        unavailableStepImages.remove(marker.id)
-        guard stepPreviewTask == nil else { return }
-        stepPreviewTask = Task { [weak self] in
-            while let model = self, !model.pendingStepPreviews.isEmpty, !Task.isCancelled {
-                let next = model.pendingStepPreviews.removeFirst()
-                let time = next.effectiveTimeSeconds
-                let image = try? await MediaExporter.extractCrispFrame(
-                    from: model.sourceURL, around: time, maximumSize: CGSize(width: 360, height: 224)
-                )
-                guard !Task.isCancelled else { return }
-                if model.markers.first(where: { $0.id == next.id })?.effectiveTimeSeconds == time {
-                    model.previewedStepTimes[next.id] = time
-                    model.stepImages[next.id] = image
-                    if image == nil { model.unavailableStepImages.insert(next.id) }
-                }
-            }
-            guard !Task.isCancelled else { return }
-            self?.stepPreviewTask = nil
-        }
-    }
+    func cancelStepPreviews() { stepPreviews.cancel() }
+    func requestStepPreview(for marker: StepMarker) { stepPreviews.request(for: marker) }
 
     func copyMP4ToClipboard() {
         isWorking = true
@@ -343,25 +229,12 @@ final class MP4StudioModel {
         statusMessage = opts.needsVideoReencode
             ? L10n.t("正在 GPU 合成美化/运镜视频…", "Rendering beautified/zoomed video on GPU…")
             : L10n.t("正在准备复制视频…", "Preparing video for clipboard…")
-        let src = sourceURL
+        let output = MP4StudioExport(sourceURL: sourceURL, duration: duration, options: opts)
         let fileName = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Recording-{date}-{time}"), appName: sourceAppName) + ".mp4"
         let targetURL = FileManager.default.temporaryDirectory.appending(path: fileName)
         Task {
             do {
-                let needsExport = opts.needsVideoReencode
-                    || !opts.cutRanges.isEmpty
-                    || opts.trimStart > 0.05
-                    || (duration - opts.trimEnd) > 0.05
-                let readyURL: URL
-                if needsExport {
-                    readyURL = try await MediaExporter.exportDemoVideo(sourceURL: src, options: opts, to: targetURL)
-                } else {
-                    if FileManager.default.fileExists(atPath: targetURL.path) {
-                        try FileManager.default.removeItem(at: targetURL)
-                    }
-                    try FileManager.default.copyItem(at: src, to: targetURL)
-                    readyURL = targetURL
-                }
+                let readyURL = try await output.write(to: targetURL)
                 await MainActor.run {
                     let pb = NSPasteboard.general
                     pb.clearContents()
@@ -391,21 +264,10 @@ final class MP4StudioModel {
             self.statusMessage = opts.needsVideoReencode
                 ? L10n.t("正在 GPU 硬件合成演示视频…", "Rendering demo video on GPU…")
                 : L10n.t("正在无损裁剪导出 MP4…", "Exporting lossless trimmed MP4…")
-            let src = self.sourceURL
+            let output = MP4StudioExport(sourceURL: self.sourceURL, duration: self.duration, options: opts)
             Task {
                 do {
-                    let needsExport = opts.needsVideoReencode
-                        || !opts.cutRanges.isEmpty
-                        || opts.trimStart > 0.05
-                        || (self.duration - opts.trimEnd) > 0.05
-                    if needsExport {
-                        _ = try await MediaExporter.exportDemoVideo(sourceURL: src, options: opts, to: dest)
-                    } else {
-                        if FileManager.default.fileExists(atPath: dest.path) {
-                            try FileManager.default.removeItem(at: dest)
-                        }
-                        try FileManager.default.copyItem(at: src, to: dest)
-                    }
+                    _ = try await output.write(to: dest)
                     await MainActor.run {
                         self.isWorking = false
                         self.statusMessage = L10n.t("已导出：\(dest.lastPathComponent)", "Exported: \(dest.lastPathComponent)")
