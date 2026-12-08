@@ -172,6 +172,9 @@ final class AppPreferences {
     var recordShowKeystrokes: Bool {
         didSet { defaults.set(recordShowKeystrokes, forKey: "recordShowKeystrokes") }
     }
+    var recordShowWebcam: Bool {
+        didSet { defaults.set(recordShowWebcam, forKey: "recordShowWebcam") }
+    }
     var recordHideDesktopIcons: Bool {
         didSet { defaults.set(recordHideDesktopIcons, forKey: "recordHideDesktopIcons") }
     }
@@ -239,6 +242,7 @@ final class AppPreferences {
         recordShowClickRipple = defaults.bool(forKey: "recordShowClickRipple")
         recordShowMouseTrail = defaults.bool(forKey: "recordShowMouseTrail")
         recordShowKeystrokes = defaults.bool(forKey: "recordShowKeystrokes")
+        recordShowWebcam = defaults.bool(forKey: "recordShowWebcam")
         recordHideDesktopIcons = defaults.bool(forKey: "recordHideDesktopIcons")
         recordCountdownSeconds = defaults.object(forKey: "recordCountdownSeconds") as? Int ?? 3
         toolColors = defaults.dictionary(forKey: "annotationToolColorsV1") as? [String: String] ?? [:]

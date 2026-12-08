@@ -52,6 +52,7 @@ final class LibraryViewModel {
     var onCopyImage: ((CGImage) -> Void)?
     var onCopyText: ((String) -> Void)?
     var onOpenEditor: ((CGImage, CGFloat, String?) -> Void)?
+    var onOpenEditableDocument: ((ImageDocument, UUID) -> Void)?
     var onPinImage: ((CGImage, CGFloat) -> Void)?
     var onRecognizeImage: ((CGImage, UUID?) -> Void)?
     var onSaveCollage: ((CGImage) -> Void)?
@@ -320,6 +321,17 @@ final class LibraryViewModel {
 
     func loadImage(for asset: LibraryAsset) -> CGImage? {
         try? ImageDocument.loadNormalizedImage(from: store.assetURL(for: asset))
+    }
+
+    func openAssetInEditor(_ asset: LibraryAsset) {
+        if let doc = store.loadEditableDocument(forAssetID: asset.id) {
+            onOpenEditableDocument?(doc, asset.id)
+            statusMessage = "已恢复原始底图与可编辑标注图层"
+            return
+        }
+        if let img = loadImage(for: asset) {
+            onOpenEditor?(img, 2.0, asset.sourceApp)
+        }
     }
 
     func loadThumbnail(for asset: LibraryAsset) -> NSImage? {
@@ -948,9 +960,7 @@ private struct LibraryRootView: View {
                             .controlSize(.small)
                         } else {
                             Button("编辑") {
-                                if let img = vm.loadImage(for: asset) {
-                                    vm.onOpenEditor?(img, 2.0, asset.sourceApp)
-                                }
+                                vm.openAssetInEditor(asset)
                             }
                             .controlSize(.small)
                             Button("复制") {
@@ -1067,6 +1077,19 @@ private struct HistoryAssetCard: View {
                             .opacity(selected || hovered ? 1 : 0.01)
                         }
                         Spacer()
+                        if asset.kind != .recording && vm.store.hasEditableDocument(forAssetID: asset.id) {
+                            HStack(spacing: 3) {
+                                Image(systemName: "square.stack.3d.up.fill")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                Text("可复改")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(AirTheme.glacialBlue.opacity(0.88), in: Capsule())
+                            .help("保留原始底图与矢量标注，可重新打开修改或删除标注")
+                        }
                         Text(asset.kind.title)
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.white)
@@ -1094,8 +1117,10 @@ private struct HistoryAssetCard: View {
                                     NSWorkspace.shared.activateFileViewerSelecting([vm.store.assetURL(for: asset)])
                                 }
                             } else {
-                                overlayIcon("slider.horizontal.3", help: "编辑") {
-                                    if let img = vm.loadImage(for: asset) { vm.onOpenEditor?(img, 2.0, asset.sourceApp) }
+                                let hasEditable = vm.store.hasEditableDocument(forAssetID: asset.id)
+                                overlayIcon(hasEditable ? "square.stack.3d.up" : "slider.horizontal.3",
+                                            help: hasEditable ? "继续编辑标注（非破坏性）" : "编辑") {
+                                    vm.openAssetInEditor(asset)
                                 }
                                 overlayIcon("doc.on.doc", help: "复制") {
                                     if let img = vm.loadImage(for: asset) {
@@ -1171,6 +1196,12 @@ private struct HistoryAssetCard: View {
                     ForEach(openKits) { kit in
                         Button(kit.name) { vm.addHistoryAsset(asset, toKit: kit.id) }
                     }
+                }
+                Divider()
+            }
+            if asset.kind != .recording {
+                Button(vm.store.hasEditableDocument(forAssetID: asset.id) ? "继续编辑标注（非破坏性）" : "在编辑器中打开") {
+                    vm.openAssetInEditor(asset)
                 }
                 Divider()
             }

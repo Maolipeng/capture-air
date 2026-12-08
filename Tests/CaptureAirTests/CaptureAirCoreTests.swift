@@ -1172,6 +1172,126 @@ final class CaptureAirCoreTests: XCTestCase {
         )
     }
 
+    func testVideoTimelineSlicerMergesMidClipCutsAndRemapsClickEvents() {
+        let cuts = [
+            VideoCutRange(startSeconds: 3.0, endSeconds: 5.0),
+            VideoCutRange(startSeconds: 4.5, endSeconds: 6.0), // overlaps previous -> merged to [3.0, 6.0]
+            VideoCutRange(startSeconds: 8.0, endSeconds: 9.0)
+        ]
+        let kept = VideoTimelineSlicer.keptSegments(trimStart: 1.0, trimEnd: 11.0, cutRanges: cuts)
+        XCTAssertEqual(kept.count, 3)
+        XCTAssertEqual(kept[0].lowerBound, 1.0, accuracy: 0.001)
+        XCTAssertEqual(kept[0].upperBound, 3.0, accuracy: 0.001)
+        XCTAssertEqual(kept[1].lowerBound, 6.0, accuracy: 0.001)
+        XCTAssertEqual(kept[1].upperBound, 8.0, accuracy: 0.001)
+        XCTAssertEqual(kept[2].lowerBound, 9.0, accuracy: 0.001)
+        XCTAssertEqual(kept[2].upperBound, 11.0, accuracy: 0.001)
+
+        let clicks = [
+            RecordedClickEvent(timestamp: 0.5, normalizedX: 0.1, normalizedY: 0.1),  // trimmed out
+            RecordedClickEvent(timestamp: 2.0, normalizedX: 0.3, normalizedY: 0.4),  // maps to 1.0s
+            RecordedClickEvent(timestamp: 4.0, normalizedX: 0.5, normalizedY: 0.5),  // inside cut [3,6] -> dropped
+            RecordedClickEvent(timestamp: 7.0, normalizedX: 0.7, normalizedY: 0.2),  // maps to 2.0 + 1.0 = 3.0s
+            RecordedClickEvent(timestamp: 10.5, normalizedX: 0.8, normalizedY: 0.9)  // maps to 2.0 + 2.0 + 1.5 = 5.5s
+        ]
+        let remapped = VideoTimelineSlicer.remapClickEvents(clicks, keptSegments: kept)
+        XCTAssertEqual(remapped.count, 3)
+        XCTAssertEqual(remapped[0].timestamp, 1.0, accuracy: 0.001)
+        XCTAssertEqual(remapped[1].timestamp, 3.0, accuracy: 0.001)
+        XCTAssertEqual(remapped[2].timestamp, 5.5, accuracy: 0.001)
+        XCTAssertEqual(remapped[2].normalizedX, 0.8, accuracy: 0.001)
+    }
+
+    func testVideoZoomCurveSmoothlyZoomsAroundClicksAndReturnsNeutral() {
+        let clicks = [RecordedClickEvent(timestamp: 4.0, normalizedX: 0.25, normalizedY: 0.75)]
+        // Far before click -> neutral 1.0
+        let before = VideoZoomCurve.evaluate(at: 1.0, clicks: clicks, maxScale: 1.65)
+        XCTAssertEqual(before.scale, 1.0, accuracy: 0.001)
+
+        // At click peak -> reaches maxScale centered on click
+        let atClick = VideoZoomCurve.evaluate(at: 4.3, clicks: clicks, maxScale: 1.65)
+        XCTAssertEqual(atClick.scale, 1.65, accuracy: 0.01)
+        XCTAssertEqual(atClick.centerX, 0.25, accuracy: 0.01)
+        XCTAssertEqual(atClick.centerY, 0.75, accuracy: 0.01)
+
+        // Mid-ramp-in -> strictly between 1.0 and 1.65
+        let rampIn = VideoZoomCurve.evaluate(at: 4.0, clicks: clicks, maxScale: 1.65)
+        XCTAssertGreaterThan(rampIn.scale, 1.0)
+        XCTAssertLessThan(rampIn.scale, 1.65)
+
+        // Far after click -> back to neutral 1.0
+        let after = VideoZoomCurve.evaluate(at: 8.0, clicks: clicks, maxScale: 1.65)
+        XCTAssertEqual(after.scale, 1.0, accuracy: 0.001)
+    }
+
+    func testLibraryStoreNonDestructiveEditableDocumentRoundTripAndCleanup() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "capture-air-editable-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LibraryStore(rootDirectory: root, reconcileOnInit: false)
+
+        let fullImg = try makeTwoToneImage(width: 400, height: 300)
+        var doc = ImageDocument(
+            sourceImage: fullImg,
+            sourceScale: 2.0,
+            sourceAppName: "Xcode",
+            cropRect: CGRect(x: 100, y: 50, width: 200, height: 150)
+        )
+        doc.appendLayer(AnnotationLayer(
+            shape: .arrow(start: CGPoint(x: 120, y: 80), tip: CGPoint(x: 240, y: 140)),
+            color: .red,
+            strokeWidth: 6
+        ))
+        doc.mutate { $0.beautify.enabled = true; $0.beautify.background = .sunset }
+        XCTAssertTrue(doc.hasNonDestructiveEdits)
+
+        let flat = try makeSolidImage(width: 200, height: 150, r: 0.5, g: 0.5, b: 0.5)
+        let asset = try store.recordImageAsset(image: flat, kind: .screenshot, title: "Xcode标注", sourceApp: "Xcode")
+        try store.saveEditableDocument(doc, forAssetID: asset.id)
+        XCTAssertTrue(store.hasEditableDocument(forAssetID: asset.id))
+
+        let reloaded = try XCTUnwrap(store.loadEditableDocument(forAssetID: asset.id))
+        // Compacted to cropRect (200x150) and arrow coordinates rebased by (-100, -50).
+        XCTAssertEqual(reloaded.sourceImage.width, 200)
+        XCTAssertEqual(reloaded.sourceImage.height, 150)
+        XCTAssertEqual(reloaded.sourceAppName, "Xcode")
+        XCTAssertTrue(reloaded.state.beautify.enabled)
+        XCTAssertEqual(reloaded.state.beautify.background, .sunset)
+        XCTAssertEqual(reloaded.state.layers.count, 1)
+        if case .arrow(let s, let t) = reloaded.state.layers[0].shape {
+            XCTAssertEqual(s.x, 20, accuracy: 0.5)
+            XCTAssertEqual(s.y, 30, accuracy: 0.5)
+            XCTAssertEqual(t.x, 140, accuracy: 0.5)
+            XCTAssertEqual(t.y, 90, accuracy: 0.5)
+        } else {
+            XCTFail("Expected arrow layer to survive non-destructive reload")
+        }
+
+        // Deleting asset must also remove sidecar editable files.
+        try store.deleteAsset(id: asset.id, forceRemoveFromStash: true)
+        XCTAssertFalse(store.hasEditableDocument(forAssetID: asset.id))
+    }
+
+    func testPixelSpacingScannerDetectsExactFourWayEdges() throws {
+        // 200x160 image: blue background with a centered white box at x=[50, 150), y=[40, 120)
+        let img = try makeTwoToneImage(width: 200, height: 160)
+
+        // Probe inside the white box at (100, 80):
+        // Left edge at x=49 -> left=51; right edge at x=150 -> right=50
+        // Top edge at y=39 -> top=41; bottom edge at y=120 -> bottom=40
+        let inner = try XCTUnwrap(PixelSpacingScanner.measureCrosshair(in: img, at: CGPoint(x: 100, y: 80)))
+        XCTAssertEqual(inner.left, 51)
+        XCTAssertEqual(inner.right, 50)
+        XCTAssertEqual(inner.top, 41)
+        XCTAssertEqual(inner.bottom, 40)
+        XCTAssertEqual(inner.horizontalSpan, 101)
+        XCTAssertEqual(inner.verticalSpan, 81)
+
+        // Probe in the left blue margin at (20, 80): left hits image border (20), right hits white box at x=50 (30)
+        let margin = try XCTUnwrap(PixelSpacingScanner.measureCrosshair(in: img, at: CGPoint(x: 20, y: 80)))
+        XCTAssertEqual(margin.left, 20)
+        XCTAssertEqual(margin.right, 30)
+    }
+
     private func sampleRGB(in image: CGImage, x: Int, y: Int) throws -> (r: UInt8, g: UInt8, b: UInt8) {
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         var pixel = [UInt8](repeating: 0, count: 4)

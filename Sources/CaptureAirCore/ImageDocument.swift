@@ -766,6 +766,58 @@ public struct ImageDocument {
         self.state = State(cropRect: initialCrop.isEmpty ? full : initialCrop, layers: layers)
     }
 
+    public init(
+        id: UUID = UUID(),
+        sourceImage: CGImage,
+        sourceScale: CGFloat = 2.0,
+        sourceAppName: String? = nil,
+        sourceAppVersion: String? = nil,
+        state: State
+    ) {
+        self.id = id
+        self.sourceImage = sourceImage
+        self.sourceScale = max(1, sourceScale)
+        self.sourceAppName = sourceAppName
+        self.sourceAppVersion = sourceAppVersion
+        let full = CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height)
+        var sanitized = state
+        let clampedCrop = sanitized.cropRect.intersection(full)
+        sanitized.cropRect = clampedCrop.isEmpty ? full : clampedCrop
+        self.state = sanitized
+    }
+
+    /// True when the document has annotations, redactions, beautify, watermark, retro, or rotation
+    /// that would be baked into a flat export and therefore benefit from non-destructive sidecar persistence.
+    public var hasNonDestructiveEdits: Bool {
+        !state.layers.isEmpty
+            || state.beautify.enabled
+            || state.watermark.enabled
+            || state.retro.enabled
+            || state.quarterTurns != 0
+    }
+
+    /// Produces a compact copy cropped to `state.cropRect` with all annotation layers rebased to `(0, 0)`,
+    /// avoiding storing full-display 5K backdrops when persisting a small region screenshot.
+    public func compactedForPersistence() -> ImageDocument {
+        let pixelCrop = state.cropRect.integral.intersection(fullBounds)
+        guard !pixelCrop.isEmpty,
+              pixelCrop != fullBounds,
+              let cropped = sourceImage.cropping(to: pixelCrop) else {
+            return self
+        }
+        var nextState = state
+        nextState.cropRect = CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height)
+        nextState.layers = state.layers.map { $0.translated(dx: -pixelCrop.minX, dy: -pixelCrop.minY) }
+        return ImageDocument(
+            id: id,
+            sourceImage: cropped,
+            sourceScale: sourceScale,
+            sourceAppName: sourceAppName,
+            sourceAppVersion: sourceAppVersion,
+            state: nextState
+        )
+    }
+
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
     public var fullBounds: CGRect { CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height) }

@@ -589,6 +589,9 @@ struct CaptureSettings: View {
                 Toggle("默认显示快捷键按键提示（仅组合键与功能键）", isOn: $preferences.recordShowKeystrokes)
                     .font(AirType.rowTitle)
                 Divider()
+                Toggle("默认开启摄像头圆形画中画", isOn: $preferences.recordShowWebcam)
+                    .font(AirType.rowTitle)
+                Divider()
                 Toggle("录制期间自动隐藏桌面图标（停录自动恢复）", isOn: $preferences.recordHideDesktopIcons)
                     .font(AirType.rowTitle)
             }

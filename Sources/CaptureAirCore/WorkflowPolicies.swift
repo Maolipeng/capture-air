@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Pure state transition logic for crash-safe temporary hiding of macOS Finder desktop icons.
@@ -155,5 +156,139 @@ public enum KeystrokeFormatter {
         case 111: return "F12"
         default: return nil
         }
+    }
+}
+
+/// Four-way pixel distances from a cursor point to the nearest visual edges (Shottr-style auto-spacing).
+public struct CrosshairSpacing: Equatable, Sendable {
+    public let origin: CGPoint
+    public let left: Int
+    public let right: Int
+    public let top: Int
+    public let bottom: Int
+
+    public init(origin: CGPoint, left: Int, right: Int, top: Int, bottom: Int) {
+        self.origin = origin
+        self.left = left
+        self.right = right
+        self.top = top
+        self.bottom = bottom
+    }
+
+    public var horizontalSpan: Int { left + right }
+    public var verticalSpan: Int { top + bottom }
+
+    public var formattedCopyString: String {
+        "宽 \(horizontalSpan) px（左 \(left) + 右 \(right)）· 高 \(verticalSpan) px（上 \(top) + 下 \(bottom)）"
+    }
+}
+
+/// Zero-allocation fast edge raycaster along cardinal axes for instant pixel-spacing inspection.
+public enum PixelSpacingScanner {
+    /// Scans left, right, up, and down from `pixelPoint` (top-left origin) until a pixel's max channel
+    /// difference from the seed pixel exceeds `edgeTolerance`.
+    public static func measureCrosshair(
+        in image: CGImage,
+        at pixelPoint: CGPoint,
+        edgeTolerance: Int = 22,
+        maxScanDistance: Int = 2400
+    ) -> CrosshairSpacing? {
+        let width = image.width
+        let height = image.height
+        guard width >= 2, height >= 2 else { return nil }
+
+        let px = Int(pixelPoint.x.rounded(.down))
+        let py = Int(pixelPoint.y.rounded(.down))
+        guard px >= 0, px < width, py >= 0, py < height else { return nil }
+
+        let bpc = image.bitsPerComponent
+        let bpp = image.bitsPerPixel
+        let bytesPerPixel = bpp / 8
+        let bytesPerRow = image.bytesPerRow
+        guard bpc == 8,
+              (bytesPerPixel == 4 || bytesPerPixel == 3),
+              bytesPerRow >= width * bytesPerPixel,
+              let data = image.dataProvider?.data,
+              CFDataGetLength(data) >= height * bytesPerRow,
+              let ptr = CFDataGetBytePtr(data) else {
+            return nil
+        }
+
+        let seedOffset = py * bytesPerRow + px * bytesPerPixel
+        let s0 = Int(ptr[seedOffset])
+        let s1 = Int(ptr[seedOffset + 1])
+        let s2 = Int(ptr[seedOffset + 2])
+        let s3 = bytesPerPixel == 4 ? Int(ptr[seedOffset + 3]) : 255
+        let tol = max(1, edgeTolerance)
+
+        @inline(__always)
+        func isEdge(x: Int, y: Int) -> Bool {
+            let off = y * bytesPerRow + x * bytesPerPixel
+            if abs(Int(ptr[off]) - s0) > tol { return true }
+            if abs(Int(ptr[off + 1]) - s1) > tol { return true }
+            if abs(Int(ptr[off + 2]) - s2) > tol { return true }
+            if bytesPerPixel == 4 && abs(Int(ptr[off + 3]) - s3) > tol { return true }
+            return false
+        }
+
+        let minX = max(0, px - maxScanDistance)
+        var leftDist = px - minX
+        if px > minX {
+            var x = px - 1
+            while x >= minX {
+                if isEdge(x: x, y: py) {
+                    leftDist = px - x
+                    break
+                }
+                x -= 1
+            }
+        }
+
+        let maxX = min(width - 1, px + maxScanDistance)
+        var rightDist = maxX - px
+        if px < maxX {
+            var x = px + 1
+            while x <= maxX {
+                if isEdge(x: x, y: py) {
+                    rightDist = x - px
+                    break
+                }
+                x += 1
+            }
+        }
+
+        let minY = max(0, py - maxScanDistance)
+        var topDist = py - minY
+        if py > minY {
+            var y = py - 1
+            while y >= minY {
+                if isEdge(x: px, y: y) {
+                    topDist = py - y
+                    break
+                }
+                y -= 1
+            }
+        }
+
+        let maxY = min(height - 1, py + maxScanDistance)
+        var bottomDist = maxY - py
+        if py < maxY {
+            var y = py + 1
+            while y <= maxY {
+                if isEdge(x: px, y: y) {
+                    bottomDist = y - py
+                    break
+                }
+                y += 1
+            }
+        }
+
+        return CrosshairSpacing(
+            origin: CGPoint(x: px, y: py),
+            left: leftDist,
+            right: rightDist,
+            top: topDist,
+            bottom: bottomDist
+        )
     }
 }

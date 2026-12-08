@@ -557,11 +557,92 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
             let label = String(format: "ΔX %d px · ΔY %d px · 距离 %.1f px", dx, dy, dist)
             drawBadge(label, x: (start.x + end.x) / 2, y: max(topBadgeY, min(start.y, end.y) - 30), centered: true)
+            if let pt = mousePosition {
+                drawMagnifier(at: pt, in: context, subtitle: nil)
+            }
+            drawBadge("拖动测量像素距离 · ⌘C 复制数值 · Esc 取消", x: bounds.midX, y: topBadgeY, centered: true)
+            return
         }
+
+        // Shottr-style automatic 4-way crosshair spacing to nearest UI edges when hovering.
+        var summaryBadge = "悬停自动探测边缘间距 · 拖动自定义测距 · 方向键微调 · ⌘C 复制 · Esc 取消"
         if let pt = mousePosition {
+            let pixelPt = toPixel(pt)
+            if let spacing = PixelSpacingScanner.measureCrosshair(in: document.sourceImage, at: pixelPt) {
+                let leftX = pt.x - CGFloat(spacing.left) / scaleX
+                let rightX = pt.x + CGFloat(spacing.right) / scaleX
+                let topY = pt.y - CGFloat(spacing.top) / scaleY
+                let bottomY = pt.y + CGFloat(spacing.bottom) / scaleY
+
+                let hColor = NSColor(srgbRed: 1.0, green: 0.34, blue: 0.30, alpha: 0.94)
+                let vColor = NSColor(srgbRed: 0.14, green: 0.72, blue: 1.0, alpha: 0.94)
+
+                context.saveGState()
+                context.setLineWidth(1.5)
+                // Horizontal laser + end ticks
+                context.setStrokeColor(hColor.cgColor)
+                context.move(to: CGPoint(x: leftX, y: pt.y))
+                context.addLine(to: CGPoint(x: rightX, y: pt.y))
+                context.move(to: CGPoint(x: leftX, y: pt.y - 5))
+                context.addLine(to: CGPoint(x: leftX, y: pt.y + 5))
+                context.move(to: CGPoint(x: rightX, y: pt.y - 5))
+                context.addLine(to: CGPoint(x: rightX, y: pt.y + 5))
+                context.strokePath()
+
+                // Vertical laser + end ticks
+                context.setStrokeColor(vColor.cgColor)
+                context.move(to: CGPoint(x: pt.x, y: topY))
+                context.addLine(to: CGPoint(x: pt.x, y: bottomY))
+                context.move(to: CGPoint(x: pt.x - 5, y: topY))
+                context.addLine(to: CGPoint(x: pt.x + 5, y: topY))
+                context.move(to: CGPoint(x: pt.x - 5, y: bottomY))
+                context.addLine(to: CGPoint(x: pt.x + 5, y: bottomY))
+                context.strokePath()
+
+                // Center anchor dot
+                NSColor.white.setFill()
+                NSBezierPath(ovalIn: CGRect(x: pt.x - 3, y: pt.y - 3, width: 6, height: 6)).fill()
+                context.restoreGState()
+
+                if pt.x - leftX >= 34 {
+                    drawMicroMeasurePill("\(spacing.left)", center: CGPoint(x: (pt.x + leftX) / 2, y: pt.y - 13), accent: hColor)
+                }
+                if rightX - pt.x >= 34 {
+                    drawMicroMeasurePill("\(spacing.right)", center: CGPoint(x: (pt.x + rightX) / 2, y: pt.y - 13), accent: hColor)
+                }
+                if pt.y - topY >= 30 {
+                    drawMicroMeasurePill("\(spacing.top)", center: CGPoint(x: pt.x + 22, y: (pt.y + topY) / 2), accent: vColor)
+                }
+                if bottomY - pt.y >= 30 {
+                    drawMicroMeasurePill("\(spacing.bottom)", center: CGPoint(x: pt.x + 22, y: (pt.y + bottomY) / 2), accent: vColor)
+                }
+
+                summaryBadge = "\(spacing.formattedCopyString) · 拖动测距 · ⌘C 复制 · Esc 取消"
+            }
             drawMagnifier(at: pt, in: context, subtitle: nil)
         }
-        drawBadge("拖动测量像素距离 · ⌘C 复制数值 · Esc 取消", x: bounds.midX, y: topBadgeY, centered: true)
+        drawBadge(summaryBadge, x: bounds.midX, y: topBadgeY, centered: true)
+    }
+
+    private func drawMicroMeasurePill(_ text: String, center: CGPoint, accent: NSColor) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .bold),
+            .foregroundColor: NSColor.white
+        ]
+        let ns = text as NSString
+        let size = ns.size(withAttributes: attrs)
+        let w = size.width + 10
+        let h = size.height + 4
+        let rect = CGRect(
+            x: max(6, min(bounds.maxX - w - 6, center.x - w / 2)),
+            y: max(6, min(bounds.maxY - h - 6, center.y - h / 2)),
+            width: w,
+            height: h
+        )
+        let pill = NSBezierPath(roundedRect: rect, xRadius: h / 2, yRadius: h / 2)
+        accent.withAlphaComponent(0.92).setFill()
+        pill.fill()
+        ns.draw(at: CGPoint(x: rect.minX + 5, y: rect.minY + 2), withAttributes: attrs)
     }
 
     private func drawMagnifier(at point: CGPoint, in context: CGContext, subtitle: String?, swatch: NSColor? = nil) {
@@ -964,7 +1045,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         if [123, 124, 125, 126].contains(event.keyCode) {
             let dx: CGFloat = event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
             let dy: CGFloat = event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
-            if stage == .colorPicking {
+            if stage == .colorPicking || (stage == .measuring && measureStart == nil) {
                 let current = mousePosition ?? CGPoint(x: bounds.midX, y: bounds.midY)
                 mousePosition = bounds.clampedPoint(CGPoint(x: current.x + dx / scaleX, y: current.y + dy / scaleY))
                 needsDisplay = true
@@ -1006,15 +1087,21 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let key = event.charactersIgnoringModifiers?.lowercased()
 
-        if stage == .measuring, mods == .command, key == "c",
-           let start = measureStart, let end = measureEnd {
-            let p1 = toPixel(start)
-            let p2 = toPixel(end)
-            let dx = abs(Int((p2.x - p1.x).rounded()))
-            let dy = abs(Int((p2.y - p1.y).rounded()))
-            let dist = hypot(p2.x - p1.x, p2.y - p1.y)
-            onMeasureCopied?(String(format: "ΔX: %d px, ΔY: %d px, 距离: %.1f px", dx, dy, dist))
-            return true
+        if stage == .measuring, mods == .command, key == "c" {
+            if let start = measureStart, let end = measureEnd {
+                let p1 = toPixel(start)
+                let p2 = toPixel(end)
+                let dx = abs(Int((p2.x - p1.x).rounded()))
+                let dy = abs(Int((p2.y - p1.y).rounded()))
+                let dist = hypot(p2.x - p1.x, p2.y - p1.y)
+                onMeasureCopied?(String(format: "ΔX: %d px, ΔY: %d px, 距离: %.1f px", dx, dy, dist))
+                return true
+            }
+            if let pt = mousePosition,
+               let spacing = PixelSpacingScanner.measureCrosshair(in: document.sourceImage, at: toPixel(pt)) {
+                onMeasureCopied?(spacing.formattedCopyString)
+                return true
+            }
         }
 
         guard stage == .editing, !editingText else { return false }

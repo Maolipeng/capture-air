@@ -15,15 +15,16 @@ final class RecordingStudioWindowManager: NSObject, NSWindowDelegate {
         let id = UUID()
         let win: NSWindow
         switch media.payload {
-        case .mp4(let url, let duration, let width, let height, let markers):
+        case .mp4(let url, let duration, let width, let height, let markers, let clickEvents):
             let model = MP4StudioModel(
                 url: url, duration: duration, width: width, height: height,
-                markers: markers, sourceAppName: media.sourceAppName, thumbnail: media.thumbnail,
+                markers: markers, clickEvents: clickEvents,
+                sourceAppName: media.sourceAppName, thumbnail: media.thumbnail,
                 onSaveToLibrary: onSaveToLibrary
             )
             win = NSWindow(contentViewController: NSHostingController(rootView: MP4StudioView(model: model)))
             win.title = "拾屏 · 录屏交付（\(width) × \(height)）"
-            win.setContentSize(NSSize(width: 980, height: 640))
+            win.setContentSize(NSSize(width: 1020, height: 700))
 
         case .gif(let frames, let width, let height):
             let model = GIFStudioModel(frames: frames, width: width, height: height)
@@ -64,16 +65,24 @@ final class MP4StudioModel {
 
     var trimStart: Double = 0
     var trimEnd: Double
+    var cutRanges: [VideoCutRange] = []
+    var pendingCutStart: Double?
+    let clickEvents: [RecordedClickEvent]
+    var autoZoomEnabled: Bool = false
+    var autoZoomScale: Double = 1.65
+    var beautifyEnabled: Bool = false
+    var beautifyBackground: BackgroundPreset = .ocean
     var markers: [StepMarker]
     var stepImages: [UUID: CGImage] = [:]
     var guideTitle: String = "操作步骤说明"
     var statusMessage: String?
     var isWorking = false
-    var activeTab = 0 // 0 = 裁剪与交付, 1 = 图文步骤稿
+    var activeTab = 0 // 0 = 裁剪与演示美化, 1 = 图文步骤稿
 
     init(
         url: URL, duration: Double, width: Int, height: Int,
-        markers: [StepMarker], sourceAppName: String?, thumbnail: CGImage?,
+        markers: [StepMarker], clickEvents: [RecordedClickEvent],
+        sourceAppName: String?, thumbnail: CGImage?,
         onSaveToLibrary: @escaping (URL, Int, Int, Double, CGImage?, String?) -> Void
     ) {
         self.sourceURL = url
@@ -82,12 +91,55 @@ final class MP4StudioModel {
         self.width = width
         self.height = height
         self.markers = markers
+        self.clickEvents = clickEvents
         self.sourceAppName = sourceAppName
         self.thumbnail = thumbnail
         self.player = AVPlayer(url: url)
         self.onSaveToLibrary = onSaveToLibrary
 
         refreshAllMarkerFrames()
+    }
+
+    var currentRenderOptions: VideoDemoRenderOptions {
+        VideoDemoRenderOptions(
+            trimStart: trimStart,
+            trimEnd: trimEnd,
+            cutRanges: cutRanges,
+            clickEvents: clickEvents,
+            autoZoomEnabled: autoZoomEnabled,
+            autoZoomScale: CGFloat(autoZoomScale),
+            beautifyEnabled: beautifyEnabled,
+            beautifyBackground: beautifyBackground
+        )
+    }
+
+    func markCutPointAtPlayhead() {
+        let t = min(max(trimStart, CMTimeGetSeconds(player.currentTime())), trimEnd)
+        if let start = pendingCutStart {
+            if abs(t - start) >= 0.2 {
+                cutRanges.append(VideoCutRange(startSeconds: start, endSeconds: t))
+                cutRanges.sort { $0.startSeconds < $1.startSeconds }
+                statusMessage = "已标记挖剪片段（共 \(cutRanges.count) 段）"
+            }
+            pendingCutStart = nil
+        } else {
+            pendingCutStart = t
+            statusMessage = "已定挖剪起点 \(MediaExporter.formatShortTime(t))，播放到终点后再点一次确认"
+        }
+    }
+
+    func cutTwoSecondsAtPlayhead() {
+        let t = min(max(trimStart, CMTimeGetSeconds(player.currentTime())), max(trimStart, trimEnd - 0.3))
+        let end = min(trimEnd, t + 2.0)
+        guard end - t >= 0.2 else { return }
+        cutRanges.append(VideoCutRange(startSeconds: t, endSeconds: end))
+        cutRanges.sort { $0.startSeconds < $1.startSeconds }
+        pendingCutStart = nil
+        statusMessage = "已挖剪 \(MediaExporter.formatShortTime(t)) – \(MediaExporter.formatShortTime(end))"
+    }
+
+    func removeCutRange(id: UUID) {
+        cutRanges.removeAll { $0.id == id }
     }
 
     func addMarkerAtCurrentPlayback() {
@@ -130,18 +182,20 @@ final class MP4StudioModel {
 
     func copyMP4ToClipboard() {
         isWorking = true
-        statusMessage = "正在准备复制视频…"
-        let start = trimStart
-        let end = trimEnd
+        let opts = currentRenderOptions
+        statusMessage = opts.needsVideoReencode ? "正在 GPU 合成美化/运镜视频…" : "正在准备复制视频…"
         let src = sourceURL
         let fileName = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: sourceAppName) + ".mp4"
         let targetURL = FileManager.default.temporaryDirectory.appending(path: fileName)
         Task {
             do {
-                let needsTrim = start > 0.05 || (duration - end) > 0.05
+                let needsExport = opts.needsVideoReencode
+                    || !opts.cutRanges.isEmpty
+                    || opts.trimStart > 0.05
+                    || (duration - opts.trimEnd) > 0.05
                 let readyURL: URL
-                if needsTrim {
-                    readyURL = try await MediaExporter.trimVideo(sourceURL: src, startSeconds: start, endSeconds: end, to: targetURL)
+                if needsExport {
+                    readyURL = try await MediaExporter.exportDemoVideo(sourceURL: src, options: opts, to: targetURL)
                 } else {
                     if FileManager.default.fileExists(atPath: targetURL.path) {
                         try FileManager.default.removeItem(at: targetURL)
@@ -173,16 +227,18 @@ final class MP4StudioModel {
         panel.nameFieldStringValue = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: sourceAppName) + ".mp4"
         AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let dest = panel.url else { return }
+            let opts = self.currentRenderOptions
             self.isWorking = true
-            self.statusMessage = "正在无损裁剪导出 MP4…"
-            let start = self.trimStart
-            let end = self.trimEnd
+            self.statusMessage = opts.needsVideoReencode ? "正在 GPU 硬件合成演示视频…" : "正在无损裁剪导出 MP4…"
             let src = self.sourceURL
             Task {
                 do {
-                    let needsTrim = start > 0.05 || (self.duration - end) > 0.05
-                    if needsTrim {
-                        _ = try await MediaExporter.trimVideo(sourceURL: src, startSeconds: start, endSeconds: end, to: dest)
+                    let needsExport = opts.needsVideoReencode
+                        || !opts.cutRanges.isEmpty
+                        || opts.trimStart > 0.05
+                        || (self.duration - opts.trimEnd) > 0.05
+                    if needsExport {
+                        _ = try await MediaExporter.exportDemoVideo(sourceURL: src, options: opts, to: dest)
                     } else {
                         if FileManager.default.fileExists(atPath: dest.path) {
                             try FileManager.default.removeItem(at: dest)
@@ -314,44 +370,148 @@ private struct MP4StudioView: View {
     }
 
     private var trimAndPreviewTab: some View {
-        VStack(spacing: 12) {
-            NativeVideoPlayerView(player: model.player)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .onDisappear { model.player.pause() }
+        HStack(spacing: 0) {
+            VStack(spacing: 12) {
+                NativeVideoPlayerView(player: model.player)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 14)
+                    .padding(.top, 12)
+                    .onDisappear { model.player.pause() }
 
-            GroupBox("首尾无损裁剪（Passthrough，不重编码）") {
-                let canTrim = model.duration >= 0.4
-                let maxStart = max(0.05, model.trimEnd - 0.1)
-                let minEnd = min(model.trimStart + 0.1, max(0.1, model.duration - 0.05))
-                VStack(spacing: 8) {
-                    HStack {
-                        Text("起点 \(MediaExporter.formatShortTime(model.trimStart))")
-                            .font(.caption.monospacedDigit())
-                            .frame(width: 82, alignment: .leading)
-                        Slider(value: $model.trimStart, in: 0...maxStart)
-                            .disabled(!canTrim)
-                            .onChange(of: model.trimStart) { _, val in
-                                model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
+                AirInspectorSection(title: "首尾裁剪与中间挖剪", icon: "scissors") {
+                    let canTrim = model.duration >= 0.4
+                    let maxStart = max(0.05, model.trimEnd - 0.1)
+                    let minEnd = min(model.trimStart + 0.1, max(0.1, model.duration - 0.05))
+                    VStack(spacing: 8) {
+                        HStack {
+                            Text("起点 \(MediaExporter.formatShortTime(model.trimStart))")
+                                .font(.caption.monospacedDigit())
+                                .frame(width: 78, alignment: .leading)
+                            Slider(value: $model.trimStart, in: 0...maxStart)
+                                .disabled(!canTrim)
+                                .onChange(of: model.trimStart) { _, val in
+                                    model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
+                                }
+                            Text("终点 \(MediaExporter.formatShortTime(model.trimEnd))")
+                                .font(.caption.monospacedDigit())
+                                .frame(width: 78, alignment: .leading)
+                            Slider(value: $model.trimEnd, in: minEnd...max(minEnd + 0.05, model.duration))
+                                .disabled(!canTrim)
+                                .onChange(of: model.trimEnd) { _, val in
+                                    model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
+                                }
+                        }
+
+                        HStack(spacing: 8) {
+                            Button {
+                                model.markCutPointAtPlayhead()
+                            } label: {
+                                Label(model.pendingCutStart == nil ? "标记挖剪起点" : "设为挖剪终点", systemImage: "scissors")
                             }
-                    }
-                    HStack {
-                        Text("终点 \(MediaExporter.formatShortTime(model.trimEnd))")
-                            .font(.caption.monospacedDigit())
-                            .frame(width: 82, alignment: .leading)
-                        Slider(value: $model.trimEnd, in: minEnd...max(minEnd + 0.05, model.duration))
-                            .disabled(!canTrim)
-                            .onChange(of: model.trimEnd) { _, val in
-                                model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
+                            .controlSize(.small)
+
+                            Button("快删当前 2 秒卡壳") {
+                                model.cutTwoSecondsAtPlayhead()
                             }
+                            .controlSize(.small)
+
+                            Spacer()
+
+                            if !model.cutRanges.isEmpty {
+                                HStack(spacing: 6) {
+                                    ForEach(model.cutRanges) { cut in
+                                        HStack(spacing: 4) {
+                                            Text("删 \(MediaExporter.formatShortTime(cut.startSeconds))–\(MediaExporter.formatShortTime(cut.endSeconds))")
+                                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                            Button {
+                                                model.removeCutRange(id: cut.id)
+                                            } label: {
+                                                Image(systemName: "xmark.circle.fill")
+                                                    .font(.system(size: 11))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(Color.red.opacity(0.12), in: Capsule())
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                .padding(6)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
             }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 12)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    AirInspectorSection(title: "自动运镜（点击平滑放大）", icon: "scope") {
+                        Toggle("导出时在鼠标点击处自动放大", isOn: $model.autoZoomEnabled)
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .disabled(model.clickEvents.isEmpty)
+
+                        Text(model.clickEvents.isEmpty
+                             ? "本次录制未捕获区域内鼠标点击"
+                             : "已自动记录 \(model.clickEvents.count) 次点击焦点，导出时平滑缓动跟拍")
+                            .font(AirType.caption)
+                            .foregroundStyle(.secondary)
+
+                        if model.autoZoomEnabled && !model.clickEvents.isEmpty {
+                            Picker("放大倍率", selection: $model.autoZoomScale) {
+                                Text("1.5×").tag(1.5)
+                                Text("1.65×").tag(1.65)
+                                Text("2.0×").tag(2.0)
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                    }
+
+                    AirInspectorSection(title: "演示美化背景与圆角", icon: "sparkles.rectangle.stack") {
+                        Toggle("启用渐变背景与圆角留白", isOn: $model.beautifyEnabled)
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+
+                        if model.beautifyEnabled {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 4), spacing: 7) {
+                                ForEach(BackgroundPreset.allCases.filter { $0 != .transparent }) { preset in
+                                    let active = model.beautifyBackground == preset
+                                    Button {
+                                        model.beautifyBackground = preset
+                                    } label: {
+                                        VStack(spacing: 3) {
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(AirTheme.gradient(for: preset))
+                                                .frame(height: 24)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                        .strokeBorder(active ? AirTheme.glacialBlue : Color.primary.opacity(0.15), lineWidth: active ? 2 : 0.8)
+                                                )
+                                            Text(preset.title)
+                                                .font(.system(size: 10.5, weight: active ? .semibold : .regular))
+                                                .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
+                                        }
+                                    }
+                                    .buttonStyle(AirPressButtonStyle())
+                                }
+                            }
+                        }
+                    }
+
+                    Text(model.currentRenderOptions.needsVideoReencode
+                         ? "已启用演示增强：导出与复制将使用 GPU 硬件加速合成。"
+                         : "未启用画面增强：导出与复制走无损 Passthrough，秒级完成。")
+                        .font(AirType.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(14)
+            }
+            .frame(width: 286)
+            .background(.regularMaterial)
         }
     }
 

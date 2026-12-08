@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -11,6 +12,193 @@ public struct GIFFrame: @unchecked Sendable {
     public init(image: CGImage, timestamp: Double) {
         self.image = image
         self.timestamp = timestamp
+    }
+}
+
+public struct RecordedClickEvent: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let timestamp: Double
+    /// Normalized 0...1 from left edge of recorded frame.
+    public let normalizedX: CGFloat
+    /// Normalized 0...1 from top edge of recorded frame.
+    public let normalizedY: CGFloat
+
+    public init(id: UUID = UUID(), timestamp: Double, normalizedX: CGFloat, normalizedY: CGFloat) {
+        self.id = id
+        self.timestamp = max(0, timestamp)
+        self.normalizedX = min(max(0, normalizedX), 1)
+        self.normalizedY = min(max(0, normalizedY), 1)
+    }
+}
+
+public struct VideoCutRange: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public var startSeconds: Double
+    public var endSeconds: Double
+
+    public init(id: UUID = UUID(), startSeconds: Double, endSeconds: Double) {
+        self.id = id
+        self.startSeconds = min(startSeconds, endSeconds)
+        self.endSeconds = max(startSeconds, endSeconds)
+    }
+
+    public var duration: Double { max(0, endSeconds - startSeconds) }
+}
+
+public struct VideoDemoRenderOptions: Equatable, Sendable {
+    public var trimStart: Double
+    public var trimEnd: Double
+    public var cutRanges: [VideoCutRange]
+    public var clickEvents: [RecordedClickEvent]
+    public var autoZoomEnabled: Bool
+    public var autoZoomScale: CGFloat
+    public var beautifyEnabled: Bool
+    public var beautifyBackground: BackgroundPreset
+
+    public init(
+        trimStart: Double,
+        trimEnd: Double,
+        cutRanges: [VideoCutRange] = [],
+        clickEvents: [RecordedClickEvent] = [],
+        autoZoomEnabled: Bool = false,
+        autoZoomScale: CGFloat = 1.65,
+        beautifyEnabled: Bool = false,
+        beautifyBackground: BackgroundPreset = .ocean
+    ) {
+        self.trimStart = trimStart
+        self.trimEnd = trimEnd
+        self.cutRanges = cutRanges
+        self.clickEvents = clickEvents
+        self.autoZoomEnabled = autoZoomEnabled
+        self.autoZoomScale = autoZoomScale
+        self.beautifyEnabled = beautifyEnabled
+        self.beautifyBackground = beautifyBackground
+    }
+
+    public var needsVideoReencode: Bool {
+        beautifyEnabled || (autoZoomEnabled && !clickEvents.isEmpty)
+    }
+}
+
+/// Pure timeline slicer supporting head/tail trim + multiple middle cut-out ranges,
+/// plus timestamp remapping for click-driven auto-zoom.
+public enum VideoTimelineSlicer {
+    public static func keptSegments(
+        trimStart: Double,
+        trimEnd: Double,
+        cutRanges: [VideoCutRange]
+    ) -> [ClosedRange<Double>] {
+        guard trimEnd > trimStart + 0.05 else { return [] }
+        let clampedCuts = cutRanges
+            .map { (max(trimStart, $0.startSeconds), min(trimEnd, $0.endSeconds)) }
+            .filter { $0.1 - $0.0 >= 0.05 }
+            .sorted { $0.0 < $1.0 }
+
+        var mergedCuts: [(Double, Double)] = []
+        for cut in clampedCuts {
+            if let last = mergedCuts.last, cut.0 <= last.1 + 0.02 {
+                mergedCuts[mergedCuts.count - 1].1 = max(last.1, cut.1)
+            } else {
+                mergedCuts.append(cut)
+            }
+        }
+
+        var segments: [ClosedRange<Double>] = []
+        var cursor = trimStart
+        for (cutStart, cutEnd) in mergedCuts {
+            if cutStart - cursor >= 0.05 {
+                segments.append(cursor...cutStart)
+            }
+            cursor = max(cursor, cutEnd)
+        }
+        if trimEnd - cursor >= 0.05 {
+            segments.append(cursor...trimEnd)
+        }
+        return segments
+    }
+
+    public static func remapClickEvents(
+        _ clicks: [RecordedClickEvent],
+        keptSegments: [ClosedRange<Double>]
+    ) -> [RecordedClickEvent] {
+        var result: [RecordedClickEvent] = []
+        var accumulated = 0.0
+        for seg in keptSegments {
+            for click in clicks where click.timestamp >= seg.lowerBound && click.timestamp <= seg.upperBound {
+                let mapped = accumulated + (click.timestamp - seg.lowerBound)
+                result.append(RecordedClickEvent(
+                    id: click.id,
+                    timestamp: mapped,
+                    normalizedX: click.normalizedX,
+                    normalizedY: click.normalizedY
+                ))
+            }
+            accumulated += (seg.upperBound - seg.lowerBound)
+        }
+        return result.sorted { $0.timestamp < $1.timestamp }
+    }
+}
+
+/// Smooth ease-in-out auto-zoom camera curve evaluated per video frame around recorded click points.
+public enum VideoZoomCurve {
+    public struct Sample: Equatable, Sendable {
+        public let scale: CGFloat
+        /// Normalized 0...1 focus center (top-left origin).
+        public let centerX: CGFloat
+        public let centerY: CGFloat
+    }
+
+    private static func easeInOut(_ t: Double) -> Double {
+        let x = min(max(t, 0), 1)
+        return x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2
+    }
+
+    public static func evaluate(
+        at time: Double,
+        clicks: [RecordedClickEvent],
+        maxScale: CGFloat = 1.65
+    ) -> Sample {
+        guard !clicks.isEmpty, maxScale > 1.02 else {
+            return Sample(scale: 1.0, centerX: 0.5, centerY: 0.5)
+        }
+        let sorted = clicks.sorted { $0.timestamp < $1.timestamp }
+        let zoomIn = 0.35
+        let hold = 1.15
+        let zoomOut = 0.45
+
+        // Find active click window (either inside a click window or smoothly gliding between adjacent clicks)
+        var bestWeight: Double = 0
+        var weightedX: Double = 0
+        var weightedY: Double = 0
+        var weightSum: Double = 0
+
+        for click in sorted {
+            let dt = time - click.timestamp
+            let w: Double
+            if dt < -0.10 || dt > hold + zoomOut {
+                w = 0
+            } else if dt < zoomIn - 0.10 {
+                w = easeInOut((dt + 0.10) / zoomIn)
+            } else if dt <= hold {
+                w = 1.0
+            } else {
+                w = 1.0 - easeInOut((dt - hold) / zoomOut)
+            }
+            if w > 0.001 {
+                bestWeight = max(bestWeight, w)
+                weightedX += Double(click.normalizedX) * w
+                weightedY += Double(click.normalizedY) * w
+                weightSum += w
+            }
+        }
+
+        guard bestWeight > 0.001, weightSum > 0 else {
+            return Sample(scale: 1.0, centerX: 0.5, centerY: 0.5)
+        }
+        let cx = CGFloat(weightedX / weightSum)
+        let cy = CGFloat(weightedY / weightSum)
+        let scale = 1.0 + (maxScale - 1.0) * CGFloat(bestWeight)
+        return Sample(scale: scale, centerX: cx, centerY: cy)
     }
 }
 
@@ -255,17 +443,183 @@ public enum MediaExporter {
         return try await exportComposition(asset, timeRange: range, to: outputURL)
     }
 
+    /// Exports an MP4 with head/tail trim, optional middle cut-outs, and optional GPU-accelerated
+    /// gradient beautification + click-driven smooth auto-zoom. Falls back to instant lossless
+    /// Passthrough whenever visual re-encoding is not requested.
+    public static func exportDemoVideo(
+        sourceURL: URL,
+        options: VideoDemoRenderOptions,
+        to outputURL: URL
+    ) async throws -> URL {
+        let asset = AVURLAsset(url: sourceURL)
+        let totalDuration = try await asset.load(.duration)
+        let totalSec = max(0.1, CMTimeGetSeconds(totalDuration))
+        let clampedStart = min(max(0, options.trimStart), max(0, totalSec - 0.1))
+        let clampedEnd = min(max(clampedStart + 0.1, options.trimEnd), totalSec)
+
+        let kept = VideoTimelineSlicer.keptSegments(
+            trimStart: clampedStart,
+            trimEnd: clampedEnd,
+            cutRanges: options.cutRanges
+        )
+        guard !kept.isEmpty else { throw MediaExportError.emptyInput }
+
+        let composition = AVMutableComposition()
+        guard let compVideo = composition.addMutableTrack(
+            withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid
+        ) else {
+            throw MediaExportError.exportFailed("无法创建视频轨道")
+        }
+        let sourceVideoTracks = try await asset.loadTracks(withMediaType: .video)
+        guard let srcVideo = sourceVideoTracks.first else {
+            throw MediaExportError.exportFailed("未找到视频轨道")
+        }
+        let sourceAudioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+        let compAudio = sourceAudioTracks.isEmpty ? nil : composition.addMutableTrack(
+            withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid
+        )
+
+        var cursor = CMTime.zero
+        for seg in kept {
+            let range = CMTimeRange(
+                start: CMTime(seconds: seg.lowerBound, preferredTimescale: 600),
+                end: CMTime(seconds: seg.upperBound, preferredTimescale: 600)
+            )
+            try compVideo.insertTimeRange(range, of: srcVideo, at: cursor)
+            if let compAudio, let srcAudio = sourceAudioTracks.first {
+                try? compAudio.insertTimeRange(range, of: srcAudio, at: cursor)
+            }
+            cursor = cursor + range.duration
+        }
+
+        if !options.needsVideoReencode {
+            return try await exportComposition(composition, timeRange: nil, preferPassthrough: true, to: outputURL)
+        }
+
+        let naturalSize = try await srcVideo.load(.naturalSize)
+        let srcW = max(2, naturalSize.width)
+        let srcH = max(2, naturalSize.height)
+        let remappedClicks = options.autoZoomEnabled
+            ? VideoTimelineSlicer.remapClickEvents(options.clickEvents, keptSegments: kept)
+            : []
+
+        let pad: CGFloat = options.beautifyEnabled ? max(28, min(srcW, srcH) * 0.055).rounded() : 0
+        let outW = (Int((srcW + pad * 2).rounded()) / 2) * 2
+        let outH = (Int((srcH + pad * 2).rounded()) / 2) * 2
+        let renderSize = CGSize(width: outW, height: outH)
+
+        let staticBackdrop: CIImage? = options.beautifyEnabled
+            ? makeGradientBackdropCI(preset: options.beautifyBackground, size: renderSize)
+            : nil
+        let roundedMask: CIImage? = options.beautifyEnabled
+            ? makeRoundedRectMaskCI(
+                rect: CGRect(x: pad, y: pad, width: srcW, height: srcH),
+                cornerRadius: max(12, min(srcW, srcH) * 0.022),
+                canvasSize: renderSize
+            )
+            : nil
+
+        let autoZoomOn = options.autoZoomEnabled && !remappedClicks.isEmpty
+        let zoomScale = max(1.1, min(options.autoZoomScale, 2.4))
+        let beautifyOn = options.beautifyEnabled
+
+        let videoComp = AVMutableVideoComposition(asset: composition) { request in
+            var frame = request.sourceImage.clampedToExtent()
+            let extent = CGRect(x: 0, y: 0, width: srcW, height: srcH)
+
+            if autoZoomOn {
+                let t = CMTimeGetSeconds(request.compositionTime)
+                let sample = VideoZoomCurve.evaluate(at: t, clicks: remappedClicks, maxScale: zoomScale)
+                if sample.scale > 1.005 {
+                    let s = sample.scale
+                    // CoreImage origin is bottom-left; recorded clicks are top-left normalized.
+                    let fx = sample.centerX * srcW
+                    let fy = (1.0 - sample.centerY) * srcH
+                    var tx = srcW * 0.5 - fx * s
+                    var ty = srcH * 0.5 - fy * s
+                    // Clamp translation so zoomed frame never shows black margins.
+                    tx = min(0, max(srcW - srcW * s, tx))
+                    ty = min(0, max(srcH - srcH * s, ty))
+                    frame = frame
+                        .transformed(by: CGAffineTransform(scaleX: s, y: s).concatenating(CGAffineTransform(translationX: tx, y: ty)))
+                        .cropped(to: extent)
+                } else {
+                    frame = frame.cropped(to: extent)
+                }
+            } else {
+                frame = frame.cropped(to: extent)
+            }
+
+            if beautifyOn, let backdrop = staticBackdrop, let mask = roundedMask {
+                let positioned = frame.transformed(by: CGAffineTransform(translationX: pad, y: pad))
+                let blended = CIFilter(name: "CIBlendWithMask", parameters: [
+                    kCIInputImageKey: positioned,
+                    kCIInputBackgroundImageKey: backdrop,
+                    kCIInputMaskImageKey: mask
+                ])?.outputImage ?? positioned.composited(over: backdrop)
+                request.finish(with: blended.cropped(to: CGRect(origin: .zero, size: renderSize)), context: ImageDocument.sharedCIContext)
+            } else {
+                request.finish(with: frame, context: ImageDocument.sharedCIContext)
+            }
+        }
+        videoComp.renderSize = renderSize
+        videoComp.frameDuration = CMTime(value: 1, timescale: 30)
+
+        return try await exportComposition(
+            composition,
+            timeRange: nil,
+            videoComposition: videoComp,
+            preferPassthrough: false,
+            to: outputURL
+        )
+    }
+
+    private static func makeGradientBackdropCI(preset: BackgroundPreset, size: CGSize) -> CIImage? {
+        let w = max(2, Int(size.width))
+        let h = max(2, Int(size.height))
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = ImageDocument.bitmap(width: w, height: h, colorSpace: cs) else { return nil }
+        let colors = preset.gradientColors
+        if colors.count >= 2, let grad = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: nil) {
+            ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: CGFloat(h)), end: CGPoint(x: CGFloat(w), y: 0), options: [])
+        } else if let c = colors.first {
+            ctx.setFillColor(c)
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        } else {
+            ctx.setFillColor(CGColor(srgbRed: 0.09, green: 0.13, blue: 0.22, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        guard let cg = ctx.makeImage() else { return nil }
+        return CIImage(cgImage: cg)
+    }
+
+    private static func makeRoundedRectMaskCI(rect: CGRect, cornerRadius: CGFloat, canvasSize: CGSize) -> CIImage? {
+        let w = max(2, Int(canvasSize.width))
+        let h = max(2, Int(canvasSize.height))
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = ImageDocument.bitmap(width: w, height: h, colorSpace: cs) else { return nil }
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        let path = CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+        ctx.addPath(path)
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fillPath()
+        guard let cg = ctx.makeImage() else { return nil }
+        return CIImage(cgImage: cg)
+    }
+
     private static func exportComposition(
         _ asset: AVAsset,
         timeRange: CMTimeRange?,
         audioMix: AVAudioMix? = nil,
+        videoComposition: AVVideoComposition? = nil,
         preferPassthrough: Bool = true,
         to outputURL: URL
     ) async throws -> URL {
         if FileManager.default.fileExists(atPath: outputURL.path) {
             try FileManager.default.removeItem(at: outputURL)
         }
-        let primaryPreset = preferPassthrough ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality
+        let primaryPreset = (preferPassthrough && videoComposition == nil) ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality
         guard let session = AVAssetExportSession(asset: asset, presetName: primaryPreset)
                 ?? AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
             throw MediaExportError.exportFailed("无法初始化导出会话")
@@ -275,6 +629,7 @@ public enum MediaExporter {
         session.shouldOptimizeForNetworkUse = true
         if let timeRange { session.timeRange = timeRange }
         if let audioMix { session.audioMix = audioMix }
+        if let videoComposition { session.videoComposition = videoComposition }
 
         final class ExportBox: @unchecked Sendable {
             let session: AVAssetExportSession

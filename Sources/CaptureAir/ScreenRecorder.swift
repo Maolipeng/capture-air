@@ -47,13 +47,14 @@ struct RecordingOptions {
     var showClickRipple: Bool = false
     var showMouseTrail: Bool = false
     var showKeystrokes: Bool = false
+    var showWebcam: Bool = false
     var hideDesktopIcons: Bool = false
     var countdownSeconds: Int = 3
 }
 
 struct RecordedMedia {
     enum Payload {
-        case mp4(url: URL, duration: Double, width: Int, height: Int, markers: [StepMarker])
+        case mp4(url: URL, duration: Double, width: Int, height: Int, markers: [StepMarker], clickEvents: [RecordedClickEvent])
         case gif(frames: [GIFFrame], width: Int, height: Int)
     }
 
@@ -76,6 +77,7 @@ final class RecordingHUDState {
     var isMicrophoneEnabled = false
     var isMouseTrailEnabled = false
     var isKeystrokesEnabled = false
+    var isWebcamEnabled = false
     var isAudioToggling = false
     var isCollapsed = false
 }
@@ -719,11 +721,15 @@ final class ScreenRecorder {
     private let controls: NSPanel
     private let mouseEffects: MouseEffectsController
     private let keystrokeOverlay: KeystrokeOverlayController
+    private let webcamPiP: WebcamPiPController
+    private let desktopRegion: CGRect
     private let markerHotkey = DynamicMarkerHotkey()
 
     private var stream: SCStream?
     private var timer: Timer?
     private var statusClearTask: Task<Void, Never>?
+    private var clickMonitor: Any?
+    private var clickEvents: [RecordedClickEvent] = []
     private var accumulatedDuration: Double = 0
     private var segmentResumeDate: Date?
     private var markers: [StepMarker] = []
@@ -792,6 +798,7 @@ final class ScreenRecorder {
         hud.isMicrophoneEnabled = isMP4 && options.captureMicrophone
         hud.isMouseTrailEnabled = options.showMouseTrail
         hud.isKeystrokesEnabled = options.showKeystrokes
+        hud.isWebcamEnabled = options.showWebcam
 
         self.sink = try RecordingStreamSink(
             format: options.format,
@@ -812,11 +819,13 @@ final class ScreenRecorder {
             y: screenFrame.maxY - region.maxY,
             width: region.width, height: region.height
         )
+        self.desktopRegion = desktopRegion
         border = Self.panel(at: desktopRegion.insetBy(dx: -2, dy: -2))
         border.ignoresMouseEvents = true
         border.contentView = RecordingBorderView(frame: CGRect(origin: .zero, size: border.frame.size))
         mouseEffects = MouseEffectsController(desktopRegion: desktopRegion)
         keystrokeOverlay = KeystrokeOverlayController(desktopRegion: desktopRegion)
+        webcamPiP = WebcamPiPController(desktopRegion: desktopRegion)
 
         let expandedSize = Self.expandedHUDSize(isMP4: isMP4)
         let controlsRect = Self.controlsFrame(size: expandedSize, around: desktopRegion, visible: visibleFrame)
@@ -835,6 +844,7 @@ final class ScreenRecorder {
             toggleMicrophone: { [weak self] in self?.toggleMicrophone() },
             toggleMouseTrail: { [weak self] in self?.toggleMouseTrail() },
             toggleKeystrokes: { [weak self] in self?.toggleKeystrokes() },
+            toggleWebcam: { [weak self] in self?.toggleWebcam() },
             togglePause: { [weak self] in self?.togglePause() },
             addMarker: { [weak self] in self?.addStepMarker() },
             takeSnapshot: { [weak self] in self?.captureQuickSnapshot() },
@@ -859,7 +869,7 @@ final class ScreenRecorder {
 
     private static let collapsedHUDSize = CGSize(width: 204, height: 46)
     private static func expandedHUDSize(isMP4: Bool) -> CGSize {
-        CGSize(width: isMP4 ? 648 : 552, height: 56)
+        CGSize(width: isMP4 ? 684 : 588, height: 56)
     }
 
     func start() async throws {
@@ -883,6 +893,13 @@ final class ScreenRecorder {
         if targetWindowID == nil {
             mouseEffects.prepareOnScreen()
             keystrokeOverlay.prepareOnScreen()
+            if options.showWebcam {
+                let ok = await webcamPiP.prepareAndStart()
+                hudState.isWebcamEnabled = ok
+                if !ok {
+                    flashStatusNote("摄像头未授权或不可用，已跳过画中画")
+                }
+            }
         }
 
         // For single-window recording, isolate the target window directly via desktopIndependentWindow
@@ -891,9 +908,11 @@ final class ScreenRecorder {
         if let targetWindowID {
             filter = try await ScreenCapture.freshWindowFilter(for: targetWindowID)
         } else {
+            var passthrough: Set<CGWindowID> = [mouseEffects.windowID, keystrokeOverlay.windowID]
+            if let camID = webcamPiP.windowID { passthrough.insert(camID) }
             filter = try await ScreenCapture.freshDisplayFilter(
                 for: displayID,
-                exceptingWindowIDs: [mouseEffects.windowID, keystrokeOverlay.windowID]
+                exceptingWindowIDs: passthrough
             )
         }
         if isStopped { throw CancellationError() }
@@ -924,6 +943,7 @@ final class ScreenRecorder {
         }
         if options.format == .mp4 {
             markerHotkey.start { [weak self] in self?.addStepMarker() }
+            startClickTracking()
         }
         startTimer()
     }
@@ -943,6 +963,47 @@ final class ScreenRecorder {
         hudState.isKeystrokesEnabled = next
         keystrokeOverlay.isEnabled = next
         flashStatusNote(next ? "快捷键提示：已开启" : "快捷键提示：已关闭")
+    }
+
+    func toggleWebcam() {
+        guard !hudState.isFinalizing, !isStopped, targetWindowID == nil else { return }
+        if webcamPiP.isRunning {
+            webcamPiP.stop()
+            hudState.isWebcamEnabled = false
+            flashStatusNote("摄像头画中画：已关闭")
+        } else {
+            Task { @MainActor [weak self] in
+                guard let self, !self.isStopped else { return }
+                let ok = await self.webcamPiP.prepareAndStart()
+                self.hudState.isWebcamEnabled = ok
+                if ok, let stream = self.stream {
+                    var passthrough: Set<CGWindowID> = [self.mouseEffects.windowID, self.keystrokeOverlay.windowID]
+                    if let camID = self.webcamPiP.windowID { passthrough.insert(camID) }
+                    if let updated = try? await ScreenCapture.freshDisplayFilter(for: self.displayID, exceptingWindowIDs: passthrough) {
+                        try? await stream.updateContentFilter(updated)
+                    }
+                    self.flashStatusNote("摄像头画中画：已开启")
+                } else {
+                    self.flashStatusNote("无法打开摄像头，请检查权限")
+                }
+            }
+        }
+    }
+
+    private func startClickTracking() {
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+            let loc = NSEvent.mouseLocation
+            Task { @MainActor [weak self] in
+                guard let self, !self.isStopped, !self.hudState.isPaused else { return }
+                guard self.desktopRegion.contains(loc), self.desktopRegion.width > 1, self.desktopRegion.height > 1 else { return }
+                let nx = (loc.x - self.desktopRegion.minX) / self.desktopRegion.width
+                // Convert AppKit bottom-left Y to normalized top-left Y.
+                let ny = (self.desktopRegion.maxY - loc.y) / self.desktopRegion.height
+                let t = self.currentElapsedSeconds()
+                self.clickEvents.append(RecordedClickEvent(timestamp: t, normalizedX: nx, normalizedY: ny))
+            }
+        }
     }
 
     func toggleSystemAudio() {
@@ -1114,7 +1175,8 @@ final class ScreenRecorder {
                             duration: accumulatedDuration,
                             width: outputWidth,
                             height: outputHeight,
-                            markers: markers
+                            markers: markers,
+                            clickEvents: clickEvents
                         ),
                         sourceAppName: sourceAppName,
                         thumbnail: thumb
@@ -1169,8 +1231,10 @@ final class ScreenRecorder {
         statusClearTask = nil
         timer?.invalidate()
         timer = nil
+        if let cm = clickMonitor { NSEvent.removeMonitor(cm); clickMonitor = nil }
         mouseEffects.stop()
         keystrokeOverlay.stop()
+        webcamPiP.stop()
         markerHotkey.stop()
     }
 
@@ -1212,6 +1276,7 @@ private struct RecordingHUDView: View {
     let toggleMicrophone: () -> Void
     let toggleMouseTrail: () -> Void
     let toggleKeystrokes: () -> Void
+    let toggleWebcam: () -> Void
     let togglePause: () -> Void
     let addMarker: () -> Void
     let takeSnapshot: () -> Void
@@ -1327,6 +1392,14 @@ private struct RecordingHUDView: View {
                     )
 
                     AirIconButton(
+                        icon: state.isWebcamEnabled ? "video.fill" : "video.slash.fill",
+                        title: state.isWebcamEnabled ? "摄像头画中画：已开启（点击关闭）" : "摄像头画中画：已关闭（点击开启）",
+                        isSelected: state.isWebcamEnabled,
+                        size: CGSize(width: 30, height: 30),
+                        action: toggleWebcam
+                    )
+
+                    AirIconButton(
                         icon: state.isPaused ? "play.fill" : "pause.fill",
                         title: state.isPaused ? "恢复录制" : "暂停录制",
                         size: CGSize(width: 30, height: 30),
@@ -1382,7 +1455,7 @@ private struct RecordingHUDView: View {
                 }
             }
             .disabled(state.isFinalizing)
-            .frame(width: state.format == .mp4 ? 628 : 532, height: 36)
+            .frame(width: state.format == .mp4 ? 664 : 568, height: 36)
         }
         .fixedSize()
     }
@@ -1506,6 +1579,7 @@ struct RecordingSetupView: View {
                 Toggle("显示鼠标移动轨迹（渐隐拖尾，直接录进画面）", isOn: $options.showMouseTrail)
                 Toggle("显示鼠标点击波纹高亮（左键蓝色 / 右键橙色）", isOn: $options.showClickRipple)
                 Toggle("显示快捷键按键提示（仅组合键与功能键，不记录打字）", isOn: $options.showKeystrokes)
+                Toggle("开启摄像头圆形画中画（可拖拽角落与切圆/方）", isOn: $options.showWebcam)
                 Toggle("录制期间自动隐藏桌面图标（停录自动恢复）", isOn: $options.hideDesktopIcons)
                 HStack {
                     Text("开始前倒计时")

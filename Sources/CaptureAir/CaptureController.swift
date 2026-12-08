@@ -176,6 +176,9 @@ final class CaptureController: NSObject {
             vm.onOpenEditor = { [weak self] img, scale, app in
                 self?.openEditor(document: ImageDocument(sourceImage: img, sourceScale: scale, sourceAppName: app))
             }
+            vm.onOpenEditableDocument = { [weak self] doc, assetID in
+                self?.openEditor(document: doc, title: "拾屏 · 复改标注", sourceAssetID: assetID)
+            }
             vm.onPinImage = { [weak self] img, scale in
                 self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
             }
@@ -1035,6 +1038,7 @@ final class CaptureController: NSObject {
             showClickRipple: preferences.recordShowClickRipple,
             showMouseTrail: preferences.recordShowMouseTrail,
             showKeystrokes: preferences.recordShowKeystrokes,
+            showWebcam: preferences.recordShowWebcam,
             hideDesktopIcons: preferences.recordHideDesktopIcons,
             countdownSeconds: preferences.recordCountdownSeconds
         )
@@ -1052,6 +1056,7 @@ final class CaptureController: NSObject {
                 self.preferences.recordShowClickRipple = chosen.showClickRipple
                 self.preferences.recordShowMouseTrail = chosen.showMouseTrail
                 self.preferences.recordShowKeystrokes = chosen.showKeystrokes
+                self.preferences.recordShowWebcam = chosen.showWebcam
                 self.preferences.recordHideDesktopIcons = chosen.hideDesktopIcons
                 self.preferences.recordCountdownSeconds = chosen.countdownSeconds
                 self.recordSetupWindow?.close()
@@ -1281,7 +1286,12 @@ final class CaptureController: NSObject {
                 if preferences.copyAlsoSaves {
                     savedURL = quickSaveImage(rendered, format: .png, appName: document.sourceAppName)
                 }
-                let recorded = recordCaptureAsset(rendered, kind: .screenshot, appName: document.sourceAppName)
+                let recorded = recordCaptureAsset(
+                    rendered,
+                    kind: .screenshot,
+                    appName: document.sourceAppName,
+                    editableDocument: document
+                )
                 finish()
                 presentQuickOverlayIfEnabled(
                     image: rendered, document: document, fileURL: savedURL,
@@ -1291,7 +1301,12 @@ final class CaptureController: NSObject {
             case .quickSave:
                 let rendered = try document.renderComposite(scale: preferences.saveScale)
                 if let url = quickSaveImage(rendered, format: .png, appName: document.sourceAppName) {
-                    let recorded = recordCaptureAsset(rendered, kind: .screenshot, appName: document.sourceAppName)
+                    let recorded = recordCaptureAsset(
+                        rendered,
+                        kind: .screenshot,
+                        appName: document.sourceAppName,
+                        editableDocument: document
+                    )
                     finish()
                     presentQuickOverlayIfEnabled(
                         image: rendered, document: document, fileURL: url,
@@ -1303,19 +1318,36 @@ final class CaptureController: NSObject {
 
             case .saveAs:
                 let rendered = try document.renderComposite(scale: preferences.saveScale)
-                showSavePanel(for: try ImageDocument.pngData(rendered), image: rendered, appName: document.sourceAppName, in: session, entry: entry)
+                showSavePanel(
+                    for: try ImageDocument.pngData(rendered),
+                    image: rendered,
+                    document: document,
+                    appName: document.sourceAppName,
+                    in: session,
+                    entry: entry
+                )
 
             case .pin:
                 let rendered = try document.renderComposite(scale: .original2x)
                 let point = NSEvent.mouseLocation
-                _ = recordCaptureAsset(rendered, kind: .screenshot, appName: document.sourceAppName)
+                _ = recordCaptureAsset(
+                    rendered,
+                    kind: .screenshot,
+                    appName: document.sourceAppName,
+                    editableDocument: document
+                )
                 finish()
                 pins.addPin(image: rendered, scale: document.sourceScale, near: point)
 
             case .openEditor:
                 let draftAssetID: UUID?
                 if activeProjectKit != nil, let rendered = try? document.renderComposite(scale: .original2x) {
-                    draftAssetID = recordCaptureAsset(rendered, kind: .screenshot, appName: document.sourceAppName).asset?.id
+                    draftAssetID = recordCaptureAsset(
+                        rendered,
+                        kind: .screenshot,
+                        appName: document.sourceAppName,
+                        editableDocument: document
+                    ).asset?.id
                 } else {
                     draftAssetID = nil
                 }
@@ -1364,16 +1396,27 @@ final class CaptureController: NSObject {
 
     func openEditor(document: ImageDocument, title: String = "拾屏 · 图片编辑器", sourceAssetID: UUID? = nil) {
         var trackedKitAssetID = sourceAssetID
-        let syncEditedToKit: (CGImage) -> Void = { [weak self] img in
-            guard let self, self.activeProjectKit != nil else { return }
+        var lastPersistedVersion = -1
+        weak var editorModelRef: ImageEditorModel?
+
+        let persistEditedOutput: (CGImage) -> Void = { [weak self] img in
+            guard let self else { return }
+            let latestDoc = editorModelRef?.document ?? document
+            let shouldRecordKit = self.activeProjectKit != nil
+            let shouldRecordEditableHistory = self.preferences.historyEnabled
+                && latestDoc.hasNonDestructiveEdits
+                && latestDoc.version != lastPersistedVersion
+            guard shouldRecordKit || shouldRecordEditableHistory else { return }
             let result = self.recordCaptureAsset(
                 img,
                 kind: .screenshot,
-                appName: document.sourceAppName,
-                replacingKitAssetID: trackedKitAssetID
+                appName: latestDoc.sourceAppName,
+                replacingKitAssetID: trackedKitAssetID,
+                editableDocument: latestDoc
             )
             if let newID = result.asset?.id {
                 trackedKitAssetID = newID
+                lastPersistedVersion = latestDoc.version
             }
         }
         let model = ImageEditorModel(
@@ -1381,14 +1424,14 @@ final class CaptureController: NSObject {
             defaultScale: preferences.copyScale,
             onCopyImage: { [weak self] img in
                 try? self?.copyImageToClipboard(img)
-                syncEditedToKit(img)
+                persistEditedOutput(img)
             },
             onPinImage: { [weak self] img, scale in
                 self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
             },
             onQuickSave: { [weak self] img, format, appName in
                 let url = self?.quickSaveImage(img, format: format, appName: appName)
-                if url != nil { syncEditedToKit(img) }
+                if url != nil { persistEditedOutput(img) }
                 return url
             },
             onRecognize: { [weak self] img in
@@ -1413,9 +1456,10 @@ final class CaptureController: NSObject {
                 self?.preferences.setPreferredColor(color, for: tool)
             },
             onDidExportImage: { img in
-                syncEditedToKit(img)
+                persistEditedOutput(img)
             }
         )
+        editorModelRef = model
         editorManager.open(model: model, title: title)
     }
 
@@ -1444,7 +1488,8 @@ final class CaptureController: NSObject {
         _ image: CGImage,
         kind: AssetKind,
         appName: String?,
-        replacingKitAssetID: UUID? = nil
+        replacingKitAssetID: UUID? = nil,
+        editableDocument: ImageDocument? = nil
     ) -> (asset: LibraryAsset?, kitItem: ProjectKitItem?) {
         guard (preferences.historyEnabled || activeProjectKit != nil), let store = libraryStore else {
             return (nil, nil)
@@ -1452,6 +1497,9 @@ final class CaptureController: NSObject {
         let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
         guard let asset = try? store.recordImageAsset(image: image, kind: kind, title: title, sourceApp: appName) else {
             return (nil, nil)
+        }
+        if let editableDocument, editableDocument.hasNonDestructiveEdits {
+            try? store.saveEditableDocument(editableDocument, forAssetID: asset.id)
         }
         var kitItem: ProjectKitItem?
         if let kit = activeProjectKit {
@@ -1466,14 +1514,19 @@ final class CaptureController: NSObject {
         return (asset, kitItem)
     }
 
-    private func recordHistoryAssetIfEnabled(_ image: CGImage, kind: AssetKind, appName: String?) -> LibraryAsset? {
-        recordCaptureAsset(image, kind: kind, appName: appName).asset
+    private func recordHistoryAssetIfEnabled(
+        _ image: CGImage,
+        kind: AssetKind,
+        appName: String?,
+        editableDocument: ImageDocument? = nil
+    ) -> LibraryAsset? {
+        recordCaptureAsset(image, kind: kind, appName: appName, editableDocument: editableDocument).asset
     }
 
     private func autoCollectRecordedMediaIntoActiveKit(_ media: RecordedMedia) -> UUID? {
         guard let kit = activeProjectKit, let store = libraryStore else { return nil }
         switch media.payload {
-        case .mp4(let url, let duration, let width, let height, _):
+        case .mp4(let url, let duration, let width, let height, _, _):
             let title = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: media.sourceAppName)
             guard let asset = try? store.recordVideoAsset(
                 sourceURL: url, title: title, width: width, height: height,
@@ -1606,7 +1659,7 @@ final class CaptureController: NSObject {
         }
     }
 
-    private func showSavePanel(for png: Data, image: CGImage, appName: String?, in session: CaptureSession, entry: CaptureSession.DisplayEntry) {
+    private func showSavePanel(for png: Data, image: CGImage, document: ImageDocument? = nil, appName: String?, in session: CaptureSession, entry: CaptureSession.DisplayEntry) {
         guard session.savePanel == nil else { return }
         let panel = NSSavePanel()
         panel.title = "保存截图"
@@ -1622,7 +1675,7 @@ final class CaptureController: NSObject {
             if result == .OK, let url = panel.url {
                 do {
                     try png.write(to: url, options: .atomic)
-                    _ = self.recordHistoryAssetIfEnabled(image, kind: .screenshot, appName: appName)
+                    _ = self.recordHistoryAssetIfEnabled(image, kind: .screenshot, appName: appName, editableDocument: document)
                     session.savePanel = nil
                     self.finish()
                     self.showToast("已保存到 \(url.lastPathComponent)")
