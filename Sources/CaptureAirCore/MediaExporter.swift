@@ -17,17 +17,45 @@ public struct GIFFrame: @unchecked Sendable {
 
 public struct RecordedClickEvent: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
-    public let timestamp: Double
+    public var timestamp: Double
     /// Normalized 0...1 from left edge of recorded frame.
-    public let normalizedX: CGFloat
+    public var normalizedX: CGFloat
     /// Normalized 0...1 from top edge of recorded frame.
-    public let normalizedY: CGFloat
+    public var normalizedY: CGFloat
+    /// Whether this click triggers an auto-zoom (can be toggled off per-point without deleting).
+    public var isEnabled: Bool
+    /// Optional per-point zoom scale override (`nil` inherits global auto-zoom scale).
+    public var customScale: CGFloat?
+    /// How long the zoom holds at peak magnification in seconds.
+    public var holdDuration: Double
 
-    public init(id: UUID = UUID(), timestamp: Double, normalizedX: CGFloat, normalizedY: CGFloat) {
+    public init(
+        id: UUID = UUID(),
+        timestamp: Double,
+        normalizedX: CGFloat,
+        normalizedY: CGFloat,
+        isEnabled: Bool = true,
+        customScale: CGFloat? = nil,
+        holdDuration: Double = 1.15
+    ) {
         self.id = id
         self.timestamp = max(0, timestamp)
         self.normalizedX = min(max(0, normalizedX), 1)
         self.normalizedY = min(max(0, normalizedY), 1)
+        self.isEnabled = isEnabled
+        self.customScale = customScale.map { min(max(1.1, $0), 2.4) }
+        self.holdDuration = min(max(0.3, holdDuration), 5.0)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        timestamp = max(0, try c.decode(Double.self, forKey: .timestamp))
+        normalizedX = min(max(0, try c.decode(CGFloat.self, forKey: .normalizedX)), 1)
+        normalizedY = min(max(0, try c.decode(CGFloat.self, forKey: .normalizedY)), 1)
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        customScale = try c.decodeIfPresent(CGFloat.self, forKey: .customScale)
+        holdDuration = try c.decodeIfPresent(Double.self, forKey: .holdDuration) ?? 1.15
     }
 }
 
@@ -76,7 +104,7 @@ public struct VideoDemoRenderOptions: Equatable, Sendable {
     }
 
     public var needsVideoReencode: Bool {
-        beautifyEnabled || (autoZoomEnabled && !clickEvents.isEmpty)
+        beautifyEnabled || (autoZoomEnabled && clickEvents.contains(where: \.isEnabled))
     }
 }
 
@@ -124,13 +152,16 @@ public enum VideoTimelineSlicer {
         var result: [RecordedClickEvent] = []
         var accumulated = 0.0
         for seg in keptSegments {
-            for click in clicks where click.timestamp >= seg.lowerBound && click.timestamp <= seg.upperBound {
+            for click in clicks where click.isEnabled && click.timestamp >= seg.lowerBound && click.timestamp <= seg.upperBound {
                 let mapped = accumulated + (click.timestamp - seg.lowerBound)
                 result.append(RecordedClickEvent(
                     id: click.id,
                     timestamp: mapped,
                     normalizedX: click.normalizedX,
-                    normalizedY: click.normalizedY
+                    normalizedY: click.normalizedY,
+                    isEnabled: true,
+                    customScale: click.customScale,
+                    holdDuration: click.holdDuration
                 ))
             }
             accumulated += (seg.upperBound - seg.lowerBound)
@@ -158,21 +189,23 @@ public enum VideoZoomCurve {
         clicks: [RecordedClickEvent],
         maxScale: CGFloat = 1.65
     ) -> Sample {
-        guard !clicks.isEmpty, maxScale > 1.02 else {
+        let active = clicks.filter(\.isEnabled)
+        guard !active.isEmpty, maxScale > 1.02 else {
             return Sample(scale: 1.0, centerX: 0.5, centerY: 0.5)
         }
-        let sorted = clicks.sorted { $0.timestamp < $1.timestamp }
+        let sorted = active.sorted { $0.timestamp < $1.timestamp }
         let zoomIn = 0.35
-        let hold = 1.15
         let zoomOut = 0.45
 
         // Find active click window (either inside a click window or smoothly gliding between adjacent clicks)
         var bestWeight: Double = 0
         var weightedX: Double = 0
         var weightedY: Double = 0
+        var weightedTargetScale: Double = 0
         var weightSum: Double = 0
 
         for click in sorted {
+            let hold = max(0.3, click.holdDuration)
             let dt = time - click.timestamp
             let w: Double
             if dt < -0.10 || dt > hold + zoomOut {
@@ -188,6 +221,7 @@ public enum VideoZoomCurve {
                 bestWeight = max(bestWeight, w)
                 weightedX += Double(click.normalizedX) * w
                 weightedY += Double(click.normalizedY) * w
+                weightedTargetScale += Double(click.customScale ?? maxScale) * w
                 weightSum += w
             }
         }
@@ -197,7 +231,8 @@ public enum VideoZoomCurve {
         }
         let cx = CGFloat(weightedX / weightSum)
         let cy = CGFloat(weightedY / weightSum)
-        let scale = 1.0 + (maxScale - 1.0) * CGFloat(bestWeight)
+        let targetScale = CGFloat(weightedTargetScale / weightSum)
+        let scale = 1.0 + (targetScale - 1.0) * CGFloat(bestWeight)
         return Sample(scale: scale, centerX: cx, centerY: cy)
     }
 }
@@ -531,7 +566,8 @@ public enum MediaExporter {
         beautifyEnabled: Bool,
         beautifyBackground: BackgroundPreset
     ) -> AVVideoComposition? {
-        let autoZoomOn = autoZoomEnabled && !clicks.isEmpty
+        let activeClicks = clicks.filter(\.isEnabled)
+        let autoZoomOn = autoZoomEnabled && !activeClicks.isEmpty
         let beautifyOn = beautifyEnabled
         guard autoZoomOn || beautifyOn else { return nil }
 
@@ -560,7 +596,7 @@ public enum MediaExporter {
 
             if autoZoomOn {
                 let t = CMTimeGetSeconds(request.compositionTime)
-                let sample = VideoZoomCurve.evaluate(at: t, clicks: clicks, maxScale: zoomScale)
+                let sample = VideoZoomCurve.evaluate(at: t, clicks: activeClicks, maxScale: zoomScale)
                 if sample.scale > 1.005 {
                     let s = sample.scale
                     // CoreImage origin is bottom-left; recorded clicks are top-left normalized.

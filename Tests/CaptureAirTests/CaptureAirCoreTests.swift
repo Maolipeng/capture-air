@@ -1222,6 +1222,16 @@ final class CaptureAirCoreTests: XCTestCase {
         // Far after click -> back to neutral 1.0
         let after = VideoZoomCurve.evaluate(at: 8.0, clicks: clicks, maxScale: 1.65)
         XCTAssertEqual(after.scale, 1.0, accuracy: 0.001)
+
+        // Disabled click must NOT trigger zoom; customScale + holdDuration override global defaults.
+        let editedClicks = [
+            RecordedClickEvent(timestamp: 2.0, normalizedX: 0.2, normalizedY: 0.2, isEnabled: false),
+            RecordedClickEvent(timestamp: 6.0, normalizedX: 0.8, normalizedY: 0.3, isEnabled: true, customScale: 2.1, holdDuration: 2.0)
+        ]
+        XCTAssertEqual(VideoZoomCurve.evaluate(at: 2.3, clicks: editedClicks, maxScale: 1.65).scale, 1.0, accuracy: 0.001)
+        let customPeak = VideoZoomCurve.evaluate(at: 7.5, clicks: editedClicks, maxScale: 1.65)
+        XCTAssertEqual(customPeak.scale, 2.1, accuracy: 0.01)
+        XCTAssertEqual(customPeak.centerX, 0.8, accuracy: 0.01)
     }
 
     func testMakeDemoVideoCompositionReturnsNilWhenDisabledAndExportsBeautifiedAutoZoomMP4() async throws {

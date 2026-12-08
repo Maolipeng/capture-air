@@ -67,9 +67,10 @@ final class MP4StudioModel {
     var trimEnd: Double
     var cutRanges: [VideoCutRange] = []
     var pendingCutStart: Double?
-    let clickEvents: [RecordedClickEvent]
+    var clickEvents: [RecordedClickEvent]
     var autoZoomEnabled: Bool = false
     var autoZoomScale: Double = 1.65
+    var editingClickID: UUID? = nil
     var beautifyEnabled: Bool = false
     var beautifyBackground: BackgroundPreset = .ocean
     var markers: [StepMarker]
@@ -195,10 +196,83 @@ final class MP4StudioModel {
         }
     }
 
+    var enabledClickCount: Int {
+        clickEvents.filter(\.isEnabled).count
+    }
+
     func seekToClickEvent(_ click: RecordedClickEvent) {
         // Seek right into the peak zoom window slightly after the click timestamp so user sees full zoom immediately.
         let target = min(trimEnd, max(trimStart, click.timestamp + 0.18))
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func toggleClickEvent(id: UUID) {
+        guard let idx = clickEvents.firstIndex(where: { $0.id == id }) else { return }
+        clickEvents[idx].isEnabled.toggle()
+        refreshLivePreview()
+    }
+
+    func setAllClickEvents(enabled: Bool) {
+        for idx in clickEvents.indices {
+            clickEvents[idx].isEnabled = enabled
+        }
+        refreshLivePreview()
+    }
+
+    func removeClickEvent(id: UUID) {
+        clickEvents.removeAll { $0.id == id }
+        if editingClickID == id { editingClickID = nil }
+        refreshLivePreview()
+    }
+
+    func addZoomPointAtCurrentPlayback() {
+        let t = min(max(trimStart, CMTimeGetSeconds(player.currentTime())), trimEnd)
+        let event = RecordedClickEvent(timestamp: t, normalizedX: 0.5, normalizedY: 0.5)
+        clickEvents.append(event)
+        clickEvents.sort { $0.timestamp < $1.timestamp }
+        autoZoomEnabled = true
+        editingClickID = event.id
+        refreshLivePreview()
+        seekToClickEvent(event)
+        statusMessage = "已在 \(MediaExporter.formatShortTime(t)) 添加手动运镜点"
+    }
+
+    func updateClickFocus(id: UUID, normalizedX: CGFloat, normalizedY: CGFloat) {
+        guard let idx = clickEvents.firstIndex(where: { $0.id == id }) else { return }
+        clickEvents[idx].normalizedX = min(max(0, normalizedX), 1)
+        clickEvents[idx].normalizedY = min(max(0, normalizedY), 1)
+        clickEvents[idx].isEnabled = true
+        refreshLivePreview()
+        seekToClickEvent(clickEvents[idx])
+    }
+
+    func updateClickScale(id: UUID, customScale: CGFloat?) {
+        guard let idx = clickEvents.firstIndex(where: { $0.id == id }) else { return }
+        clickEvents[idx].customScale = customScale
+        refreshLivePreview()
+        seekToClickEvent(clickEvents[idx])
+    }
+
+    func updateClickHoldDuration(id: UUID, holdDuration: Double) {
+        guard let idx = clickEvents.firstIndex(where: { $0.id == id }) else { return }
+        clickEvents[idx].holdDuration = min(max(0.3, holdDuration), 5.0)
+        refreshLivePreview()
+    }
+
+    func nudgeClickTimestamp(id: UUID, delta: Double) {
+        guard let idx = clickEvents.firstIndex(where: { $0.id == id }) else { return }
+        let next = min(max(0, clickEvents[idx].timestamp + delta), duration)
+        clickEvents[idx].timestamp = next
+        let updated = clickEvents[idx]
+        clickEvents.sort { $0.timestamp < $1.timestamp }
+        refreshLivePreview()
+        seekToClickEvent(updated)
+    }
+
+    static func focusRegionLabel(x: CGFloat, y: CGFloat) -> String {
+        let h = x < 0.34 ? "左" : (x > 0.66 ? "右" : "中")
+        let v = y < 0.34 ? "上" : (y > 0.66 ? "下" : "中")
+        return (h == "中" && v == "中") ? "居中" : "\(h)\(v)"
     }
 
     var currentRenderOptions: VideoDemoRenderOptions {
@@ -553,22 +627,50 @@ private struct MP4StudioView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     AirInspectorSection(title: "自动运镜（点击平滑放大）", icon: "scope") {
-                        Toggle("点击处自动放大（实时预览）", isOn: $model.autoZoomEnabled)
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .disabled(model.clickEvents.isEmpty)
-                            .onChange(of: model.autoZoomEnabled) { _, _ in
-                                model.refreshLivePreview()
+                        HStack {
+                            Toggle("启用自动放大（实时预览）", isOn: $model.autoZoomEnabled)
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .disabled(model.clickEvents.isEmpty)
+                                .onChange(of: model.autoZoomEnabled) { _, _ in
+                                    model.refreshLivePreview()
+                                }
+                            Spacer()
+                            Button {
+                                model.addZoomPointAtCurrentPlayback()
+                            } label: {
+                                Label("加点", systemImage: "plus.circle")
+                                    .font(.system(size: 11, weight: .medium))
                             }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(AirTheme.glacialBlue)
+                            .help("在当前播放位置手动添加一个运镜放大点")
+                        }
 
-                        Text(model.clickEvents.isEmpty
-                             ? "本次录制未捕获区域内鼠标点击"
-                             : "已自动记录 \(model.clickEvents.count) 次点击焦点，播放与导出同步平滑跟拍")
-                            .font(AirType.caption)
-                            .foregroundStyle(.secondary)
+                        if model.clickEvents.isEmpty {
+                            Text("本次录制未捕获区域内鼠标点击，可点右上角「加点」在当前帧手动添加运镜焦点。")
+                                .font(AirType.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            HStack(spacing: 6) {
+                                Text("已启用 \(model.enabledClickCount) / \(model.clickEvents.count) 个运镜点")
+                                    .font(AirType.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("全选") { model.setAllClickEvents(enabled: true) }
+                                    .font(.system(size: 10.5))
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(AirTheme.glacialBlue)
+                                Text("·").font(.caption2).foregroundStyle(.tertiary)
+                                Button("全关") { model.setAllClickEvents(enabled: false) }
+                                    .font(.system(size: 10.5))
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
 
                         if model.autoZoomEnabled && !model.clickEvents.isEmpty {
-                            Picker("放大倍率", selection: $model.autoZoomScale) {
+                            Picker("默认放大倍率", selection: $model.autoZoomScale) {
                                 Text("1.5×").tag(1.5)
                                 Text("1.65×").tag(1.65)
                                 Text("2.0×").tag(2.0)
@@ -578,24 +680,9 @@ private struct MP4StudioView: View {
                                 model.refreshLivePreview()
                             }
 
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("点击跳转预览焦点")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 54), spacing: 5)], spacing: 5) {
-                                    ForEach(Array(model.clickEvents.prefix(8).enumerated()), id: \.element.id) { idx, click in
-                                        Button {
-                                            model.seekToClickEvent(click)
-                                        } label: {
-                                            Text("#\(idx + 1) \(MediaExporter.formatShortTime(click.timestamp))")
-                                                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 3)
-                                                .background(AirTheme.glacialBlue.opacity(0.14), in: Capsule())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .help("跳到第 \(idx + 1) 次点击焦点预览自动缩放效果")
-                                    }
+                            VStack(spacing: 5) {
+                                ForEach(Array(model.clickEvents.enumerated()), id: \.element.id) { idx, click in
+                                    clickEventRow(index: idx, click: click)
                                 }
                             }
                         }
@@ -647,6 +734,146 @@ private struct MP4StudioView: View {
             .frame(width: 286)
             .background(.regularMaterial)
         }
+    }
+
+    @ViewBuilder
+    private func clickEventRow(index: Int, click: RecordedClickEvent) -> some View {
+        let isEditing = model.editingClickID == click.id
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button {
+                    model.toggleClickEvent(id: click.id)
+                } label: {
+                    Image(systemName: click.isEnabled ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 13))
+                        .foregroundStyle(click.isEnabled ? AirTheme.glacialBlue : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help(click.isEnabled ? "点击暂时关闭此运镜点" : "点击启用此运镜点")
+
+                Button {
+                    model.seekToClickEvent(click)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("#\(index + 1)")
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Text(MediaExporter.formatShortTime(click.timestamp))
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        Text(MP4StudioModel.focusRegionLabel(x: click.normalizedX, y: click.normalizedY))
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                        if let custom = click.customScale {
+                            Text(String(format: "%.1f×", custom))
+                                .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(AirTheme.glacialBlue)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(click.isEnabled ? 1.0 : 0.45)
+                .help("跳转到此运镜点实时预览")
+
+                Button {
+                    withAnimation(AirTheme.quickSpring) {
+                        model.editingClickID = isEditing ? nil : click.id
+                    }
+                    model.seekToClickEvent(click)
+                } label: {
+                    Image(systemName: isEditing ? "slider.horizontal.3" : "scope")
+                        .font(.system(size: 11))
+                        .foregroundStyle(isEditing ? AirTheme.glacialBlue : .secondary)
+                        .frame(width: 20, height: 20)
+                }
+                .buttonStyle(.plain)
+                .help("微调此运镜点的焦点区域、倍率与时长")
+
+                Button {
+                    model.removeClickEvent(id: click.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.plain)
+                .help("删除此点击运镜点")
+            }
+
+            if isEditing {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 6) {
+                        Text("时刻").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Button("-0.5s") { model.nudgeClickTimestamp(id: click.id, delta: -0.5) }
+                            .controlSize(.mini)
+                        Button("+0.5s") { model.nudgeClickTimestamp(id: click.id, delta: 0.5) }
+                            .controlSize(.mini)
+                        Spacer()
+                        Text("停留").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        ForEach([(0.7, "短"), (1.15, "中"), (2.1, "长")], id: \.0) { dur, title in
+                            let sel = abs(click.holdDuration - dur) < 0.2
+                            Button(title) {
+                                model.updateClickHoldDuration(id: click.id, holdDuration: dur)
+                            }
+                            .font(.system(size: 10, weight: sel ? .semibold : .regular))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(sel ? AirTheme.glacialBlue.opacity(0.20) : Color.primary.opacity(0.06), in: Capsule())
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    HStack(spacing: 5) {
+                        Text("倍率").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        ForEach([(nil as CGFloat?, "全局"), (1.4, "1.4×"), (1.7, "1.7×"), (2.1, "2.1×")], id: \.1) { val, title in
+                            let sel = (val == nil && click.customScale == nil)
+                                || (val != nil && click.customScale != nil && abs(val! - click.customScale!) < 0.06)
+                            Button(title) {
+                                model.updateClickScale(id: click.id, customScale: val)
+                            }
+                            .font(.system(size: 10, weight: sel ? .semibold : .regular))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(sel ? AirTheme.glacialBlue.opacity(0.20) : Color.primary.opacity(0.06), in: Capsule())
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        Text("焦点位置").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        let anchors: [CGFloat] = [0.2, 0.5, 0.8]
+                        VStack(spacing: 3) {
+                            ForEach(anchors, id: \.self) { ay in
+                                HStack(spacing: 3) {
+                                    ForEach(anchors, id: \.self) { ax in
+                                        let near = abs(click.normalizedX - ax) < 0.16 && abs(click.normalizedY - ay) < 0.16
+                                        Button {
+                                            model.updateClickFocus(id: click.id, normalizedX: ax, normalizedY: ay)
+                                        } label: {
+                                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                                .fill(near ? AirTheme.glacialBlue : Color.primary.opacity(0.14))
+                                                .frame(width: 24, height: 14)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer()
+                    }
+                }
+                .padding(.top, 3)
+                .padding(.leading, 18)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            (isEditing ? AirTheme.glacialBlue.opacity(0.08) : Color.primary.opacity(0.04)),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+        )
     }
 
     private var stepGuideTab: some View {
