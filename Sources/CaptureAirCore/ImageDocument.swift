@@ -1231,17 +1231,35 @@ public struct ImageDocument: Sendable {
             return c
         }()
 
-        func image(forKey key: String) -> CGImage? {
-            cache.object(forKey: key as NSString)
+        // Retain at most one source image: object identity cannot be reused while retained.
+        // A source switch invalidates effects; concurrent renders of an old source cannot
+        // populate the new source's cache.
+        private let lock = NSLock()
+        private var source: CGImage?
+
+        func image(forKey key: String, source image: CGImage) -> CGImage? {
+            lock.lock()
+            defer { lock.unlock() }
+            if source !== image {
+                cache.removeAllObjects()
+                source = image
+            }
+            return cache.object(forKey: key as NSString)
         }
 
-        func store(_ image: CGImage, forKey key: String) {
+        func store(_ image: CGImage, forKey key: String, source original: CGImage) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard source === original else { return }
             let cost = max(1, image.bytesPerRow * image.height)
             cache.setObject(image, forKey: key as NSString, cost: cost)
         }
 
         func removeAll() {
+            lock.lock()
+            defer { lock.unlock() }
             cache.removeAllObjects()
+            source = nil
         }
     }
 
@@ -1254,8 +1272,8 @@ public struct ImageDocument: Sendable {
         let clamped = rect.integral.intersection(bounds)
         guard clamped.width >= 2, clamped.height >= 2 else { return nil }
         let blurRadius = max(6, radius)
-        let cacheKey = "b:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Int(blurRadius.rounded()))"
-        if let cached = PixelEffectCache.shared.image(forKey: cacheKey) {
+        let cacheKey = "b:\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Double(blurRadius).bitPattern)"
+        if let cached = PixelEffectCache.shared.image(forKey: cacheKey, source: image) {
             return cached
         }
         guard let cropped = image.cropping(to: clamped) else { return nil }
@@ -1265,7 +1283,7 @@ public struct ImageDocument: Sendable {
         filter.setValue(blurRadius, forKey: kCIInputRadiusKey)
         guard let output = filter.outputImage?.cropped(to: ci.extent),
               let rendered = sharedCIContext.createCGImage(output, from: ci.extent) else { return nil }
-        PixelEffectCache.shared.store(rendered, forKey: cacheKey)
+        PixelEffectCache.shared.store(rendered, forKey: cacheKey, source: image)
         return rendered
     }
 
@@ -1274,8 +1292,8 @@ public struct ImageDocument: Sendable {
         let clamped = rect.integral.intersection(bounds)
         guard clamped.width >= 1, clamped.height >= 1 else { return nil }
         let step = max(6, blockSize)
-        let cacheKey = "m:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Int(step.rounded()))"
-        if let cached = PixelEffectCache.shared.image(forKey: cacheKey) {
+        let cacheKey = "m:\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Double(step).bitPattern)"
+        if let cached = PixelEffectCache.shared.image(forKey: cacheKey, source: image) {
             return cached
         }
         guard let cropped = image.cropping(to: clamped) else { return nil }
@@ -1286,7 +1304,7 @@ public struct ImageDocument: Sendable {
         ctx.interpolationQuality = .medium
         ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: w, height: h))
         guard let rendered = ctx.makeImage() else { return nil }
-        PixelEffectCache.shared.store(rendered, forKey: cacheKey)
+        PixelEffectCache.shared.store(rendered, forKey: cacheKey, source: image)
         return rendered
     }
 

@@ -431,6 +431,8 @@ final class CaptureAirCoreTests: XCTestCase {
         }
         XCTAssertNotNil(retainedArchive)
         XCTAssertEqual(storedFrames[0].loadImage(maxPixelSize: 120)?.width, 120)
+        XCTAssertEqual(storedFrames[0].loadImage(maxPixelSize: 2000)?.width, 1200)
+        XCTAssertEqual(storedFrames[0].loadImage(maxPixelSize: 0)?.width, 1200)
         let output = FileManager.default.temporaryDirectory.appending(path: "capture-air-test-\(UUID()).gif")
         defer { try? FileManager.default.removeItem(at: output) }
         try MediaExporter.exportGIF(frames: storedFrames, maxLongEdge: 480, loopCount: 0, to: output)
@@ -440,6 +442,24 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertEqual(CGImageSourceCreateImageAtIndex(fileSource, 0, nil)?.width, 640)
         storedFrames.removeAll()
         XCTAssertNil(retainedArchive)
+    }
+
+    func testPixelEffectCacheSeparatesSourcesAndExactParameters() throws {
+        ImageDocument.clearEffectCache()
+        defer { ImageDocument.clearEffectCache() }
+        let a = makeTestImage(width: 120, height: 120, color: (1, 0, 0))
+        let b = makeTestImage(width: 120, height: 120, color: (0, 0, 1))
+        let rect = CGRect(x: 0, y: 0, width: 120, height: 120)
+        let first = try XCTUnwrap(ImageDocument.makeMosaicPixels(from: a, rect: rect, blockSize: 10.1))
+        let hit = try XCTUnwrap(ImageDocument.makeMosaicPixels(from: a, rect: rect, blockSize: 10.1))
+        XCTAssertTrue(first === hit)
+        let differentParameter = try XCTUnwrap(ImageDocument.makeMosaicPixels(from: a, rect: rect, blockSize: 10.2))
+        XCTAssertFalse(first === differentParameter)
+        let differentSource = try XCTUnwrap(ImageDocument.makeMosaicPixels(from: b, rect: rect, blockSize: 10.1))
+        XCTAssertFalse(first === differentSource)
+        ImageDocument.clearEffectCache()
+        let afterClear = try XCTUnwrap(ImageDocument.makeMosaicPixels(from: b, rect: rect, blockSize: 10.1))
+        XCTAssertFalse(differentSource === afterClear)
     }
 
     func testStepGuideExportAndSubtitleFormatters() throws {

@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 public final class GIFFrameArchive: Sendable {
     public struct Frame: Sendable {
         public let timestamp: Double
+        fileprivate let pixelWidth: Int
+        fileprivate let pixelHeight: Int
         fileprivate let fileURL: URL
         fileprivate let archive: GIFFrameArchive
 
@@ -14,7 +16,7 @@ public final class GIFFrameArchive: Sendable {
             guard let source = CGImageSourceCreateWithURL(
                 fileURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary
             ) else { return nil }
-            if let maxPixelSize {
+            if let maxPixelSize, maxPixelSize > 0, max(pixelWidth, pixelHeight) > maxPixelSize {
                 return CGImageSourceCreateThumbnailAtIndex(source, 0, [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
@@ -49,6 +51,6 @@ public final class GIFFrameArchive: Sendable {
             try? FileManager.default.removeItem(at: fileURL)
             throw CocoaError(.fileWriteUnknown)
         }
-        return Frame(timestamp: timestamp, fileURL: fileURL, archive: self)
+        return Frame(timestamp: timestamp, pixelWidth: image.width, pixelHeight: image.height, fileURL: fileURL, archive: self)
     }
 }

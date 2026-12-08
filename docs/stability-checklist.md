@@ -20,3 +20,9 @@ This branch is intentionally incremental. No version bump or release.
 - GIF crash recovery must distinguish active archives from abandoned archives (including multiple instances).
 - Split capture/editor/store/recorder modules in small behavior-preserving PRs.
 - Add automated macOS build/test and release validation. No performance improvement claims without measurements.
+
+## Batch 2: rendering and temporary file correctness
+- GIF export requests a target-size ImageIO decode when the stored frame is larger than the requested output; smaller frames are not upscaled. The original archive is unchanged. No claim about PNG decoder peak RSS without Instruments.
+- Pixel effect cache uses a single retained source identity, exact parameter keys, and locked invalidation; at most one extra source image is retained until source switch or cache clear. Alternating documents may reduce hit rate. Compare peak RSS and hit rate on 5K/dual-display workflows before merge.
+- Temporary screenshot paths and stitched MP4 filenames use UUIDs to avoid same-second collisions.
+- Regression assertions cover GIF no-upscale/zero limit and effect cache identity, parameter distinction, and clear behavior.

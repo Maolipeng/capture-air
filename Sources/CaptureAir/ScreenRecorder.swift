@@ -1179,7 +1179,7 @@ final class ScreenRecorder {
                     return
                 }
                 let outURL = FileManager.default.temporaryDirectory
-                    .appending(path: "capture-air-recording-\(Int(Date().timeIntervalSince1970)).mp4")
+                    .appending(path: "capture-air-recording-\(UUID()).mp4")
                 do {
                     let finalURL = try await MediaExporter.stitchSegments(segments, to: outURL)
                     sink.cleanup()

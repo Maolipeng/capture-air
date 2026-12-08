@@ -1364,7 +1364,7 @@ final class CaptureController: NSObject {
                 let rendered = try document.renderComposite(scale: scale)
                 let png = try ImageDocument.pngData(rendered)
                 let file = FileManager.default.temporaryDirectory
-                    .appending(path: "capture-air-\(Int(Date().timeIntervalSince1970)).png")
+                    .appending(path: "capture-air-\(UUID()).png")
                 try png.write(to: file, options: .atomic)
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(file.path, forType: .string)

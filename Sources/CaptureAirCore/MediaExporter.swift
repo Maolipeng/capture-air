@@ -362,7 +362,7 @@ public enum MediaExporter {
         }
         try writeGIFFrames(
             to: destination, count: frames.count, timestamp: { frames[$0].timestamp },
-            image: { frames[$0].loadImage() }, maxLongEdge: maxLongEdge,
+            image: { frames[$0].loadImage(maxPixelSize: maxLongEdge) }, maxLongEdge: maxLongEdge,
             loopCount: loopCount, defaultFrameDelay: 0.1
         )
         if fm.fileExists(atPath: url.path) {
