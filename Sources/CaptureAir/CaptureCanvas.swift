@@ -77,6 +77,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var tracking: NSTrackingArea?
     private var textField: NSTextField?
     private var textPixelOrigin: CGPoint?
+    private var editingTextLayerID: UUID?
+    private var editingTextLayerIsCallout = false
+    private var editingTextLayerFontSize: CGFloat?
+    private var editingTextLayerColor: AnnotationColor?
     private var message: String?
     private var mousePosition: CGPoint?
     private var colorFormat: ColorCopyFormat
@@ -415,7 +419,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             } else if let fmt = recordRegionFormat {
                 hint = fmt == .gif ? "框选 GIF 录制区域  ·  Esc 取消" : "框选视频录制区域  ·  Esc 取消"
             } else {
-                hint = "拖动框选截图区域 · 顶部可随时切换模式 · 数字键 1–5 快切"
+                hint = "拖动框选区域（支持跨屏拼接）· 空格切窗口 · 1–5 快切模式"
             }
             drawBadge(hint, x: bounds.midX, y: topBadgeY, centered: true)
         } else if stage == .loadingWindow {
@@ -451,6 +455,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         var stepCounter = 0
         for layer in allLayers {
             if case .stepNumber = layer.shape { stepCounter += 1 }
+            if layer.id == editingTextLayerID { continue }
             ImageDocument.draw(layer: layer, stepIndex: stepCounter, in: context, sourceImage: document.sourceImage)
             if layer.id == selectedLayerID {
                 context.saveGState()
@@ -687,19 +692,38 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             if let resize = resizeDrag(at: point, selection: selection) {
                 drag = resize
             } else if selection.contains(point) {
+                let px = toPixel(point)
+                let hitTolerance = 14 * document.sourceScale
+                let hitLayer = document.state.layers.reversed().first(where: { $0.hitTest(px, tolerance: hitTolerance) })
+
+                // Double-clicking any existing text / callout layer edits it in place in ANY tool!
+                if event.clickCount == 2, let hitLayer, isEditableTextLayer(hitLayer) {
+                    beginEditingExistingTextLayer(hitLayer)
+                    refresh()
+                    return
+                }
+
+                // Direct layer drag without switching tools:
+                // - in .move tool: click any layer
+                // - in ANY drawing tool: hold Option (⌥) + click any layer, OR drag the currently selected layer
+                let wantsDirectLayerDrag = toolbarState.tool == .move
+                    || event.modifierFlags.contains(.option)
+                    || (hitLayer != nil && hitLayer?.id == selectedLayerID)
+
+                if wantsDirectLayerDrag, let hitLayer {
+                    selectedLayerID = hitLayer.id
+                    toolbarState.hasSelectedLayer = true
+                    toolbarState.color = hitLayer.color
+                    drag = .moveLayer(startPixel: px, original: hitLayer)
+                    refresh()
+                    return
+                }
+
                 switch toolbarState.tool {
                 case .move:
-                    let px = toPixel(point)
-                    if let hit = document.state.layers.reversed().first(where: { $0.hitTest(px, tolerance: 14 * document.sourceScale) }) {
-                        selectedLayerID = hit.id
-                        toolbarState.hasSelectedLayer = true
-                        toolbarState.color = hit.color
-                        drag = .moveLayer(startPixel: px, original: hit)
-                    } else {
-                        selectedLayerID = nil
-                        toolbarState.hasSelectedLayer = false
-                        drag = .move(point, selection)
-                    }
+                    selectedLayerID = nil
+                    toolbarState.hasSelectedLayer = false
+                    drag = .move(point, selection)
                 case .text, .callout:
                     selectedLayerID = nil
                     toolbarState.hasSelectedLayer = false
@@ -708,7 +732,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     selectedLayerID = nil
                     toolbarState.hasSelectedLayer = false
                     let layer = AnnotationLayer(
-                        shape: .stepNumber(toPixel(point)),
+                        shape: .stepNumber(px),
                         color: toolbarState.color,
                         strokeWidth: currentPixelStrokeWidth
                     )
@@ -717,7 +741,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     selectedLayerID = nil
                     toolbarState.hasSelectedLayer = false
                     let layer = AnnotationLayer(
-                        shape: .stamp(kind: toolbarState.stampKind, center: toPixel(point)),
+                        shape: .stamp(kind: toolbarState.stampKind, center: px),
                         color: toolbarState.color,
                         strokeWidth: currentPixelStrokeWidth
                     )
@@ -725,8 +749,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 default:
                     selectedLayerID = nil
                     toolbarState.hasSelectedLayer = false
-                    let startPx = toPixel(point)
-                    drag = .mark(startPixel: startPx, points: [startPx])
+                    drag = .mark(startPixel: px, points: [px])
                 }
             }
         }
@@ -827,14 +850,39 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 needsDisplay = true
                 return
             }
+            if stage == .editing, !editingText, selectedLayerID != nil {
+                selectedLayerID = nil
+                toolbarState.hasSelectedLayer = false
+                refresh()
+                return
+            }
             cancelOperation(nil)
             return
         }
 
-        if (event.keyCode == 51 || event.keyCode == 117), stage == .editing, !editingText, let selID = selectedLayerID {
-            document.removeLayer(id: selID)
-            selectedLayerID = nil
-            toolbarState.hasSelectedLayer = false
+        // Space toggles Region <-> Window seamlessly while choosing capture area.
+        if event.keyCode == 49, !editingText, drag == nil {
+            if stage == .selecting && !selectsScrollRegion && !selectsOCRRegion && !selectsSilentOCRRegion && !selectsMirrorRegion && recordRegionFormat == nil {
+                switchMode(.window)
+                return
+            } else if stage == .choosingWindow && !selectsMirrorWindow {
+                switchMode(.tab(.region))
+                return
+            }
+        }
+
+        if (event.keyCode == 51 || event.keyCode == 117), stage == .editing, !editingText {
+            if let selID = selectedLayerID {
+                document.removeLayer(id: selID)
+                selectedLayerID = nil
+                toolbarState.hasSelectedLayer = false
+                refresh()
+                return
+            }
+            // No layer selected: Backspace quickly clears selection to re-draw without exiting capture.
+            selection = nil
+            stage = .selecting
+            toolbarCustomOrigin = nil
             refresh()
             return
         }
@@ -847,6 +895,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             if stage == .colorPicking, let pt = mousePosition,
                let sampled = document.samplePixel(at: toPixel(pt)) {
                 onColorPicked?(sampled, colorFormat)
+                return
+            }
+            if stage == .editing, !editingText {
+                perform(.output(.copy))
                 return
             }
         }
@@ -882,10 +934,24 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 needsDisplay = true
                 return
             }
-            if stage == .editing, let selection {
-                self.selection = moved(selection, dx: dx, dy: dy)
-                refresh()
-                return
+            if stage == .editing, !editingText {
+                if let selID = selectedLayerID,
+                   let layer = document.state.layers.first(where: { $0.id == selID }) {
+                    document.updateLayer(layer.translated(dx: dx * scaleX, dy: dy * scaleY))
+                    refresh()
+                    return
+                }
+                if let selection {
+                    if event.modifierFlags.contains(.option) {
+                        let nextW = max(12, min(sourceViewRect.maxX - selection.minX, selection.width + dx))
+                        let nextH = max(12, min(sourceViewRect.maxY - selection.minY, selection.height + dy))
+                        self.selection = CGRect(x: selection.minX, y: selection.minY, width: nextW, height: nextH)
+                    } else {
+                        self.selection = moved(selection, dx: dx, dy: dy)
+                    }
+                    refresh()
+                    return
+                }
             }
         }
         super.keyDown(with: event)
@@ -1151,22 +1217,97 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         return .resize(handle: hit.0, original: selection)
     }
 
+    private func isEditableTextLayer(_ layer: AnnotationLayer) -> Bool {
+        switch layer.shape {
+        case .text, .callout: return true
+        default: return false
+        }
+    }
+
+    private func beginEditingExistingTextLayer(_ layer: AnnotationLayer) {
+        let initialText: String
+        let pixelOrigin: CGPoint
+        let pixelFontSize: CGFloat
+        let isCallout: Bool
+        switch layer.shape {
+        case .text(let content, let origin, let fontSize):
+            initialText = content
+            pixelOrigin = origin
+            pixelFontSize = fontSize
+            isCallout = false
+        case .callout(let content, let origin, let fontSize):
+            initialText = content
+            pixelOrigin = origin
+            pixelFontSize = fontSize
+            isCallout = true
+        default:
+            return
+        }
+        selectedLayerID = layer.id
+        toolbarState.hasSelectedLayer = true
+        toolbarState.color = layer.color
+        editingTextLayerID = layer.id
+        editingTextLayerIsCallout = isCallout
+        editingTextLayerFontSize = pixelFontSize
+        editingTextLayerColor = layer.color
+
+        let viewPoint = CGPoint(
+            x: sourceViewRect.minX + pixelOrigin.x / scaleX,
+            y: sourceViewRect.minY + pixelOrigin.y / scaleY
+        )
+        presentTextField(
+            at: viewPoint,
+            pixelOrigin: pixelOrigin,
+            initialText: initialText,
+            isCallout: isCallout,
+            color: layer.color,
+            pixelFontSize: pixelFontSize
+        )
+    }
+
     private func beginText(at point: CGPoint) {
-        let displayFontSize = max(12, currentPixelFontSize / scaleY)
+        editingTextLayerID = nil
+        editingTextLayerIsCallout = toolbarState.tool == .callout
+        editingTextLayerFontSize = nil
+        editingTextLayerColor = nil
+        let clampedPoint = CGPoint(
+            x: min(max(8, point.x), bounds.maxX - 128),
+            y: min(max(8, point.y), bounds.maxY - 36)
+        )
+        presentTextField(
+            at: clampedPoint,
+            pixelOrigin: toPixel(clampedPoint),
+            initialText: "",
+            isCallout: toolbarState.tool == .callout,
+            color: toolbarState.color,
+            pixelFontSize: currentPixelFontSize
+        )
+    }
+
+    private func presentTextField(
+        at viewPoint: CGPoint,
+        pixelOrigin: CGPoint,
+        initialText: String,
+        isCallout: Bool,
+        color: AnnotationColor,
+        pixelFontSize: CGFloat
+    ) {
+        let displayFontSize = max(12, pixelFontSize / scaleY)
         let fieldHeight = max(28, ceil(displayFontSize * 1.45))
-        let fieldWidth = min(280, max(120, bounds.width - point.x - 12))
+        let fieldWidth = min(300, max(140, bounds.width - viewPoint.x - 12))
         let clampedOrigin = CGPoint(
-            x: min(max(8, point.x), bounds.maxX - fieldWidth - 8),
-            y: min(max(8, point.y), bounds.maxY - fieldHeight - 8)
+            x: min(max(8, viewPoint.x), bounds.maxX - fieldWidth - 8),
+            y: min(max(8, viewPoint.y), bounds.maxY - fieldHeight - 8)
         )
         let field = NSTextField(frame: CGRect(origin: clampedOrigin, size: CGSize(width: fieldWidth, height: fieldHeight)))
-        field.placeholderString = toolbarState.tool == .callout ? "输入批注标签，回车确认" : "输入文字，回车确认"
+        field.stringValue = initialText
+        field.placeholderString = isCallout ? "输入批注标签，回车确认" : "输入文字，回车确认"
         field.font = .systemFont(ofSize: displayFontSize, weight: .semibold)
-        if toolbarState.tool == .callout {
-            field.textColor = (toolbarState.color == .white || toolbarState.color == .yellow) ? .black : .white
-            field.backgroundColor = toolbarState.color.nsColor
+        if isCallout {
+            field.textColor = (color == .white || color == .yellow) ? .black : .white
+            field.backgroundColor = color.nsColor
         } else {
-            field.textColor = toolbarState.color.nsColor
+            field.textColor = color.nsColor
             field.backgroundColor = NSColor.black.withAlphaComponent(0.35)
         }
         field.drawsBackground = true
@@ -1176,30 +1317,52 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         field.usesSingleLineMode = true
         field.setAccessibilityLabel("标注文字")
         textField = field
-        // Store the exact clamped visual origin in pixel coordinates so committed text matches preview position.
-        textPixelOrigin = toPixel(clampedOrigin)
+        textPixelOrigin = editingTextLayerID != nil ? pixelOrigin : toPixel(clampedOrigin)
         addSubview(field, positioned: .above, relativeTo: toolbar)
         window?.makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
     }
 
     @discardableResult
     private func finishText(commit: Bool) -> Bool {
         guard let field = textField, let origin = textPixelOrigin else { return false }
         let value = (field.currentEditor()?.string ?? field.stringValue).trimmingCharacters(in: .whitespacesAndNewlines)
+        let existingID = editingTextLayerID
+        let isCallout = editingTextLayerIsCallout
+        let preservedFont = editingTextLayerFontSize ?? currentPixelFontSize
+        let preservedColor = editingTextLayerColor ?? toolbarState.color
         textField = nil
         textPixelOrigin = nil
+        editingTextLayerID = nil
+        editingTextLayerFontSize = nil
+        editingTextLayerColor = nil
         window?.makeFirstResponder(self)
         field.removeFromSuperview()
-        if commit && !value.isEmpty {
-            let shape: AnnotationLayer.Shape = toolbarState.tool == .callout
-                ? .callout(content: value, origin: origin, fontSize: currentPixelFontSize)
-                : .text(content: value, origin: origin, fontSize: currentPixelFontSize)
-            let layer = AnnotationLayer(
-                shape: shape,
-                color: toolbarState.color,
-                strokeWidth: currentPixelStrokeWidth
-            )
-            document.appendLayer(layer)
+
+        if commit {
+            if let existingID {
+                if value.isEmpty {
+                    document.removeLayer(id: existingID)
+                    selectedLayerID = nil
+                    toolbarState.hasSelectedLayer = false
+                } else if var existing = document.state.layers.first(where: { $0.id == existingID }) {
+                    existing.shape = isCallout
+                        ? .callout(content: value, origin: origin, fontSize: preservedFont)
+                        : .text(content: value, origin: origin, fontSize: preservedFont)
+                    existing.color = preservedColor
+                    document.updateLayer(existing)
+                }
+            } else if !value.isEmpty {
+                let shape: AnnotationLayer.Shape = isCallout
+                    ? .callout(content: value, origin: origin, fontSize: preservedFont)
+                    : .text(content: value, origin: origin, fontSize: preservedFont)
+                let layer = AnnotationLayer(
+                    shape: shape,
+                    color: toolbarState.color,
+                    strokeWidth: currentPixelStrokeWidth
+                )
+                document.appendLayer(layer)
+            }
         }
         refresh()
         return true

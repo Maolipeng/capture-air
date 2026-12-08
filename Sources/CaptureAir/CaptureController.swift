@@ -121,6 +121,7 @@ final class CaptureController: NSObject {
     let liveMirror = LiveMirrorSession()
     let aiPanel = AIPanelController()
     let superActions = SuperActionsWindowController()
+    let onboarding = OnboardingWindowController()
     @ObservationIgnored let libraryStore: LibraryStore?
     @ObservationIgnored let clipboardMonitor: ClipboardMonitor?
     @ObservationIgnored private var libraryWindow: LibraryWindowController?
@@ -590,6 +591,20 @@ final class CaptureController: NSObject {
         recorder?.cancel()
     }
 
+    func showOnboardingIfNeeded() {
+        guard !preferences.hasCompletedOnboarding else { return }
+        showOnboarding()
+    }
+
+    func showOnboarding() {
+        onboarding.present(
+            shortcuts: shortcuts,
+            onOpenPermissions: { [weak self] in self?.openPermissionSettings() },
+            onStartFirstCapture: { [weak self] in self?.start(.region) },
+            onDismiss: { [weak self] in self?.preferences.hasCompletedOnboarding = true }
+        )
+    }
+
     func handleShortcut(_ action: ShortcutAction) {
         switch action {
         case .region: start(.region)
@@ -599,6 +614,7 @@ final class CaptureController: NSObject {
         case .clipboardPanel: toggleClipboardFloatingPanel()
         case .pinClipboard: pinImageFromClipboard()
         case .whiteboard: handleWhiteboardHotkey()
+        case .reuseLastSelection: startReuseLastSelection()
         }
     }
 
@@ -1538,6 +1554,7 @@ final class CaptureController: NSObject {
         isCapturing = false
         current?.savePanel?.cancel(nil)
         current?.orderOutAll()
+        ImageDocument.clearEffectCache()
         if restorePreviousApp && NSApp.isActive {
             current?.previousApp?.activate()
         }

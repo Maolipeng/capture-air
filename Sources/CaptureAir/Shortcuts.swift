@@ -10,6 +10,7 @@ enum ShortcutAction: UInt32, CaseIterable {
     case clipboardPanel = 5
     case pinClipboard = 6
     case whiteboard = 7
+    case reuseLastSelection = 8
 
     var title: String {
         switch self {
@@ -20,6 +21,7 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .clipboardPanel: "剪贴板悬浮窗"
         case .pinClipboard: "剪贴板图片一键贴图"
         case .whiteboard: "演示画板开关 / 切回绘制"
+        case .reuseLastSelection: "重用上次选区截图"
         }
     }
 
@@ -32,6 +34,7 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .clipboardPanel: "V"
         case .pinClipboard: "P"
         case .whiteboard: "D"
+        case .reuseLastSelection: "R"
         }
     }
 
@@ -44,6 +47,7 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .clipboardPanel: "clipboardPanelShortcut"
         case .pinClipboard: "pinClipboardShortcut"
         case .whiteboard: "whiteboardShortcut"
+        case .reuseLastSelection: "reuseLastSelectionShortcut"
         }
     }
 
@@ -53,7 +57,7 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .window: .window
         case .scrolling: .scrolling
         case .silentOCR: .silentOCR
-        case .clipboardPanel, .pinClipboard, .whiteboard: nil
+        case .clipboardPanel, .pinClipboard, .whiteboard, .reuseLastSelection: nil
         }
     }
 }

@@ -10,6 +10,7 @@ final class CaptureAirDelegate: NSObject, NSApplicationDelegate {
         controller.preferences.applyAppearance()
         installStandardEditMenu()
         controller.shortcuts.start { [weak controller] in controller?.handleShortcut($0) }
+        controller.showOnboardingIfNeeded()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -162,7 +163,7 @@ private struct CaptureMenu: View {
                 }
             }
             Button("全屏截图") { controller.start(.fullScreen) }
-            Button("重用上次选区") { controller.startReuseLastSelection() }
+            Button("重用上次选区    \(controller.shortcuts.hint(for: .reuseLastSelection))") { controller.startReuseLastSelection() }
                 .disabled(!controller.canReuseLastSelection())
 
             Menu("延时截图") {
@@ -261,6 +262,7 @@ private struct CaptureMenu: View {
 
         Button("设置…") { controller.showSettings() }
             .keyboardShortcut(",", modifiers: .command)
+        Button("新手上手指南…") { controller.showOnboarding() }
         Button("屏幕录制权限…") { controller.openPermissionSettings() }
 
         Divider()
@@ -617,13 +619,21 @@ struct CaptureSettings: View {
             }
 
             AirInspectorSection(title: "常用画布与编辑器快捷键", icon: "keyboard") {
-                shortcutHintRow("快速保存 / 另存为", keys: "⌘S  /  ⇧⌘S")
+                shortcutHintRow("确认复制并完成截图", keys: "Return  /  ⌘C")
                 Divider()
-                shortcutHintRow("复制截图 / 打开编辑器", keys: "⌘C  /  ⌘E")
+                shortcutHintRow("区域 / 窗口快速切换", keys: "Space")
                 Divider()
-                shortcutHintRow("撤销 / 重做标注", keys: "⌘Z  /  ⇧⌘Z")
+                shortcutHintRow("微调选区或标注位置（+Shift 10px）", keys: "← ↑ → ↓")
                 Divider()
-                shortcutHintRow("删除当前选中标注", keys: "Delete")
+                shortcutHintRow("逐像素调整选区大小（+Shift 10px）", keys: "⌥ + 方向键")
+                Divider()
+                shortcutHintRow("按住拖动任意标注（不切工具）", keys: "⌥ + 拖动")
+                Divider()
+                shortcutHintRow("原地修改已有文字 / 批注标签", keys: "双击文字")
+                Divider()
+                shortcutHintRow("快速保存 / 另存为 / 打开编辑器", keys: "⌘S  /  ⇧⌘S  /  ⌘E")
+                Divider()
+                shortcutHintRow("撤销 / 重做 / 删除标注或重划选区", keys: "⌘Z  /  ⇧⌘Z  /  Delete")
                 Divider()
                 shortcutHintRow("录屏中添加步骤标记", keys: "⌥⇧M")
             }

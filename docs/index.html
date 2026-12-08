@@ -316,8 +316,8 @@
                 <div class="stage-panel__visual">
                   <div class="scroll-strip">
                     <div class="scroll-frame">
-                      <span>系统音 + 麦克风旁白自动混音为通用单轨立体声</span>
-                      <span class="scroll-frame__idx">MP4 / 60fps</span>
+                      <span>系统音 + 麦克风旁白（macOS 15+）自动混音为单轨立体声</span>
+                      <span class="scroll-frame__idx">MP4 / 30fps</span>
                     </div>
                     <div class="scroll-frame">
                       <span>鼠标点击波纹 + 丝滑拖尾轨迹直接录进画面</span>
@@ -356,7 +356,7 @@
                 <div class="stage-panel__visual">
                   <div class="scroll-strip">
                     <div class="scroll-frame">
-                      <span>离线 OCR 识字 + Apple 本机离线翻译</span>
+                      <span>离线 OCR 识字 + Apple 本机翻译（macOS 15+）</span>
                       <span class="scroll-frame__idx">普通 / 代码 / 表格</span>
                     </div>
                     <div class="scroll-frame">
@@ -564,7 +564,11 @@
               </div>
               <div class="spec-row">
                 <span class="spec-row__label">识字与翻译引擎</span>
-                <span class="spec-row__val">Apple Vision + macOS 本机离线翻译</span>
+                <span class="spec-row__val">Apple Vision 本地 OCR + 本机翻译（macOS 15+，首次需下载语言包）</span>
+              </div>
+              <div class="spec-row">
+                <span class="spec-row__label">音频与麦克风录制</span>
+                <span class="spec-row__val">macOS 14+ 支持系统声音 · macOS 15+ 支持同时录制麦克风并混音为单轨 MP4</span>
               </div>
               <div class="spec-row">
                 <span class="spec-row__label">密码管理器保护</span>
@@ -581,16 +585,16 @@
             <h3>默认全局快捷键（均可在设置自定义）</h3>
             <div class="spec-rows">
               <div class="spec-row">
-                <span class="spec-row__label">区域 / 跨屏截图（含高对比模式条）</span>
+                <span class="spec-row__label">区域 / 跨屏截图（空格切窗口 · 回车复制）</span>
                 <span class="spec-row__val"><kbd class="kbd">⌥⇧A</kbd></span>
               </div>
               <div class="spec-row">
-                <span class="spec-row__label">智能窗口截图</span>
-                <span class="spec-row__val"><kbd class="kbd">⌥⇧W</kbd></span>
+                <span class="spec-row__label">智能窗口截图 / 重用上次选区</span>
+                <span class="spec-row__val"><kbd class="kbd">⌥⇧W</kbd> / <kbd class="kbd">⌥⇧R</kbd></span>
               </div>
               <div class="spec-row">
                 <span class="spec-row__label">滚动长截图（一键自动滚）</span>
-                <span class="spec-row__val"><kbd class="kbd">⌥⇧S</kbd></span>
+                <span class="spec-row__val"><kbd class="kbd">⌥⇧L</kbd></span>
               </div>
               <div class="spec-row">
                 <span class="spec-row__label">划区静默识字并复制</span>
@@ -615,7 +619,7 @@
       <div class="container">
         <div class="download-box">
           <h2>即刻下载拾屏，让每次截屏都顺手</h2>
-          <p>下载 DMG 拖入「应用程序」即可使用，无需登录注册。首次打开若遇 macOS 提示，右键选择「打开」或在「隐私与安全性」中点击仍要打开即可。</p>
+          <p>下载 DMG 拖入「应用程序」即可使用，无需登录注册。开源软件目前采用自签名，首次打开若遇系统提示，右键选择「打开」或在「隐私与安全性」中点击仍要打开即可。</p>
 
           <div class="arch-switch" role="group" aria-label="选择下载安装包架构">
             <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">

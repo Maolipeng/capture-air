@@ -190,6 +190,9 @@ final class AppPreferences {
     var activeProjectKitIDString: String {
         didSet { defaults.set(activeProjectKitIDString, forKey: "activeProjectKitID") }
     }
+    var hasCompletedOnboarding: Bool {
+        didSet { defaults.set(hasCompletedOnboarding, forKey: "hasCompletedOnboardingV1") }
+    }
 
     var activeProjectKitID: UUID? {
         get { UUID(uuidString: activeProjectKitIDString) }
@@ -232,6 +235,7 @@ final class AppPreferences {
         recordCountdownSeconds = defaults.object(forKey: "recordCountdownSeconds") as? Int ?? 3
         toolColors = defaults.dictionary(forKey: "annotationToolColorsV1") as? [String: String] ?? [:]
         activeProjectKitIDString = defaults.string(forKey: "activeProjectKitID") ?? ""
+        hasCompletedOnboarding = defaults.bool(forKey: "hasCompletedOnboardingV1")
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 

@@ -4,8 +4,8 @@
 基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「标注美化、OCR/脱敏、长截图、资料库管理、录屏步骤稿、实时镜像与 AI 交付」的完整桌面工作流。
 
 > **官网下载页（可选 M 系列专用 / 通用版）**：https://maolipeng.github.io/capture-air/  
-> **Apple Silicon（M 系列专用 · v0.1.9）**：[下载 DMG（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.dmg) ｜ [下载 ZIP（1.7 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-arm64.zip)  
-> **Universal（Apple Silicon + Intel 通用版 · v0.1.9）**：[下载通用 DMG（3.5 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-universal.dmg) ｜ [下载通用 ZIP（3.4 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.1.9/CaptureAir-v0.1.9-universal.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
+> **Apple Silicon（M 系列专用 · v0.2.0）**：[下载 DMG（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.0/CaptureAir-v0.2.0-arm64.dmg) ｜ [下载 ZIP（1.8 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.0/CaptureAir-v0.2.0-arm64.zip)  
+> **Universal（Apple Silicon + Intel 通用版 · v0.2.0）**：[下载通用 DMG（3.7 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.0/CaptureAir-v0.2.0-universal.dmg) ｜ [下载通用 ZIP（3.5 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.0/CaptureAir-v0.2.0-universal.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -22,8 +22,8 @@
 
 | 维度 | 核心能力 |
 | --- | --- |
-| **一屏直达与高对比悬浮条** | 按 `⌥⇧A` 唤起**加大高对比度可拖动模式切换条**（支持数字键 `1–5` 快切，浅/深模式高不透明瓷白/曜石玻璃与深钴蓝选中态零发灰），首击即起框零延迟，支持**先框选再切模式**；全应用 5 级窗口置顶优先级确保任意弹窗、文件选择框与告警绝不被其他程序遮挡；录屏条、长截图浮窗、演示画板、选区标注条与实时镜像均支持**原生拖拽 + 一键/双击折叠为迷你胶囊** |
-| **原生图像标注与 Studio 预览** | 11 种标注工具（含 **2× 圆形局部放大镜**、聚光灯、自动序号、实色遮盖、马赛克、画笔、荧光高亮）、**一键内联快选色板与工具独立配色记忆**（箭头/画笔/高亮/遮盖各自记住常用色，选中图层实时换色）、撤销/重做、**智能自适应缩放预览**（常规图完整居中 / 超长图自动适宽、触控板捏合与 `⌘+滚轮` 锚点缩放、空格拖动画布、原图对比、可折叠右侧栏）、8 种渐变美化背景、**自动亮暗对比水印**、胶片质感、Display P3 色域保留 |
+| **一屏直达与跨屏捕捉** | 按 `⌥⇧A` **并行冻结全部已连接显示器**，支持在任意副屏直接起手截选或**跨屏自由拖选无缝拼接（自动统一 2× Retina 与 1× 外接屏 DPI）**；空格键 `Space` 秒切区域/窗口、方向键 `1px / 10px` 微调选区与 `⌥+方向键` 微调尺寸、`Return` 回车即复制、`⌥⇧R` 全局重用上次选区；配备**加大高对比度可拖动模式切换条**与 5 级窗口置顶优先级 |
+| **16 种标注与 Studio 预览** | **16 种源像素级标注工具**在预览栏直接双行平铺、切换零抖动（移动、箭头、直线、矩形、椭圆、画笔、荧光高亮、文字、圆角批注标签、自动序号、评审印章 `✓/✕/★/?`、**2× 圆形局部放大镜**、聚光灯、**高斯模糊打码**、马赛克、实色遮盖）；支持**双击文字/标签原地改字**、**按住 `⌥` 不切工具直接拖动任意标注**、内联 8 色板与工具独立配色记忆、GPU 模糊/马赛克像素缓存、8 种渐变美化背景、自动亮暗对比水印与 Display P3 色域保留 |
 | **滚动长截图** | 支持**一键自动滚动截屏**（平滑翻页拼接、触底自动停止、手动操作随时接管）与自然手动滚动；自动探测并剔除 Safari 导航栏/固定底栏等粘性元素、局部动效防卡死、浮窗内置**实时接缝预览条**与 ±4px 微调、完成后直入智能适宽 Studio 编辑器 |
 | **本机 OCR / 脱敏 / 翻译** | 单遍 Vision 同时识别文字与二维码；支持 **`⌥⇧O` 静默框选 OCR 直拷**、**代码缩进保留**与 **Markdown / TSV 表格导出**；**子串级智能遮盖**邮箱/手机号/API Key/JWT；macOS 15+ 本机离线 `TranslationSession` 翻译（支持源语言自动检测/手动指定与逐行排版保留） |
 | **研发与验收利器** | 屏幕取色（11×11 像素放大镜 + 方向键微调）、像素距离测量、**截图差异对比**（**直导 PNG / JPG / PSD 基准图与拖放对比**、按基准图尺寸缩放对齐、**差异高亮 / 叠加透明 / 卷帘滑块 / 并排四模式**）、**问题反馈包**（隐私精简 Markdown + PNG 文件夹 / ZIP）、复制临时路径与 Markdown 引用 |
@@ -72,7 +72,7 @@
   * 单图上限 16,000 px 高 / 6,400 万像素 / 200 段，完成后直接交由**可滚动图片编辑器**查看与标注。
 
 ### 3. 标注工具与 Studio 图片编辑器
-* **11 种源像素级标注工具**：移动/选择、箭头、矩形、画笔、文字（所见即所得）、马赛克（声明式区域渲染）、**2× 圆形局部放大镜（Loupe）**、聚光灯（压暗焦点外区域）、荧光高亮、自动序号（按图层顺序动态重排）、实色遮盖。
+* **16 种源像素级标注工具**：移动/选择、箭头、直线（`Shift` 吸附 0°/45°/90°）、矩形、椭圆/正圆（`Shift` 锁定正圆）、画笔、荧光高亮、文字、圆角批注标签、自动序号、评审印章（`✓ / ✕ / ★ / ?`）、**2× 圆形局部放大镜（Loupe）**、聚光灯、**平滑高斯模糊打码**、马赛克与实色遮盖；预览与编辑器均支持**双击文字/标签原地重编辑**与 **按住 `⌥` 跨工具直接拖动标注**。
 * **一键内联选色与工具级配色记忆**：选区标注工具栏、Studio 编辑器顶栏与演示画板均内置直接可点的多色圆点条，选中支持颜色的工具即刻显示色板 + 细/中/粗线宽 + 小/中/大字号；箭头、矩形、画笔、文字、荧光高亮、自动序号与实色遮盖**各自独立记忆上次配色**（默认高亮为黄色、画笔为蓝色、实色遮盖为黑色），在编辑器中选中已有标注点击色点或线宽可实时修改，完整支持撤销（`⌘Z`）与重做（`⇧⌘Z`）。
 * **完整 Studio 图片编辑器（`⌘E` 或从 Finder「打开图片编辑…」支持 PNG / JPG / PSD）**：
   * **智能最佳缩放与丝滑导航**：常规截图自动「适应窗口 (`⌘0`)」居中呈现且不拉伸小图，超长滚动截图自动「适应宽度 (`⌘9`)」并滚到顶部无横向裁切；支持 `1:1 (⌘1)`、**触控板双指捏合 / `⌘+滚轮` 锚定光标缩放（10%–400%）**、**空格键+拖动 / 中键抓手平移**、**一键对比未标注原图**与 **`⌥⌘I` 折叠右侧栏**；

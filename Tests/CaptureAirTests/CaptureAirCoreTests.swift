@@ -1021,6 +1021,17 @@ final class CaptureAirCoreTests: XCTestCase {
         let rendered = try doc.renderComposite(scale: .original2x, includeDecorations: false)
         let diff = try ImageDiff.compare(baseline: base, current: rendered, tolerance: 5)
         XCTAssertGreaterThan(diff.changedPixels, 500, "New annotation shapes (line, ellipse, blur, callout, stamp) must render visible pixels")
+
+        // Verify PixelEffectCache hits in O(1) for identical blur/mosaic regions and clears cleanly
+        ImageDocument.clearEffectCache()
+        let blurRect = CGRect(x: 40, y: 40, width: 100, height: 80)
+        let firstBlur = try XCTUnwrap(ImageDocument.makeBlurredPixels(from: base, rect: blurRect, radius: 14))
+        let secondBlur = try XCTUnwrap(ImageDocument.makeBlurredPixels(from: base, rect: blurRect, radius: 14))
+        XCTAssertTrue(firstBlur === secondBlur, "Repeated blur renders of identical region must hit PixelEffectCache")
+        let firstMosaic = try XCTUnwrap(ImageDocument.makeMosaicPixels(from: base, rect: blurRect, blockSize: 12))
+        let secondMosaic = try XCTUnwrap(ImageDocument.makeMosaicPixels(from: base, rect: blurRect, blockSize: 12))
+        XCTAssertTrue(firstMosaic === secondMosaic, "Repeated mosaic renders of identical region must hit PixelEffectCache")
+        ImageDocument.clearEffectCache()
     }
 
     func testMultiDisplayCompositorStitchesMixedDPIScreens() throws {

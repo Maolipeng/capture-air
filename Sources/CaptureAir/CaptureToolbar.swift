@@ -307,7 +307,7 @@ struct CaptureToolbar: View {
             ) {
                 perform(.output(.copy))
             }
-            .help("复制截图 (⌘C)")
+            .help("复制截图 (Return / ⌘C)")
 
             AirIconButton(icon: "xmark", title: "取消 (Esc)", size: CGSize(width: 31, height: 31), iconSize: 13.5) {
                 perform(.cancel)

@@ -957,33 +957,72 @@ public struct ImageDocument {
         }
     }
 
+    private final class PixelEffectCache: @unchecked Sendable {
+        static let shared = PixelEffectCache()
+        private let cache: NSCache<NSString, CGImage> = {
+            let c = NSCache<NSString, CGImage>()
+            c.countLimit = 48
+            c.totalCostLimit = 32 * 1024 * 1024
+            return c
+        }()
+
+        func image(forKey key: String) -> CGImage? {
+            cache.object(forKey: key as NSString)
+        }
+
+        func store(_ image: CGImage, forKey key: String) {
+            let cost = max(1, image.bytesPerRow * image.height)
+            cache.setObject(image, forKey: key as NSString, cost: cost)
+        }
+
+        func removeAll() {
+            cache.removeAllObjects()
+        }
+    }
+
+    public static func clearEffectCache() {
+        PixelEffectCache.shared.removeAll()
+    }
+
     public static func makeBlurredPixels(from image: CGImage, rect: CGRect, radius: CGFloat) -> CGImage? {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let clamped = rect.integral.intersection(bounds)
-        guard clamped.width >= 2, clamped.height >= 2,
-              let cropped = image.cropping(to: clamped) else { return nil }
-        let ci = CIImage(cgImage: cropped)
+        guard clamped.width >= 2, clamped.height >= 2 else { return nil }
         let blurRadius = max(6, radius)
+        let cacheKey = "b:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Int(blurRadius.rounded()))"
+        if let cached = PixelEffectCache.shared.image(forKey: cacheKey) {
+            return cached
+        }
+        guard let cropped = image.cropping(to: clamped) else { return nil }
+        let ci = CIImage(cgImage: cropped)
         guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
         filter.setValue(ci.clampedToExtent(), forKey: kCIInputImageKey)
         filter.setValue(blurRadius, forKey: kCIInputRadiusKey)
-        guard let output = filter.outputImage?.cropped(to: ci.extent) else { return nil }
-        return sharedCIContext.createCGImage(output, from: ci.extent)
+        guard let output = filter.outputImage?.cropped(to: ci.extent),
+              let rendered = sharedCIContext.createCGImage(output, from: ci.extent) else { return nil }
+        PixelEffectCache.shared.store(rendered, forKey: cacheKey)
+        return rendered
     }
 
     public static func makeMosaicPixels(from image: CGImage, rect: CGRect, blockSize: CGFloat) -> CGImage? {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let clamped = rect.integral.intersection(bounds)
-        guard clamped.width >= 1, clamped.height >= 1,
-              let cropped = image.cropping(to: clamped) else { return nil }
+        guard clamped.width >= 1, clamped.height >= 1 else { return nil }
         let step = max(6, blockSize)
+        let cacheKey = "m:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Int(step.rounded()))"
+        if let cached = PixelEffectCache.shared.image(forKey: cacheKey) {
+            return cached
+        }
+        guard let cropped = image.cropping(to: clamped) else { return nil }
         let w = max(1, Int((clamped.width / step).rounded()))
         let h = max(1, Int((clamped.height / step).rounded()))
         let cs = compatibleColorSpace(for: image)
         guard let ctx = bitmap(width: w, height: h, colorSpace: cs) else { return nil }
         ctx.interpolationQuality = .medium
         ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return ctx.makeImage()
+        guard let rendered = ctx.makeImage() else { return nil }
+        PixelEffectCache.shared.store(rendered, forKey: cacheKey)
+        return rendered
     }
 
     // MARK: - Effects & Transforms

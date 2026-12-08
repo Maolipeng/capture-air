@@ -121,13 +121,30 @@ final class ImageEditorModel {
             || document.state.quarterTurns != 0
     }
 
+    @ObservationIgnored private var cachedPreviewVersion: Int = -1
+    @ObservationIgnored private var cachedPreviewImage: CGImage?
+    @ObservationIgnored private var cachedOriginalCrop: CGRect = .null
+    @ObservationIgnored private var cachedOriginalImage: CGImage?
+
     func renderPreviewImage() -> CGImage? {
-        try? document.renderComposite(scale: .original2x, includeDecorations: true)
+        if cachedPreviewVersion == document.version, let cachedPreviewImage {
+            return cachedPreviewImage
+        }
+        let rendered = try? document.renderComposite(scale: .original2x, includeDecorations: true)
+        cachedPreviewVersion = document.version
+        cachedPreviewImage = rendered
+        return rendered
     }
 
     func renderOriginalPreviewImage() -> CGImage? {
         let crop = document.state.cropRect.integral
-        return document.sourceImage.cropping(to: crop) ?? document.sourceImage
+        if cachedOriginalCrop == crop, let cachedOriginalImage {
+            return cachedOriginalImage
+        }
+        let cropped = document.sourceImage.cropping(to: crop) ?? document.sourceImage
+        cachedOriginalCrop = crop
+        cachedOriginalImage = cropped
+        return cropped
     }
 
     func applyViewportLayout(viewportSize: CGSize, imagePixelSize: CGSize) {
@@ -1174,6 +1191,10 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var movingLayerOrig: AnnotationLayer?
     private var textField: NSTextField?
     private var textPixelOrigin: CGPoint?
+    private var editingTextLayerID: UUID?
+    private var editingTextLayerIsCallout = false
+    private var editingTextLayerFontSize: CGFloat?
+    private var editingTextLayerColor: AnnotationColor?
     private var cachedComposite: CGImage?
     private var cachedOriginal: CGImage?
     private var cachedVersion: Int = -1
@@ -1515,24 +1536,41 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         }
 
         let px = toSourcePixel(pt)
+        let hitTolerance = 16 / max(0.01, scaleToView)
+        let hitLayer = model.document.state.layers.reversed().first(where: { $0.hitTest(px, tolerance: hitTolerance) })
+
+        // Double-click any existing text / callout layer to re-edit in place in ANY tool!
+        if event.clickCount == 2, let hitLayer, isEditableTextLayer(hitLayer) {
+            beginEditingExistingTextLayer(hitLayer)
+            return
+        }
+
+        // Direct layer drag without switching tools when holding Option (⌥) or clicking the selected layer.
+        let wantsDirectLayerDrag = model.tool == .move
+            || event.modifierFlags.contains(.option)
+            || (hitLayer != nil && hitLayer?.id == model.selectedLayerID)
+
+        if wantsDirectLayerDrag, let hitLayer {
+            model.selectedLayerID = hitLayer.id
+            model.color = hitLayer.color
+            movingLayerOrig = hitLayer
+            dragStart = px
+            needsDisplay = true
+            return
+        }
+
         if model.tool == .move {
-            if let hit = model.document.state.layers.reversed().first(where: { $0.hitTest(px, tolerance: 16 / scaleToView) }) {
-                model.selectedLayerID = hit.id
-                movingLayerOrig = hit
-                dragStart = px
-            } else {
-                model.selectedLayerID = nil
-                if event.clickCount == 2 {
-                    if model.zoomMode == .fitWindow {
-                        model.setCustomZoom(1.0)
-                    } else {
-                        model.setZoomMode(.fitWindow)
-                    }
-                    return
+            model.selectedLayerID = nil
+            if event.clickCount == 2 {
+                if model.zoomMode == .fitWindow {
+                    model.setCustomZoom(1.0)
+                } else {
+                    model.setZoomMode(.fitWindow)
                 }
-                // Dragging empty canvas in Move tool pans smoothly when zoomed in.
-                beginPan(with: event)
+                return
             }
+            // Dragging empty canvas in Move tool pans smoothly when zoomed in.
+            beginPan(with: event)
             needsDisplay = true
             return
         }
@@ -1573,7 +1611,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let pt = convert(event.locationInWindow, from: nil)
         let end = toSourcePixel(pt)
 
-        if model.tool == .move, let orig = movingLayerOrig {
+        if let orig = movingLayerOrig {
             let moved = orig.translated(dx: end.x - start.x, dy: end.y - start.y)
             model.document.updateLayer(moved)
             syncWithModel()
@@ -1655,6 +1693,16 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             syncWithModel()
             return
         }
+        if textField == nil, [123, 124, 125, 126].contains(event.keyCode),
+           let selID = model.selectedLayerID,
+           let layer = model.document.state.layers.first(where: { $0.id == selID }) {
+            let step: CGFloat = (event.modifierFlags.contains(.shift) ? 10 : 1) * model.document.sourceScale
+            let dx: CGFloat = event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
+            let dy: CGFloat = event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
+            model.document.updateLayer(layer.translated(dx: dx, dy: dy))
+            syncWithModel()
+            return
+        }
         super.keyDown(with: event)
     }
 
@@ -1667,17 +1715,76 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         super.keyUp(with: event)
     }
 
+    private func isEditableTextLayer(_ layer: AnnotationLayer) -> Bool {
+        switch layer.shape {
+        case .text, .callout: return true
+        default: return false
+        }
+    }
+
+    private func beginEditingExistingTextLayer(_ layer: AnnotationLayer) {
+        let initialText: String
+        let origin: CGPoint
+        let fontSize: CGFloat
+        let isCallout: Bool
+        switch layer.shape {
+        case .text(let content, let o, let fs):
+            initialText = content; origin = o; fontSize = fs; isCallout = false
+        case .callout(let content, let o, let fs):
+            initialText = content; origin = o; fontSize = fs; isCallout = true
+        default:
+            return
+        }
+        model.selectedLayerID = layer.id
+        model.color = layer.color
+        editingTextLayerID = layer.id
+        editingTextLayerIsCallout = isCallout
+        editingTextLayerFontSize = fontSize
+        editingTextLayerColor = layer.color
+        let viewOrigin = toViewRect(CGRect(origin: origin, size: .zero)).origin
+        presentTextField(
+            at: viewOrigin,
+            pixelOrigin: origin,
+            initialText: initialText,
+            isCallout: isCallout,
+            color: layer.color,
+            pixelFontSize: fontSize
+        )
+    }
+
     private func beginText(at viewPt: CGPoint, pixelOrigin: CGPoint) {
-        let pixelFont = model.fontSize.points * model.document.sourceScale
-        let viewFont = max(12, pixelFont * scaleToView)
-        let field = NSTextField(frame: CGRect(x: viewPt.x, y: viewPt.y, width: 240, height: max(26, viewFont * 1.45)))
-        field.placeholderString = model.tool == .callout ? "输入批注标签，回车添加" : "输入文字，回车添加"
+        editingTextLayerID = nil
+        editingTextLayerIsCallout = model.tool == .callout
+        editingTextLayerFontSize = nil
+        editingTextLayerColor = nil
+        presentTextField(
+            at: viewPt,
+            pixelOrigin: pixelOrigin,
+            initialText: "",
+            isCallout: model.tool == .callout,
+            color: model.color,
+            pixelFontSize: model.fontSize.points * model.document.sourceScale
+        )
+    }
+
+    private func presentTextField(
+        at viewPt: CGPoint,
+        pixelOrigin: CGPoint,
+        initialText: String,
+        isCallout: Bool,
+        color: AnnotationColor,
+        pixelFontSize: CGFloat
+    ) {
+        let viewFont = max(12, pixelFontSize * scaleToView)
+        let field = NSTextField(frame: CGRect(x: viewPt.x, y: viewPt.y, width: 260, height: max(26, viewFont * 1.45)))
+        field.stringValue = initialText
+        field.placeholderString = isCallout ? "输入批注标签，回车添加" : "输入文字，回车添加"
         field.font = .systemFont(ofSize: viewFont, weight: .semibold)
-        if model.tool == .callout {
-            field.textColor = (model.color == .white || model.color == .yellow) ? .black : .white
-            field.backgroundColor = model.color.nsColor
+        if isCallout {
+            field.textColor = (color == .white || color == .yellow) ? .black : .white
+            field.backgroundColor = color.nsColor
         } else {
-            field.textColor = model.color.nsColor
+            field.textColor = color.nsColor
             field.backgroundColor = NSColor.black.withAlphaComponent(0.35)
         }
         field.drawsBackground = true
@@ -1687,28 +1794,49 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         textPixelOrigin = pixelOrigin
         addSubview(field)
         window?.makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
     }
 
     @discardableResult
     private func finishText(commit: Bool) -> Bool {
         guard let field = textField, let origin = textPixelOrigin else { return false }
         let value = (field.currentEditor()?.string ?? field.stringValue).trimmingCharacters(in: .whitespacesAndNewlines)
+        let existingID = editingTextLayerID
+        let isCallout = editingTextLayerIsCallout
+        let preservedFont = editingTextLayerFontSize ?? (model.fontSize.points * model.document.sourceScale)
+        let preservedColor = editingTextLayerColor ?? model.color
         textField = nil
         textPixelOrigin = nil
+        editingTextLayerID = nil
+        editingTextLayerFontSize = nil
+        editingTextLayerColor = nil
         window?.makeFirstResponder(self)
         field.removeFromSuperview()
-        if commit && !value.isEmpty {
-            let fontPx = model.fontSize.points * model.document.sourceScale
-            let shape: AnnotationLayer.Shape = model.tool == .callout
-                ? .callout(content: value, origin: origin, fontSize: fontPx)
-                : .text(content: value, origin: origin, fontSize: fontPx)
-            let layer = AnnotationLayer(
-                shape: shape,
-                color: model.color,
-                strokeWidth: model.stroke.points * model.document.sourceScale
-            )
-            model.document.appendLayer(layer)
-            syncWithModel()
+        if commit {
+            if let existingID {
+                if value.isEmpty {
+                    model.document.removeLayer(id: existingID)
+                    model.selectedLayerID = nil
+                } else if var existing = model.document.state.layers.first(where: { $0.id == existingID }) {
+                    existing.shape = isCallout
+                        ? .callout(content: value, origin: origin, fontSize: preservedFont)
+                        : .text(content: value, origin: origin, fontSize: preservedFont)
+                    existing.color = preservedColor
+                    model.document.updateLayer(existing)
+                }
+                syncWithModel()
+            } else if !value.isEmpty {
+                let shape: AnnotationLayer.Shape = isCallout
+                    ? .callout(content: value, origin: origin, fontSize: preservedFont)
+                    : .text(content: value, origin: origin, fontSize: preservedFont)
+                let layer = AnnotationLayer(
+                    shape: shape,
+                    color: model.color,
+                    strokeWidth: model.stroke.points * model.document.sourceScale
+                )
+                model.document.appendLayer(layer)
+                syncWithModel()
+            }
         }
         return true
     }
