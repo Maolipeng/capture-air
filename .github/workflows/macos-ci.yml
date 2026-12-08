@@ -1,0 +1,31 @@
+name: macOS CI
+on:
+  push:
+    branches: [main, 'improve/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version
+      - name: Validate shell scripts
+        run: bash -n scripts/build-app.sh scripts/build-dmg.sh
+      - name: Core regression tests
+        run: swift test
+      - name: Build and verify application
+        env:
+          CAPTURE_AIR_SIGN_IDENTITY: '-'
+        run: |
+          ./scripts/build-app.sh
+          codesign --verify --strict dist/拾屏.app
+          lipo -archs dist/拾屏.app/Contents/MacOS/CaptureAir
