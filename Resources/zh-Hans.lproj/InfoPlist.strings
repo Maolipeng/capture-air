@@ -1,0 +1,4 @@
+"CFBundleName" = "拾屏";
+"CFBundleDisplayName" = "拾屏";
+"NSMicrophoneUsageDescription" = "拾屏仅在你主动开启录屏麦克风开关时使用麦克风，用于录制旁白音轨。";
+"NSCameraUsageDescription" = "拾屏仅在你主动开启录屏摄像头画中画开关时使用摄像头，本地实时预览并录进画面，不上传任何影像。";

@@ -1,4 +1,5 @@
 import AppKit
+import CaptureAirCore
 import Carbon
 import Observation
 
@@ -14,14 +15,14 @@ enum ShortcutAction: UInt32, CaseIterable {
 
     var title: String {
         switch self {
-        case .region: "区域截图"
-        case .window: "窗口截图"
-        case .scrolling: "滚动长截图"
-        case .silentOCR: "静默 OCR 框选即复制"
-        case .clipboardPanel: "剪贴板悬浮窗"
-        case .pinClipboard: "剪贴板图片一键贴图"
-        case .whiteboard: "演示画板开关 / 切回绘制"
-        case .reuseLastSelection: "重用上次选区截图"
+        case .region: L10n.t("区域截图", "Capture Area")
+        case .window: L10n.t("窗口截图", "Capture Window")
+        case .scrolling: L10n.t("滚动长截图", "Scrolling Capture")
+        case .silentOCR: L10n.t("静默 OCR 框选即复制", "Silent OCR (Copy Text)")
+        case .clipboardPanel: L10n.t("剪贴板悬浮窗", "Clipboard Panel")
+        case .pinClipboard: L10n.t("剪贴板图片一键贴图", "Pin Clipboard Image")
+        case .whiteboard: L10n.t("演示画板开关 / 切回绘制", "Toggle Screen Whiteboard")
+        case .reuseLastSelection: L10n.t("重用上次选区截图", "Reuse Last Selection")
         }
     }
 
@@ -122,7 +123,7 @@ final class Shortcuts {
 
     func change(_ action: ShortcutAction, to key: String) {
         if choices.contains(where: { $0.key != action && $0.value == key }) {
-            feedback = "⌥⇧\(key) 已用于另一项截图操作。"
+            feedback = L10n.t("⌥⇧\(key) 已用于另一项截图操作。", "⌥⇧\(key) is already assigned to another action.")
             return
         }
         if key == self.key(for: action), registrations[action] != nil {
@@ -130,7 +131,7 @@ final class Shortcuts {
             return
         }
         guard let registration = register(action, key: key) else {
-            feedback = "无法注册 ⌥⇧\(key)，请试试其他按键。"
+            feedback = L10n.t("无法注册 ⌥⇧\(key)，请试试其他按键。", "Couldn't register ⌥⇧\(key). Please try another key.")
             return
         }
         if let previous = registrations.updateValue(registration, forKey: action) {

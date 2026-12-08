@@ -10,9 +10,9 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: "跟随系统"
-        case .light: "浅色"
-        case .dark: "深色"
+        case .system: L10n.t("跟随系统", "System")
+        case .light: L10n.t("浅色", "Light")
+        case .dark: L10n.t("深色", "Dark")
         }
     }
 
@@ -42,10 +42,10 @@ enum CaptureModeDockPosition: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .topCenter: "顶部居中"
-        case .topLeft: "顶部左侧"
-        case .topRight: "顶部右侧"
-        case .bottomCenter: "底部居中"
+        case .topCenter: L10n.t("顶部居中", "Top Center")
+        case .topLeft: L10n.t("顶部左侧", "Top Left")
+        case .topRight: L10n.t("顶部右侧", "Top Right")
+        case .bottomCenter: L10n.t("底部居中", "Bottom Center")
         }
     }
 }
@@ -59,6 +59,12 @@ final class AppPreferences {
         didSet {
             defaults.set(appearance.rawValue, forKey: "appearanceMode")
             applyAppearance()
+        }
+    }
+
+    var appLanguage: AppLanguage {
+        didSet {
+            L10n.setOverride(appLanguage)
         }
     }
 
@@ -212,13 +218,14 @@ final class AppPreferences {
 
     init() {
         appearance = AppearanceMode(rawValue: defaults.string(forKey: "appearanceMode") ?? "") ?? .system
+        appLanguage = L10n.currentOverride
         copyScale = ExportScale(rawValue: defaults.string(forKey: "copyScale") ?? "") ?? .original2x
         saveScale = ExportScale(rawValue: defaults.string(forKey: "saveScale") ?? "") ?? .original2x
         let defaultDir = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first?
-            .appending(path: "拾屏", directoryHint: .isDirectory).path
-            ?? (NSHomeDirectory() + "/Pictures/拾屏")
+            .appending(path: L10n.appName, directoryHint: .isDirectory).path
+            ?? (NSHomeDirectory() + "/Pictures/" + L10n.appName)
         quickSaveDirectoryPath = defaults.string(forKey: "quickSaveDirectoryPath") ?? defaultDir
-        filenameTemplate = defaults.string(forKey: "filenameTemplate") ?? "拾屏 {date} {time} {app}"
+        filenameTemplate = defaults.string(forKey: "filenameTemplate") ?? "\(L10n.appName) {date} {time} {app}"
         copyAlsoSaves = defaults.bool(forKey: "copyAlsoSaves")
         historyEnabled = defaults.object(forKey: "historyEnabled") as? Bool ?? true
         clipboardHistoryEnabled = defaults.bool(forKey: "clipboardHistoryEnabled")
@@ -316,7 +323,7 @@ final class AppPreferences {
             }
             loginItemError = nil
         } catch {
-            loginItemError = "未能更新登录自启：\(error.localizedDescription)"
+            loginItemError = L10n.t("未能更新登录自启：\(error.localizedDescription)", "Couldn't update Launch at Login: \(error.localizedDescription)")
             // Sync back actual status without recursing.
             let actual = SMAppService.mainApp.status == .enabled
             if actual != launchAtLogin {

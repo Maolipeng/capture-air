@@ -6,7 +6,7 @@ import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 struct ScrollProgress: @unchecked Sendable {
-    var status = "正在等待首帧…"
+    var status = L10n.t("正在等待首帧…", "Waiting for first frame…")
     var frames = 0
     var height = 0
     var canUndo = false
@@ -31,9 +31,9 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
         var message: String {
             switch self {
-            case .noFrame: "尚未得到稳定画面，请稍作停留。"
-            case .storage: "无法写入临时图块。已拼接的部分仍可完成。"
-            case .limits: "已到单图上限。完成这张后可另起一段继续。"
+            case .noFrame: L10n.t("尚未得到稳定画面，请稍作停留。", "No stable frame yet. Pause briefly.")
+            case .storage: L10n.t("无法写入临时图块。已拼接的部分仍可完成。", "Unable to write temporary tile. You can still finish what was captured.")
+            case .limits: L10n.t("已到单图上限。完成这张后可另起一段继续。", "Single-image limit reached. Finish this one to start another.")
             }
         }
     }
@@ -49,7 +49,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var settle: DispatchWorkItem?
     private var accepting = true
     private var atLimit = false
-    private var status = "正在等待首帧…"
+    private var status = L10n.t("正在等待首帧…", "Waiting for first frame…")
 
     init(onProgress: @escaping @Sendable (ScrollProgress) -> Void) throws {
         self.onProgress = onProgress
@@ -97,7 +97,9 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             settle?.cancel()
             latest = nil
             firstPendingTime = nil
-            publish(entries.isEmpty ? "采集已中断，请取消后重试。" : "采集已中断，可完成已拼接的部分。")
+            publish(entries.isEmpty
+                ? L10n.t("采集已中断，请取消后重试。", "Capture interrupted. Cancel and try again.")
+                : L10n.t("采集已中断，可完成已拼接的部分。", "Capture interrupted. You can finish the stitched portion."))
         }
     }
 
@@ -109,7 +111,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             latest = nil
             firstPendingTime = nil
             atLimit = false
-            publish("已撤回。回到上一段附近，再向下滚动。")
+            publish(L10n.t("已撤回。回到上一段附近，再向下滚动。", "Undone. Return near the previous segment and scroll down."))
         }
     }
 
@@ -121,7 +123,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             let updated = min(range.upperBound, max(range.lowerBound, current + delta))
             guard updated != current else { return }
             entries[index].seam = updated
-            publish("已调整最近接缝（\(updated) px）。")
+            publish(L10n.t("已调整最近接缝（\(updated) px）。", "Adjusted latest seam (\(updated) px)."))
         }
     }
 
@@ -157,16 +159,16 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             if signature.resembles(previous.signature) { return }
             switch ScrollAlignment.match(previous.signature, signature) {
             case .reverse:
-                publish("已向上滚动。回到最后一段附近再向下。")
+                publish(L10n.t("已向上滚动。回到最后一段附近再向下。", "Scrolled up. Return near the last segment and scroll down."))
                 return
             case .uncertain:
-                publish("无法确认重叠。回滚一点，停稳后再试。")
+                publish(L10n.t("无法确认重叠。回滚一点，停稳后再试。", "Overlap unclear. Scroll back slightly and pause."))
                 return
             case .forward(let join):
                 offset = previous.offset + join.shift
                 let minimum = max(join.seamRange.lowerBound, previous.seam - join.shift + 1)
                 guard minimum <= join.seamRange.upperBound else {
-                    publish("接缝超出重叠范围。请回滚一点再试。")
+                    publish(L10n.t("接缝超出重叠范围。请回滚一点再试。", "Seam outside overlap range. Scroll back slightly and retry."))
                     return
                 }
                 seamRange = minimum...join.seamRange.upperBound
@@ -189,7 +191,9 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                 throw Rejected.storage
             }
             entries.append(Frame(file: file, signature: signature, offset: offset, seam: seam, seamRange: seamRange))
-            publish(entries.count == 1 ? "首帧就绪，向下滚动一段后停一下。" : "已添加第 \(entries.count) 段，可继续向下滚动。")
+            publish(entries.count == 1
+                ? L10n.t("首帧就绪，向下滚动一段后停一下。", "First frame ready. Scroll down a bit and pause.")
+                : L10n.t("已添加第 \(entries.count) 段，可继续向下滚动。", "Added segment \(entries.count). Keep scrolling down."))
         } catch let error as Rejected {
             if case .limits = error { atLimit = true }
             publish(error.message)

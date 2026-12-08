@@ -273,20 +273,26 @@ private struct QuickOverlayStackView: View {
             if state.items.count > 1 {
                 AirFloatingChrome(cornerRadius: 11, padding: 6) {
                     HStack(spacing: 6) {
-                        Text("最近 \(state.items.count) 张截图")
+                        Text(L10n.t("最近 \(state.items.count) 张截图", "\(state.items.count) Recent Captures"))
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(AirTheme.floatingInk(scheme))
+                            .lineLimit(1)
                         Spacer()
-                        Button("全部入晾衣架", action: onStashAll)
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(AirTheme.glacialBlue)
-                        Text("·")
-                            .foregroundStyle(.tertiary)
-                        Button("全部关闭", action: onDismissAll)
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
+                        AirIconButton(
+                            icon: "tray.and.arrow.down",
+                            title: L10n.t("全部入晾衣架", "Stash All"),
+                            size: CGSize(width: 22, height: 22),
+                            iconSize: 11.5,
+                            tint: AirTheme.glacialBlue,
+                            action: onStashAll
+                        )
+                        AirIconButton(
+                            icon: "xmark",
+                            title: L10n.t("全部关闭", "Close All"),
+                            size: CGSize(width: 22, height: 22),
+                            iconSize: 10.5,
+                            action: onDismissAll
+                        )
                     }
                     .padding(.horizontal, 4)
                 }
@@ -352,7 +358,7 @@ private struct QuickOverlayCompactCardView: View {
                     Text(item.subtitle)
                         .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
-                    Text("\(item.image.width) × \(item.image.height) · 可拖出")
+                    Text(L10n.t("\(item.image.width) × \(item.image.height) · 可拖出", "\(item.image.width) × \(item.image.height) · Drag"))
                         .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -361,9 +367,9 @@ private struct QuickOverlayCompactCardView: View {
                 Spacer(minLength: 2)
 
                 HStack(spacing: 2) {
-                    AirIconButton(icon: "slider.horizontal.3", title: "编辑", size: CGSize(width: 24, height: 24), iconSize: 12, action: onEdit)
-                    AirIconButton(icon: "pin", title: "置顶", size: CGSize(width: 24, height: 24), iconSize: 12, action: onPin)
-                    AirIconButton(icon: "xmark", title: "关闭", size: CGSize(width: 24, height: 24), iconSize: 11, action: onClose)
+                    AirIconButton(icon: "slider.horizontal.3", title: L10n.t("编辑", "Edit"), size: CGSize(width: 24, height: 24), iconSize: 12, action: onEdit)
+                    AirIconButton(icon: "pin", title: L10n.t("置顶", "Pin"), size: CGSize(width: 24, height: 24), iconSize: 12, action: onPin)
+                    AirIconButton(icon: "xmark", title: L10n.t("关闭", "Close"), size: CGSize(width: 24, height: 24), iconSize: 11, action: onClose)
                 }
             }
         }
@@ -408,7 +414,7 @@ private struct QuickOverlayPrimaryCardView: View {
                             )
 
                         if hovered {
-                            Label("拖出即发（自动收起）", systemImage: "arrow.up.forward.app")
+                            Label(L10n.t("拖出即发（自动收起）", "Drag to send (auto-closes)"), systemImage: "arrow.up.forward.app")
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 7)
@@ -429,7 +435,7 @@ private struct QuickOverlayPrimaryCardView: View {
                                 .background(Color.black.opacity(item.isPinnedOpen ? 0.72 : 0.48), in: Circle())
                         }
                         .buttonStyle(AirPressButtonStyle())
-                        .help(item.isPinnedOpen ? "已常驻角落（点击取消锁定）" : "常驻不自动消失")
+                        .help(item.isPinnedOpen ? L10n.t("已常驻角落（点击取消锁定）", "Pinned open (click to unlock)") : L10n.t("常驻不自动消失", "Keep open"))
 
                         Button(action: onClose) {
                             Image(systemName: "xmark.circle.fill")
@@ -438,7 +444,7 @@ private struct QuickOverlayPrimaryCardView: View {
                                 .foregroundStyle(.white, .black.opacity(0.55))
                         }
                         .buttonStyle(AirPressButtonStyle())
-                        .help("关闭")
+                        .help(L10n.t("关闭", "Close"))
                     }
                     .padding(6)
                 }
@@ -449,17 +455,17 @@ private struct QuickOverlayPrimaryCardView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer()
-                    AirIconButton(icon: "slider.horizontal.3", title: "编辑", size: CGSize(width: 26, height: 26), action: onEdit)
-                    AirIconButton(icon: "pin", title: "置顶", size: CGSize(width: 26, height: 26), action: onPin)
-                    AirIconButton(icon: "tray.and.arrow.down", title: "收纳到晾衣架", size: CGSize(width: 26, height: 26), action: onStash)
-                    AirIconButton(icon: "text.viewfinder", title: "识别文字", size: CGSize(width: 26, height: 26), action: onOCR)
+                    AirIconButton(icon: "slider.horizontal.3", title: L10n.t("编辑", "Edit"), size: CGSize(width: 26, height: 26), action: onEdit)
+                    AirIconButton(icon: "pin", title: L10n.t("置顶", "Pin"), size: CGSize(width: 26, height: 26), action: onPin)
+                    AirIconButton(icon: "tray.and.arrow.down", title: L10n.t("收纳到晾衣架", "Save to Stash"), size: CGSize(width: 26, height: 26), action: onStash)
+                    AirIconButton(icon: "text.viewfinder", title: L10n.t("识别文字", "OCR Text"), size: CGSize(width: 26, height: 26), action: onOCR)
                 }
 
                 if let kitContext = item.kitContext {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 5) {
                             AirLiveDot(color: .green, size: 6, pulsing: false)
-                            Text("已入「\(kitContext.kitName)」#\(String(format: "%02d", kitContext.position))")
+                            Text(L10n.t("已入「\(kitContext.kitName)」#\(String(format: "%02d", kitContext.position))", "In \"\(kitContext.kitName)\" #\(String(format: "%02d", kitContext.position))"))
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.85))
                                 .lineLimit(1)
@@ -473,7 +479,7 @@ private struct QuickOverlayPrimaryCardView: View {
                         }
 
                         HStack(spacing: 5) {
-                            TextField("顺手记个备注，回车命名…", text: $labelDraft)
+                            TextField(L10n.t("顺手记个备注，回车命名…", "Quick label, press Return…"), text: $labelDraft)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 12))
                                 .focused($labelFocused)
@@ -487,7 +493,7 @@ private struct QuickOverlayPrimaryCardView: View {
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                                         .strokeBorder(labelFocused ? AirTheme.glacialBlue.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: 0.9)
                                 )
-                            Button("命名") {
+                            Button(L10n.t("命名", "Name")) {
                                 commitLabel(kitContext)
                             }
                             .buttonStyle(.borderedProminent)
@@ -549,7 +555,7 @@ private final class DraggableImageNSView: NSView, NSDraggingSource {
         self.fileURL = fileURL
         self.onDragDelivered = onDragDelivered
         super.init(frame: .zero)
-        toolTip = "拖动缩略图可直接发送到浏览器、聊天软件或终端"
+        toolTip = L10n.t("拖动缩略图可直接发送到浏览器、聊天软件或终端", "Drag thumbnail directly into browsers, chat apps, Finder, or Terminal")
     }
 
     required init?(coder: NSCoder) { nil }

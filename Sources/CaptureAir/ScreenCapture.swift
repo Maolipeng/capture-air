@@ -26,7 +26,7 @@ struct WindowTarget {
     var name: String {
         let title = window.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let title, !title.isEmpty { return title }
-        return window.owningApplication?.applicationName ?? "窗口"
+        return window.owningApplication?.applicationName ?? L10n.t("窗口", "Window")
     }
 
     var appName: String? { window.owningApplication?.applicationName }

@@ -58,6 +58,11 @@ install -m 755 "$bin_path/CaptureAir" "$app/Contents/MacOS/CaptureAir"
 strip -x "$app/Contents/MacOS/CaptureAir"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
 install -m 644 Resources/CaptureAir.icns "$app/Contents/Resources/CaptureAir.icns"
+for lproj in Resources/*.lproj; do
+    if [[ -d "$lproj" ]]; then
+        cp -R "$lproj" "$app/Contents/Resources/"
+    fi
+done
 codesign --force --sign "$sign_identity" "$app"
 codesign --verify --strict "$app"
 

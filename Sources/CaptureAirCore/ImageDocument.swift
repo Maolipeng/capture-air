@@ -12,11 +12,11 @@ public enum CaptureError: LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .displayUnavailable: "当前显示器不可用，请重新发起截图。"
-        case .windowUnavailable: "目标窗口已关闭或不可用，请重新选择窗口。"
-        case .unableToRender: "无法生成截图，请重新选取区域。"
-        case .unableToCopy: "无法写入剪贴板，可以改用保存。"
-        case .invalidImage: "无法读取该图片文件。"
+        case .displayUnavailable: L10n.t("当前显示器不可用，请重新发起截图。", "Display is unavailable. Please start the capture again.")
+        case .windowUnavailable: L10n.t("目标窗口已关闭或不可用，请重新选择窗口。", "Target window is closed or unavailable. Please choose another window.")
+        case .unableToRender: L10n.t("无法生成截图，请重新选取区域。", "Unable to render capture. Please select a region again.")
+        case .unableToCopy: L10n.t("无法写入剪贴板，可以改用保存。", "Unable to write to clipboard. Try saving instead.")
+        case .invalidImage: L10n.t("无法读取该图片文件。", "Unable to read this image file.")
         }
     }
 }
@@ -31,10 +31,10 @@ public enum StampKind: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .check: "通过 ✓"
-        case .cross: "驳回 ✗"
-        case .star: "重点 ★"
-        case .question: "疑问 ?"
+        case .check: L10n.t("通过 ✓", "Approve ✓")
+        case .cross: L10n.t("驳回 ✗", "Reject ✗")
+        case .star: L10n.t("重点 ★", "Highlight ★")
+        case .question: L10n.t("疑问 ?", "Question ?")
         }
     }
 
@@ -55,22 +55,22 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiabl
 
     public var title: String {
         switch self {
-        case .move: "移动 / 选择"
-        case .arrow: "箭头"
-        case .line: "直线"
-        case .rectangle: "矩形"
-        case .ellipse: "椭圆 / 圆圈"
-        case .brush: "画笔"
-        case .highlighter: "荧光高亮"
-        case .text: "文字"
-        case .callout: "批注标签"
-        case .stepNumber: "自动序号"
-        case .stamp: "评审印章"
-        case .loupe: "2× 放大镜"
-        case .spotlight: "聚光灯"
-        case .blur: "高斯模糊"
-        case .mosaic: "马赛克"
-        case .solidRedact: "实色遮盖"
+        case .move: L10n.t("移动 / 选择", "Select / Move")
+        case .arrow: L10n.t("箭头", "Arrow")
+        case .line: L10n.t("直线", "Line")
+        case .rectangle: L10n.t("矩形", "Rectangle")
+        case .ellipse: L10n.t("椭圆 / 圆圈", "Ellipse / Circle")
+        case .brush: L10n.t("画笔", "Freehand")
+        case .highlighter: L10n.t("荧光高亮", "Highlighter")
+        case .text: L10n.t("文字", "Text")
+        case .callout: L10n.t("批注标签", "Callout")
+        case .stepNumber: L10n.t("自动序号", "Counter")
+        case .stamp: L10n.t("评审印章", "Stamp")
+        case .loupe: L10n.t("2× 放大镜", "2× Loupe")
+        case .spotlight: L10n.t("聚光灯", "Spotlight")
+        case .blur: L10n.t("高斯模糊", "Blur")
+        case .mosaic: L10n.t("马赛克", "Pixelate")
+        case .solidRedact: L10n.t("实色遮盖", "Solid Redact")
         }
     }
 
@@ -134,15 +134,15 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiabl
 
     public var quickHint: String {
         switch self {
-        case .move: "点选标注可拖动或按 Delete 删除，拖空白移动选区"
-        case .line: "按住 Shift 可吸附水平 / 垂直 / 45°"
-        case .ellipse: "按住 Shift 可绘制正圆"
-        case .stamp: "点击画面一键盖章（支持 ✓ / ✕ / ★ / ?）"
-        case .loupe: "拖动拉出 2× 圆形局部放大镜"
-        case .spotlight: "框选聚焦区域，其余自动压暗"
-        case .blur: "拖动绘制平滑高斯模糊打码"
-        case .mosaic: "拖动绘制像素马赛克打码"
-        case .callout: "点击画面输入带底色的清晰批注标签"
+        case .move: L10n.t("点选标注可拖动或按 Delete 删除，拖空白移动选区", "Drag layers or press Delete; drag empty area to move selection")
+        case .line: L10n.t("按住 Shift 可吸附水平 / 垂直 / 45°", "Hold Shift to snap 0° / 45° / 90°")
+        case .ellipse: L10n.t("按住 Shift 可绘制正圆", "Hold Shift for a perfect circle")
+        case .stamp: L10n.t("点击画面一键盖章（支持 ✓ / ✕ / ★ / ?）", "Click to place a stamp (✓ / ✕ / ★ / ?)")
+        case .loupe: L10n.t("拖动拉出 2× 圆形局部放大镜", "Drag to place a 2× magnifying loupe")
+        case .spotlight: L10n.t("框选聚焦区域，其余自动压暗", "Highlight a region and dim the rest")
+        case .blur: L10n.t("拖动绘制平滑高斯模糊打码", "Drag to apply smooth Gaussian blur")
+        case .mosaic: L10n.t("拖动绘制像素马赛克打码", "Drag to pixelate sensitive areas")
+        case .callout: L10n.t("点击画面输入带底色的清晰批注标签", "Click to add a badge-style callout")
         default: title
         }
     }
@@ -155,14 +155,14 @@ public enum AnnotationColor: String, CaseIterable, Codable, Sendable, Identifiab
 
     public var title: String {
         switch self {
-        case .red: "红色"
-        case .orange: "橙色"
-        case .yellow: "黄色"
-        case .green: "绿色"
-        case .blue: "蓝色"
-        case .purple: "紫色"
-        case .black: "黑色"
-        case .white: "白色"
+        case .red: L10n.t("红色", "Red")
+        case .orange: L10n.t("橙色", "Orange")
+        case .yellow: L10n.t("黄色", "Yellow")
+        case .green: L10n.t("绿色", "Green")
+        case .blue: L10n.t("蓝色", "Blue")
+        case .purple: L10n.t("紫色", "Purple")
+        case .black: L10n.t("黑色", "Black")
+        case .white: L10n.t("白色", "White")
         }
     }
 
@@ -197,9 +197,18 @@ public enum StrokePreset: String, CaseIterable, Codable, Sendable, Identifiable 
 
     public var title: String {
         switch self {
-        case .thin: "细"
-        case .medium: "中"
-        case .thick: "粗"
+        case .thin: L10n.t("细", "Thin")
+        case .medium: L10n.t("中", "Medium")
+        case .thick: L10n.t("粗", "Thick")
+        }
+    }
+
+    /// Universal dot diameter for language-agnostic toolbar controls.
+    public var dotDiameter: CGFloat {
+        switch self {
+        case .thin: 4.5
+        case .medium: 7.5
+        case .thick: 11.0
         }
     }
 
@@ -220,9 +229,18 @@ public enum FontSizePreset: String, CaseIterable, Codable, Sendable, Identifiabl
 
     public var title: String {
         switch self {
-        case .small: "小"
-        case .medium: "中"
-        case .large: "大"
+        case .small: L10n.t("小", "Small")
+        case .medium: L10n.t("中", "Medium")
+        case .large: L10n.t("大", "Large")
+        }
+    }
+
+    /// Universal compact code (`S / M / L`) for language-agnostic toolbar controls.
+    public var shortCode: String {
+        switch self {
+        case .small: "S"
+        case .medium: "M"
+        case .large: "L"
         }
     }
 
@@ -333,9 +351,16 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         public var id: String { rawValue }
         public var title: String {
             switch self {
-            case .blur: "模糊"
-            case .mosaic: "马赛克"
-            case .solid: "遮盖"
+            case .blur: L10n.t("模糊", "Blur")
+            case .mosaic: L10n.t("马赛克", "Pixelate")
+            case .solid: L10n.t("遮盖", "Solid")
+            }
+        }
+        public var symbol: String {
+            switch self {
+            case .blur: "aqi.medium"
+            case .mosaic: "square.grid.3x3"
+            case .solid: "rectangle.fill"
             }
         }
     }
@@ -523,14 +548,14 @@ public enum BackgroundPreset: String, CaseIterable, Codable, Sendable, Identifia
 
     public var title: String {
         switch self {
-        case .ocean: "深海蓝"
-        case .twilight: "暮色紫"
-        case .mint: "薄荷青"
-        case .sunset: "落日橙"
-        case .slate: "极简灰"
-        case .solidWhite: "纯白"
-        case .solidDark: "纯黑"
-        case .transparent: "透明"
+        case .ocean: L10n.t("深海蓝", "Ocean")
+        case .twilight: L10n.t("暮色紫", "Twilight")
+        case .mint: L10n.t("薄荷青", "Mint")
+        case .sunset: L10n.t("落日橙", "Sunset")
+        case .slate: L10n.t("极简灰", "Slate")
+        case .solidWhite: L10n.t("纯白", "White")
+        case .solidDark: L10n.t("纯黑", "Dark")
+        case .transparent: L10n.t("透明", "Clear")
         }
     }
 
@@ -592,9 +617,9 @@ public enum WatermarkColorMode: String, CaseIterable, Codable, Sendable, Identif
 
     public var title: String {
         switch self {
-        case .auto: "自动对比"
-        case .dark: "深色"
-        case .light: "浅色"
+        case .auto: L10n.t("自动对比", "Auto Contrast")
+        case .dark: L10n.t("深色", "Dark")
+        case .light: L10n.t("浅色", "Light")
         }
     }
 }
@@ -676,8 +701,8 @@ public enum ExportScale: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .original2x: "原始 (2x)"
-        case .standard1x: "标准 (1x)"
+        case .original2x: L10n.t("原始 (2x)", "Original (2x)")
+        case .standard1x: L10n.t("标准 (1x)", "Standard (1x)")
         }
     }
 }
@@ -1569,11 +1594,11 @@ public struct ImageDocument {
         var name = template
             .replacingOccurrences(of: "{date}", with: dateFmt.string(from: date))
             .replacingOccurrences(of: "{time}", with: timeFmt.string(from: date))
-            .replacingOccurrences(of: "{app}", with: cleanApp.isEmpty ? "屏幕" : cleanApp)
+            .replacingOccurrences(of: "{app}", with: cleanApp.isEmpty ? L10n.t("屏幕", "Screen") : cleanApp)
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         if name.isEmpty {
-            name = "拾屏 \(dateFmt.string(from: date)) \(timeFmt.string(from: date))"
+            name = "\(L10n.appName) \(dateFmt.string(from: date)) \(timeFmt.string(from: date))"
         }
         return name
     }

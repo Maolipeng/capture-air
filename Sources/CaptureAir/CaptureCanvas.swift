@@ -185,7 +185,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         modeDockState.visibleTabs = visibleModeDockTabs
         modeDockState.activeProjectKitBadge = activeProjectKitBadge
         syncModeDockState(for: mode)
-        setAccessibilityLabel("截图选区")
+        setAccessibilityLabel(L10n.t("截图选区", "Capture Area"))
         addSubview(toolbar)
         addSubview(modeDock)
         modeDock.isHidden = !showModeDock
@@ -406,32 +406,40 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
         if !pendingSuggestions.isEmpty {
             let count = pendingSuggestions.filter(\.selected).count
-            drawBadge("智能遮盖：发现 \(pendingSuggestions.count) 处敏感信息（已选 \(count)）· 点击框切换 · 回车应用 · Esc 取消",
+            drawBadge(L10n.t("智能遮盖：发现 \(pendingSuggestions.count) 处敏感信息（已选 \(count)）· 点击框切换 · 回车应用 · Esc 取消",
+                             "Smart Redact: \(pendingSuggestions.count) found (\(count) selected) · Click to toggle · Return to apply · Esc"),
                       x: bounds.midX, y: topBadgeY, centered: true)
         } else if let message {
             drawBadge(message, x: bounds.midX, y: topBadgeY, centered: true)
         } else if stage == .choosingWindow {
-            let hint = hoveredWindow.map { (selectsMirrorWindow ? "镜像「\($0.name)」" : "截取「\($0.name)」") + "  ·  Esc 取消" }
-                ?? (targets.isEmpty ? "此显示器上没有可截取的窗口  ·  Esc 取消" : "单击高亮窗口  ·  Esc 取消")
+            let hint = hoveredWindow.map {
+                selectsMirrorWindow
+                    ? L10n.t("镜像「\($0.name)」  ·  Esc 取消", "Mirror \"\($0.name)\"  ·  Esc to cancel")
+                    : L10n.t("截取「\($0.name)」  ·  Esc 取消", "Capture \"\($0.name)\"  ·  Esc to cancel")
+            } ?? (targets.isEmpty
+                ? L10n.t("此显示器上没有可截取的窗口  ·  Esc 取消", "No capturable windows on this display  ·  Esc to cancel")
+                : L10n.t("单击高亮窗口  ·  Esc 取消", "Click a highlighted window  ·  Esc to cancel"))
             drawBadge(hint, x: bounds.midX, y: topBadgeY, centered: true)
         } else if stage == .selecting && drag == nil {
             let hint: String
             if selectsScrollRegion {
-                hint = "框选可滚动的内容区域  ·  Esc 取消"
+                hint = L10n.t("框选可滚动的内容区域  ·  Esc 取消", "Drag to select scrollable area  ·  Esc to cancel")
             } else if selectsSilentOCRRegion {
-                hint = "框选文字区域，松手直接静默识别并复制  ·  Esc 取消"
+                hint = L10n.t("框选文字区域，松手直接静默识别并复制  ·  Esc 取消", "Drag over text to copy via Silent OCR  ·  Esc to cancel")
             } else if selectsOCRRegion {
-                hint = "框选要提取文字 / 二维码的区域，松手即识别  ·  Esc 取消"
+                hint = L10n.t("框选要提取文字 / 二维码的区域，松手即识别  ·  Esc 取消", "Drag over text or QR code to recognize  ·  Esc to cancel")
             } else if selectsMirrorRegion {
-                hint = "框选要实时镜像的区域  ·  Esc 取消"
+                hint = L10n.t("框选要实时镜像的区域  ·  Esc 取消", "Drag to select area for Live Mirror  ·  Esc to cancel")
             } else if let fmt = recordRegionFormat {
-                hint = fmt == .gif ? "框选 GIF 录制区域  ·  Esc 取消" : "框选视频录制区域  ·  Esc 取消"
+                hint = fmt == .gif
+                    ? L10n.t("框选 GIF 录制区域  ·  Esc 取消", "Drag to select GIF recording area  ·  Esc to cancel")
+                    : L10n.t("框选视频录制区域  ·  Esc 取消", "Drag to select video recording area  ·  Esc to cancel")
             } else {
-                hint = "拖动框选区域（支持跨屏拼接）· 空格切窗口 · 1–5 快切模式"
+                hint = L10n.t("拖动框选区域（支持跨屏拼接）· 空格切窗口 · 1–5 快切模式", "Drag to capture (cross-display supported) · Space: Window · 1–5: Modes")
             }
             drawBadge(hint, x: bounds.midX, y: topBadgeY, centered: true)
         } else if stage == .loadingWindow {
-            drawBadge("正在截取窗口…", x: bounds.midX, y: topBadgeY, centered: true)
+            drawBadge(L10n.t("正在截取窗口…", "Capturing window…"), x: bounds.midX, y: topBadgeY, centered: true)
         }
     }
 
@@ -517,10 +525,11 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             let val = colorFormat == .hex ? sampled.hexString : sampled.rgbString
             text = "\(val) · (\(Int(pixelPt.x)), \(Int(pixelPt.y)))"
         } else {
-            text = "移动鼠标取色"
+            text = L10n.t("移动鼠标取色", "Move to pick color")
         }
         drawMagnifier(at: pt, in: context, subtitle: text, swatch: sampled?.nsColor)
-        drawBadge("点击或回车复制颜色 · Tab 切换 HEX/RGB · 方向键逐像素微调 · Esc 取消",
+        drawBadge(L10n.t("点击或回车复制颜色 · Tab 切换 HEX/RGB · 方向键逐像素微调 · Esc 取消",
+                         "Click/Return: Copy · Tab: HEX/RGB · Arrows: Nudge 1px · Esc"),
                   x: bounds.midX, y: topBadgeY, centered: true)
     }
 
@@ -555,17 +564,17 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             }
             context.restoreGState()
 
-            let label = String(format: "ΔX %d px · ΔY %d px · 距离 %.1f px", dx, dy, dist)
+            let label = String(format: L10n.t("ΔX %d px · ΔY %d px · 距离 %.1f px", "ΔX %d px · ΔY %d px · Dist %.1f px"), dx, dy, dist)
             drawBadge(label, x: (start.x + end.x) / 2, y: max(topBadgeY, min(start.y, end.y) - 30), centered: true)
             if let pt = mousePosition {
                 drawMagnifier(at: pt, in: context, subtitle: nil)
             }
-            drawBadge("拖动测量像素距离 · ⌘C 复制数值 · Esc 取消", x: bounds.midX, y: topBadgeY, centered: true)
+            drawBadge(L10n.t("拖动测量像素距离 · ⌘C 复制数值 · Esc 取消", "Drag to measure pixels · ⌘C Copy · Esc to cancel"), x: bounds.midX, y: topBadgeY, centered: true)
             return
         }
 
         // Shottr-style automatic 4-way crosshair spacing to nearest UI edges when hovering.
-        var summaryBadge = "悬停自动探测边缘间距 · 拖动自定义测距 · 方向键微调 · ⌘C 复制 · Esc 取消"
+        var summaryBadge = L10n.t("悬停自动探测边缘间距 · 拖动自定义测距 · 方向键微调 · ⌘C 复制 · Esc 取消", "Hover for edge spacing · Drag to measure · Arrows: Nudge · ⌘C Copy · Esc")
         if let pt = mousePosition {
             let pixelPt = toPixel(pt)
             if let spacing = PixelSpacingScanner.measureCrosshair(in: document.sourceImage, at: pixelPt) {
@@ -617,7 +626,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     drawMicroMeasurePill("\(spacing.bottom)", center: CGPoint(x: pt.x + 22, y: (pt.y + bottomY) / 2), accent: vColor)
                 }
 
-                summaryBadge = "\(spacing.formattedCopyString) · 拖动测距 · ⌘C 复制 · Esc 取消"
+                summaryBadge = L10n.t("\(spacing.formattedCopyString) · 拖动测距 · ⌘C 复制 · Esc 取消", "\(spacing.formattedCopyString) · Drag to measure · ⌘C Copy · Esc")
             }
             drawMagnifier(at: pt, in: context, subtitle: nil)
         }
@@ -917,7 +926,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     if selection.width >= 48, selection.height >= 64 {
                         onScrollRegion?(selection)
                     } else {
-                        show("请选择至少 48 × 64 点的滚动区域。")
+                        show(L10n.t("请选择至少 48 × 64 点的滚动区域。", "Select a scrollable area of at least 48 × 64 pt."))
                     }
                 } else if selectsSilentOCRRegion {
                     var exportDoc = document
@@ -932,14 +941,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     if selection.width >= 48, selection.height >= 48 {
                         onMirrorRegion?(selection)
                     } else {
-                        show("请选择至少 48 × 48 点的镜像区域。")
+                        show(L10n.t("请选择至少 48 × 48 点的镜像区域。", "Select a mirror area of at least 48 × 48 pt."))
                     }
                 } else if let fmt = recordRegionFormat {
                     self.selection = nil
                     if selection.width >= 64, selection.height >= 64 {
                         onRecordRegion?(selection, fmt)
                     } else {
-                        show("请选择至少 64 × 64 点的录制区域。")
+                        show(L10n.t("请选择至少 64 × 64 点的录制区域。", "Select a recording area of at least 64 × 64 pt."))
                     }
                 } else {
                     stage = .editing
@@ -1094,7 +1103,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 let dx = abs(Int((p2.x - p1.x).rounded()))
                 let dy = abs(Int((p2.y - p1.y).rounded()))
                 let dist = hypot(p2.x - p1.x, p2.y - p1.y)
-                onMeasureCopied?(String(format: "ΔX: %d px, ΔY: %d px, 距离: %.1f px", dx, dy, dist))
+                onMeasureCopied?(String(format: L10n.t("ΔX: %d px, ΔY: %d px, 距离: %.1f px", "ΔX: %d px, ΔY: %d px, Dist: %.1f px"), dx, dy, dist))
                 return true
             }
             if let pt = mousePosition,
@@ -1131,7 +1140,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         guard stage == .loadingWindow else { return }
         let nominal = target.window.frame.size
         guard nominal.width > 0, nominal.height > 0 else {
-            windowFailed("该窗口已不可用，请选择其他窗口。")
+            windowFailed(L10n.t("该窗口已不可用，请选择其他窗口。", "This window is no longer available. Choose another window."))
             return
         }
         let maxWidth = max(1, bounds.width - 24)
@@ -1429,7 +1438,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         )
         let field = NSTextField(frame: CGRect(origin: clampedOrigin, size: CGSize(width: fieldWidth, height: fieldHeight)))
         field.stringValue = initialText
-        field.placeholderString = isCallout ? "输入批注标签，回车确认" : "输入文字，回车确认"
+        field.placeholderString = isCallout ? L10n.t("输入批注标签，回车确认", "Enter callout, press Return") : L10n.t("输入文字，回车确认", "Enter text, press Return")
         field.font = .systemFont(ofSize: displayFontSize, weight: .semibold)
         if isCallout {
             field.textColor = (color == .white || color == .yellow) ? .black : .white
@@ -1443,7 +1452,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         field.focusRingType = .none
         field.delegate = self
         field.usesSingleLineMode = true
-        field.setAccessibilityLabel("标注文字")
+        field.setAccessibilityLabel(L10n.t("标注文字", "Annotation Text"))
         textField = field
         textPixelOrigin = editingTextLayerID != nil ? pixelOrigin : toPixel(clampedOrigin)
         addSubview(field, positioned: .above, relativeTo: toolbar)
@@ -1504,10 +1513,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         snapshotDoc.setCropRect(cropPixels)
         guard let rendered = try? snapshotDoc.renderForAnalysis() else {
             toolbarState.isAnalyzing = false
-            show("无法分析当前区域。")
+            show(L10n.t("无法分析当前区域。", "Couldn't analyze the selected area."))
             return
         }
-        show("正在本地检测敏感信息…")
+        show(L10n.t("正在本地检测敏感信息…", "Detecting sensitive info on-device…"))
         Task.detached(priority: .userInitiated) {
             let result = try? VisionService.analyze(rendered)
             await MainActor.run { [weak self] in
@@ -1524,7 +1533,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     return shifted
                 }
                 if found.isEmpty {
-                    self.show("未检测到邮箱、手机号或密钥。")
+                    self.show(L10n.t("未检测到邮箱、手机号或密钥。", "No emails, phone numbers, or keys detected."))
                 } else {
                     self.pendingSuggestions = found
                     self.message = nil
@@ -1543,7 +1552,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     state.layers.append(AnnotationLayer(shape: .solidRedact(item.rect), color: .black, strokeWidth: 4))
                 }
             }
-            show("已遮盖 \(chosen.count) 处敏感信息。")
+            show(L10n.t("已遮盖 \(chosen.count) 处敏感信息。", "Redacted \(chosen.count) sensitive item(s)."))
         }
         refresh()
     }
@@ -1760,21 +1769,21 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         case .recordGIF:
             activatePrimaryDockTab(.recordGIF)
         case .recordWindow:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "窗口录屏"
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("窗口录屏", "Rec Window")
         case .recordWindowGIF:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "窗口 GIF"
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("窗口 GIF", "Window GIF")
         case .window:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "窗口截图"
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("窗口截图", "Window")
         case .fullScreen:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "全屏截图"
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("全屏截图", "Full Screen")
         case .colorPicker:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "屏幕取色"
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("屏幕取色", "Color Picker")
         case .measure:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "像素测量"
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("像素测量", "Ruler")
         case .mirrorRegion:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "区域镜像"
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("区域镜像", "Area Mirror")
         case .mirrorWindow:
-            modeDockState.activeTab = nil; modeDockState.secondaryLabel = "窗口镜像"
+            modeDockState.activeTab = nil; modeDockState.secondaryLabel = L10n.t("窗口镜像", "Window Mirror")
         }
     }
 
@@ -1855,13 +1864,13 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             stage = .selecting
         case .window:
             modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = "窗口截图"
+            modeDockState.secondaryLabel = L10n.t("窗口截图", "Window")
             selection = nil
             stage = .choosingWindow
             if let pt = mousePosition { updateHoveredWindow(at: pt) }
         case .fullScreen:
             modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = "全屏截图"
+            modeDockState.secondaryLabel = L10n.t("全屏截图", "Full Screen")
             capturedWindowImage = nil
             selection = bounds
             stage = .editing
@@ -1870,14 +1879,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             return
         case .recordWindow:
             modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = "窗口录屏"
+            modeDockState.secondaryLabel = L10n.t("窗口录屏", "Rec Window")
             recordWindowFormat = .mp4
             selection = nil
             stage = .choosingWindow
             if let pt = mousePosition { updateHoveredWindow(at: pt) }
         case .recordWindowGIF:
             modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = "窗口 GIF"
+            modeDockState.secondaryLabel = L10n.t("窗口 GIF", "Window GIF")
             recordWindowFormat = .gif
             selection = nil
             stage = .choosingWindow
@@ -1887,12 +1896,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             return
         case .colorPicker:
             modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = "屏幕取色"
+            modeDockState.secondaryLabel = L10n.t("屏幕取色", "Color Picker")
             selection = nil
             stage = .colorPicking
         case .measure:
             modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = "像素测量"
+            modeDockState.secondaryLabel = L10n.t("像素测量", "Ruler")
             selection = nil
             stage = .measuring
         case .whiteboard:
@@ -1900,7 +1909,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             return
         case .mirrorRegion:
             modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = "区域镜像"
+            modeDockState.secondaryLabel = L10n.t("区域镜像", "Area Mirror")
             if let rect = existingSelection, rect.width >= 48, rect.height >= 48 {
                 onMirrorRegion?(rect)
                 return
@@ -1910,7 +1919,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             stage = .selecting
         case .mirrorWindow:
             modeDockState.activeTab = nil
-            modeDockState.secondaryLabel = "窗口镜像"
+            modeDockState.secondaryLabel = L10n.t("窗口镜像", "Window Mirror")
             selectsMirrorWindow = true
             selection = nil
             stage = .choosingWindow

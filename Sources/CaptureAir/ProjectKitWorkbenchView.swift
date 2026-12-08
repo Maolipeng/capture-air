@@ -54,17 +54,17 @@ struct ProjectKitWorkbenchView: View {
     private var kitListColumn: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("全部物料集")
+                Text(L10n.t("全部物料集", "All Kits"))
                     .font(AirType.sectionTitle)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
                     let df = DateFormatter()
                     df.dateFormat = "MMdd"
-                    newKitName = "项目物料-\(df.string(from: .now))"
+                    newKitName = L10n.t("项目物料-\(df.string(from: .now))", "ProjectKit-\(df.string(from: .now))")
                     showNewKitPopover = true
                 } label: {
-                    Label("新建", systemImage: "plus")
+                    Label(L10n.t("新建", "New"), systemImage: "plus")
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
@@ -72,17 +72,17 @@ struct ProjectKitWorkbenchView: View {
                 .controlSize(.small)
                 .popover(isPresented: $showNewKitPopover, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("新建项目物料集")
+                        Text(L10n.t("新建项目物料集", "New Project Kit"))
                             .font(AirType.panelTitle)
-                        TextField("项目名（如：登录页改版）", text: $newKitName)
+                        TextField(L10n.t("项目名（如：登录页改版）", "Project name (e.g. Login Redesign)"), text: $newKitName)
                             .textFieldStyle(.roundedBorder)
-                            .frame(width: 220)
+                            .frame(width: 240)
                             .onSubmit { createKitFromPopover() }
                         HStack {
                             Spacer()
-                            Button("取消") { showNewKitPopover = false }
+                            Button(L10n.t("取消", "Cancel")) { showNewKitPopover = false }
                                 .controlSize(.small)
-                            Button("创建并开始采集") { createKitFromPopover() }
+                            Button(L10n.t("创建并开始采集", "Create & Collect")) { createKitFromPopover() }
                                 .buttonStyle(.borderedProminent)
                                 .tint(AirTheme.glacialBlue)
                                 .controlSize(.small)
@@ -102,9 +102,9 @@ struct ProjectKitWorkbenchView: View {
                     Image(systemName: "shippingbox")
                         .font(.system(size: 30))
                         .foregroundStyle(.secondary.opacity(0.6))
-                    Text("还没有项目物料集")
+                    Text(L10n.t("还没有项目物料集", "No Project Kits Yet"))
                         .font(AirType.rowTitle)
-                    Text("点击上方「新建」开启采集，后续所有截图、标注成品、长截图与录屏会自动按序归集。")
+                    Text(L10n.t("点击上方「新建」开启采集，后续所有截图、标注成品、长截图与录屏会自动按序归集。", "Click \"New\" above to start collecting. Screenshots, edits, scrolling captures, and recordings will be organized automatically."))
                         .font(AirType.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -125,12 +125,12 @@ struct ProjectKitWorkbenchView: View {
             Divider()
 
             HStack {
-                Toggle("显示已归档", isOn: $showArchived)
+                Toggle(L10n.t("显示已归档", "Show Archived"), isOn: $showArchived)
                     .toggleStyle(.checkbox)
                     .font(AirType.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("\(visibleKits.count) 个")
+                Text(L10n.t("\(visibleKits.count) 个", "\(visibleKits.count) \(visibleKits.count == 1 ? "kit" : "kits")"))
                     .font(AirType.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -160,7 +160,7 @@ struct ProjectKitWorkbenchView: View {
                         .lineLimit(1)
                     Spacer()
                     if isCollecting {
-                        Text("采集中")
+                        Text(L10n.t("采集中", "Live"))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.green)
                             .padding(.horizontal, 6)
@@ -169,7 +169,7 @@ struct ProjectKitWorkbenchView: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    Text("\(kit.itemCount) 项 · \(vm.formatBytes(kit.totalBytes))")
+                    Text(L10n.t("\(kit.itemCount) 项 · \(vm.formatBytes(kit.totalBytes))", "\(kit.itemCount) \(kit.itemCount == 1 ? "item" : "items") · \(vm.formatBytes(kit.totalBytes))"))
                     Spacer()
                     Text(AirTheme.compactTimestamp(kit.updatedAt))
                 }
@@ -191,15 +191,15 @@ struct ProjectKitWorkbenchView: View {
         .buttonStyle(.plain)
         .contextMenu {
             if isCollecting {
-                Button("暂停 / 结束采集") { vm.setActiveProjectKit(nil) }
+                Button(L10n.t("暂停 / 结束采集", "Pause Collection")) { vm.setActiveProjectKit(nil) }
             } else if !kit.isArchived {
-                Button("设为当前采集物料集") { vm.setActiveProjectKit(kit.id) }
+                Button(L10n.t("设为当前采集物料集", "Set as Active Kit")) { vm.setActiveProjectKit(kit.id) }
             }
             Divider()
-            Button(kit.isArchived ? "取消归档" : "归档物料集") {
+            Button(kit.isArchived ? L10n.t("取消归档", "Unarchive") : L10n.t("归档物料集", "Archive Kit")) {
                 vm.setProjectKitArchived(kit.id, archived: !kit.isArchived)
             }
-            Button("删除物料集", role: .destructive) {
+            Button(L10n.t("删除物料集", "Delete Kit"), role: .destructive) {
                 vm.deleteProjectKit(kit.id)
             }
         }
@@ -232,17 +232,17 @@ struct ProjectKitWorkbenchView: View {
                 Image(systemName: "shippingbox.fill")
                     .font(.system(size: 40))
                     .foregroundStyle(AirTheme.glacialBlue.opacity(0.65))
-                Text("开启一个项目物料集，自动整理全部截图与录屏")
+                Text(L10n.t("开启一个项目物料集，自动整理全部截图与录屏", "Start a Project Kit to auto-organize captures"))
                     .font(AirType.windowTitle)
-                Text("连续截图、标注美化成品、滚动长截图、MP4 录屏与 GIF 将自动归集、顺序编号，并支持一键导出整洁文件夹、ZIP 或图文 Markdown 清单。")
+                Text(L10n.t("连续截图、标注美化成品、滚动长截图、MP4 录屏与 GIF 将自动归集、顺序编号，并支持一键导出整洁文件夹、ZIP 或图文 Markdown 清单。", "Screenshots, annotated exports, scrolling captures, MP4 recordings, and GIFs are collected and numbered in order — ready to export as a folder, ZIP, or Markdown manifest."))
                     .font(AirType.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
-                AirPrimaryCTA(title: "新建并开始采集", icon: "plus.circle.fill", height: 34) {
+                AirPrimaryCTA(title: L10n.t("新建并开始采集", "New Project Kit"), icon: "plus.circle.fill", height: 34) {
                     let df = DateFormatter()
                     df.dateFormat = "MMdd"
-                    newKitName = "项目物料-\(df.string(from: .now))"
+                    newKitName = L10n.t("项目物料-\(df.string(from: .now))", "ProjectKit-\(df.string(from: .now))")
                     showNewKitPopover = true
                 }
             }
@@ -255,7 +255,7 @@ struct ProjectKitWorkbenchView: View {
         let isCollecting = vm.isProjectKitActive(kit.id)
         return VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 10) {
-                TextField("项目名称", text: $renameDraft)
+                TextField(L10n.t("项目名称", "Project Name"), text: $renameDraft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 17, weight: .semibold))
                     .padding(.horizontal, 8)
@@ -270,7 +270,7 @@ struct ProjectKitWorkbenchView: View {
                 } label: {
                     HStack(spacing: 6) {
                         AirLiveDot(color: isCollecting ? .green : .secondary, size: 7, pulsing: isCollecting)
-                        Text(isCollecting ? "采集中 · 点击暂停" : "开始自动采集")
+                        Text(isCollecting ? L10n.t("采集中 · 点击暂停", "Collecting · Pause") : L10n.t("开始自动采集", "Auto-Collect"))
                             .font(.system(size: 12.5, weight: .semibold))
                     }
                     .foregroundStyle(isCollecting ? .green : AirTheme.floatingInk(scheme))
@@ -290,10 +290,10 @@ struct ProjectKitWorkbenchView: View {
 
             // Smart naming configuration & live preview
             HStack(spacing: 10) {
-                Text("命名规则")
+                Text(L10n.t("命名规则", "Naming"))
                     .font(AirType.captionMedium)
                     .foregroundStyle(.secondary)
-                Picker("命名规则", selection: Binding(
+                Picker(L10n.t("命名规则", "Naming"), selection: Binding(
                     get: { kit.namingPreset },
                     set: { next in
                         vm.updateProjectKitNaming(kit.id, preset: next, customTemplate: customTemplateDraft)
@@ -304,7 +304,7 @@ struct ProjectKitWorkbenchView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 158)
+                .frame(width: 174)
 
                 if kit.namingPreset == .custom {
                     TextField("{index}_{project}_{label}", text: $customTemplateDraft)
@@ -319,7 +319,7 @@ struct ProjectKitWorkbenchView: View {
                 Spacer()
 
                 let sampleName = sampleFilenamePreview(for: kit)
-                Text("预览：\(sampleName)")
+                Text(L10n.t("预览：\(sampleName)", "Preview: \(sampleName)"))
                     .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(AirTheme.glacialBlue)
                     .lineLimit(1)
@@ -331,15 +331,15 @@ struct ProjectKitWorkbenchView: View {
 
             // Export & import toolbar
             HStack(spacing: 8) {
-                Picker("目录结构", selection: $exportLayout) {
+                Picker(L10n.t("目录结构", "Folder Layout"), selection: $exportLayout) {
                     ForEach(ProjectKitExportLayout.allCases) { layout in
                         Text(layout.title).tag(layout)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 146)
+                .frame(width: 166)
 
-                Toggle("附带 Markdown 清单", isOn: $includeMarkdown)
+                Toggle(L10n.t("附带 Markdown 清单", "Include Markdown"), isOn: $includeMarkdown)
                     .toggleStyle(.checkbox)
                     .font(AirType.caption)
 
@@ -348,7 +348,7 @@ struct ProjectKitWorkbenchView: View {
                 Button {
                     vm.importFilesIntoProjectKit(kit.id)
                 } label: {
-                    Label("导入文件", systemImage: "plus.rectangle.on.folder")
+                    Label(L10n.t("导入文件", "Import"), systemImage: "plus.rectangle.on.folder")
                 }
                 .controlSize(.small)
 
@@ -358,23 +358,25 @@ struct ProjectKitWorkbenchView: View {
                         vm.selectedAssetIDs = Set(imageIDs)
                         vm.showCollageSheet = true
                     } label: {
-                        Label("拼图", systemImage: "rectangle.split.2x2")
+                        Label(L10n.t("拼图", "Collage"), systemImage: "rectangle.split.2x2")
                     }
                     .controlSize(.small)
-                    .help("用当前物料集前 \(imageIDs.count) 张图一键生成对比拼图")
+                    .help(L10n.t("用当前物料集前 \(imageIDs.count) 张图一键生成对比拼图", "Create a collage from the first \(imageIDs.count) images in this kit"))
                 }
 
                 Button {
                     vm.exportProjectKitFolder(kit, layout: exportLayout, includeMarkdown: includeMarkdown)
                 } label: {
-                    Label("导出文件夹", systemImage: "folder")
+                    Label(L10n.t("导出文件夹", "Folder"), systemImage: "folder")
                 }
                 .controlSize(.small)
+                .help(L10n.t("导出项目物料文件夹", "Export Project Kit to Folder"))
                 .disabled(vm.selectedKitItems.isEmpty)
 
-                AirPrimaryCTA(title: "打包 ZIP", icon: "archivebox.fill", height: 28, compact: true) {
+                AirPrimaryCTA(title: L10n.t("打包 ZIP", "ZIP"), icon: "archivebox.fill", height: 28, compact: true) {
                     vm.exportProjectKitZip(kit, layout: exportLayout, includeMarkdown: includeMarkdown)
                 }
+                .help(L10n.t("打包导出项目物料 ZIP", "Export Project Kit as ZIP"))
                 .disabled(vm.selectedKitItems.isEmpty)
                 .opacity(vm.selectedKitItems.isEmpty ? 0.45 : 1)
             }
@@ -390,11 +392,11 @@ struct ProjectKitWorkbenchView: View {
                     Image(systemName: "tray.and.arrow.down")
                         .font(.system(size: 32))
                         .foregroundStyle(.secondary.opacity(0.6))
-                    Text("物料集「\(kit.name)」暂为空")
+                    Text(L10n.t("物料集「\(kit.name)」暂为空", "\"\(kit.name)\" is Empty"))
                         .font(AirType.panelTitle)
                     Text(vm.isProjectKitActive(kit.id)
-                         ? "现在直接按 ⌥⇧A 截图、标注、长截图或录屏，成品会自动按序归入这里；也可直接把 Finder 文件拖进来。"
-                         : "点击上方「开始自动采集」后直接截图/录屏，或者把本地文件拖进此区域。")
+                         ? L10n.t("现在直接按 ⌥⇧A 截图、标注、长截图或录屏，成品会自动按序归入这里；也可直接把 Finder 文件拖进来。", "Press ⌥⇧A to capture, annotate, scroll-capture, or record — exports are added here in order. You can also drop Finder files here.")
+                         : L10n.t("点击上方「开始自动采集」后直接截图/录屏，或者把本地文件拖进此区域。", "Click \"Auto-Collect\" above to capture directly into this kit, or drop local files here."))
                         .font(AirType.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -460,8 +462,8 @@ struct ProjectKitWorkbenchView: View {
         if let first = vm.selectedKitItems.first {
             return ProjectKitExporter.formatFilename(kit: kit, item: first, position: 1, totalCount: vm.selectedKitItems.count)
         }
-        let dummyAsset = LibraryAsset(kind: .screenshot, title: "示例", fileName: "sample.png", width: 1200, height: 800, byteSize: 0, sourceApp: "Safari")
-        let dummyItem = ProjectKitItem(kitID: kit.id, assetID: dummyAsset.id, sortOrder: 1, label: "首页导航", asset: dummyAsset)
+        let dummyAsset = LibraryAsset(kind: .screenshot, title: L10n.t("示例", "Sample"), fileName: "sample.png", width: 1200, height: 800, byteSize: 0, sourceApp: "Safari")
+        let dummyItem = ProjectKitItem(kitID: kit.id, assetID: dummyAsset.id, sortOrder: 1, label: L10n.t("首页导航", "Navbar"), asset: dummyAsset)
         return ProjectKitExporter.formatFilename(kit: kit, item: dummyItem, position: 1)
     }
 
@@ -588,7 +590,7 @@ private struct ProjectKitItemRow: View {
                 }
 
                 HStack(spacing: 8) {
-                    TextField("备注简称（影响导出文件名，如：首页导航）", text: $labelDraft)
+                    TextField(L10n.t("备注简称（影响导出文件名，如：首页导航）", "Short label (used in filename, e.g. Navbar)"), text: $labelDraft)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12.5))
                         .padding(.horizontal, 7)
@@ -596,7 +598,7 @@ private struct ProjectKitItemRow: View {
                         .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .onSubmit { commitEdits() }
 
-                    TextField("说明（写入 Markdown 清单，可选）", text: $noteDraft)
+                    TextField(L10n.t("说明（写入 Markdown 清单，可选）", "Note (included in Markdown manifest, optional)"), text: $noteDraft)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .padding(.horizontal, 7)
@@ -605,7 +607,7 @@ private struct ProjectKitItemRow: View {
                         .onSubmit { commitEdits() }
 
                     if labelDraft != item.label || noteDraft != item.note {
-                        Button("保存") { commitEdits() }
+                        Button(L10n.t("保存", "Save")) { commitEdits() }
                             .buttonStyle(.borderedProminent)
                             .tint(AirTheme.glacialBlue)
                             .controlSize(.mini)
@@ -616,36 +618,36 @@ private struct ProjectKitItemRow: View {
             // Reorder & item actions
             HStack(spacing: 4) {
                 VStack(spacing: 2) {
-                    AirIconButton(icon: "chevron.up", title: "上移一位", isDisabled: onMoveUp == nil, size: CGSize(width: 24, height: 22), iconSize: 10.5) {
+                    AirIconButton(icon: "chevron.up", title: L10n.t("上移一位", "Move Up"), isDisabled: onMoveUp == nil, size: CGSize(width: 24, height: 22), iconSize: 10.5) {
                         onMoveUp?()
                     }
-                    AirIconButton(icon: "chevron.down", title: "下移一位", isDisabled: onMoveDown == nil, size: CGSize(width: 24, height: 22), iconSize: 10.5) {
+                    AirIconButton(icon: "chevron.down", title: L10n.t("下移一位", "Move Down"), isDisabled: onMoveDown == nil, size: CGSize(width: 24, height: 22), iconSize: 10.5) {
                         onMoveDown?()
                     }
                 }
 
                 if item.isVideo {
-                    AirIconButton(icon: "play.fill", title: "播放视频", size: CGSize(width: 28, height: 28), iconSize: 12.5) {
+                    AirIconButton(icon: "play.fill", title: L10n.t("播放视频", "Play Video"), size: CGSize(width: 28, height: 28), iconSize: 12.5) {
                         NSWorkspace.shared.open(vm.store.assetURL(for: item.asset))
                     }
                 } else if item.isImageOrGIF {
-                    AirIconButton(icon: "slider.horizontal.3", title: "在编辑器中标注", size: CGSize(width: 28, height: 28), iconSize: 12.5) {
+                    AirIconButton(icon: "slider.horizontal.3", title: L10n.t("在编辑器中标注", "Open in Editor"), size: CGSize(width: 28, height: 28), iconSize: 12.5) {
                         if let img = vm.loadImage(for: item.asset) {
                             vm.onOpenEditor?(img, 2.0, item.asset.sourceApp)
                         }
                     }
                 }
 
-                AirIconButton(icon: "doc.on.doc", title: "复制文件", size: CGSize(width: 28, height: 28), iconSize: 12.5) {
+                AirIconButton(icon: "doc.on.doc", title: L10n.t("复制文件", "Copy File"), size: CGSize(width: 28, height: 28), iconSize: 12.5) {
                     let url = vm.store.assetURL(for: item.asset)
                     let pb = NSPasteboard.general
                     pb.clearContents()
                     pb.writeObjects([url as NSURL])
                     pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
-                    vm.statusMessage = "已复制「\(liveFilename)」"
+                    vm.statusMessage = L10n.t("已复制「\(liveFilename)」", "Copied \"\(liveFilename)\"")
                 }
 
-                AirIconButton(icon: "trash", title: "从物料集移除", size: CGSize(width: 28, height: 28), iconSize: 12.5) {
+                AirIconButton(icon: "trash", title: L10n.t("从物料集移除", "Remove from Kit"), size: CGSize(width: 28, height: 28), iconSize: 12.5) {
                     vm.removeProjectKitItem(item.id, from: kit.id)
                 }
             }

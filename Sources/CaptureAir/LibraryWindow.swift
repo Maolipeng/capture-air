@@ -10,10 +10,10 @@ enum LibraryTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .projectKits: "项目物料集"
-        case .history: "截图历史"
-        case .clipboard: "剪贴板"
-        case .stash: "晾衣架"
+        case .projectKits: L10n.t("项目物料集", "Project Kits")
+        case .history: L10n.t("截图历史", "History")
+        case .clipboard: L10n.t("剪贴板", "Clipboard")
+        case .stash: L10n.t("晾衣架", "Stash")
         }
     }
 
@@ -117,9 +117,9 @@ final class LibraryViewModel {
         onActiveProjectKitChanged?(id)
         if let id, let kit = projectKits.first(where: { $0.id == id }) {
             selectedProjectKitID = id
-            statusMessage = "已开启「\(kit.name)」自动归集"
+            statusMessage = L10n.t("已开启「\(kit.name)」自动归集", "Auto-collecting into \"\(kit.name)\"")
         } else {
-            statusMessage = "已暂停项目物料自动归集"
+            statusMessage = L10n.t("已暂停项目物料自动归集", "Paused auto-collection")
         }
         reloadAll()
     }
@@ -131,7 +131,7 @@ final class LibraryViewModel {
             preferences.activeProjectKitID = kit.id
             onActiveProjectKitChanged?(kit.id)
             onProjectKitsMutated?()
-            statusMessage = "已创建并开启「\(kit.name)」自动归集"
+            statusMessage = L10n.t("已创建并开启「\(kit.name)」自动归集", "Created & auto-collecting into \"\(kit.name)\"")
             reloadAll()
         } catch {
             statusMessage = error.localizedDescription
@@ -142,7 +142,7 @@ final class LibraryViewModel {
         do {
             try store.renameProjectKit(id: id, name: newName)
             onProjectKitsMutated?()
-            statusMessage = "已重命名项目物料集"
+            statusMessage = L10n.t("已重命名项目物料集", "Renamed Project Kit")
             reloadAll()
         } catch {
             statusMessage = error.localizedDescription
@@ -167,7 +167,7 @@ final class LibraryViewModel {
                 onActiveProjectKitChanged?(nil)
             }
             onProjectKitsMutated?()
-            statusMessage = archived ? "已归档物料集" : "已恢复物料集"
+            statusMessage = archived ? L10n.t("已归档物料集", "Archived kit") : L10n.t("已恢复物料集", "Restored kit")
             reloadAll()
         } catch {
             statusMessage = error.localizedDescription
@@ -185,7 +185,7 @@ final class LibraryViewModel {
                 selectedProjectKitID = nil
             }
             onProjectKitsMutated?()
-            statusMessage = "已删除项目物料集"
+            statusMessage = L10n.t("已删除项目物料集", "Deleted Project Kit")
             reloadAll()
         } catch {
             statusMessage = error.localizedDescription
@@ -196,8 +196,8 @@ final class LibraryViewModel {
         do {
             _ = try store.addAssetToProjectKit(kitID: kitID, assetID: asset.id)
             onProjectKitsMutated?()
-            let kitName = projectKits.first(where: { $0.id == kitID })?.name ?? "项目物料集"
-            statusMessage = "已加入「\(kitName)」"
+            let kitName = projectKits.first(where: { $0.id == kitID })?.name ?? L10n.t("项目物料集", "Project Kit")
+            statusMessage = L10n.t("已加入「\(kitName)」", "Added to \"\(kitName)\"")
             reloadAll()
         } catch {
             statusMessage = error.localizedDescription
@@ -208,7 +208,7 @@ final class LibraryViewModel {
         do {
             try store.updateProjectKitItem(id: itemID, label: label, note: note)
             selectedKitItems = (try? store.fetchProjectKitItems(kitID: kitID)) ?? []
-            statusMessage = "已更新素材备注"
+            statusMessage = L10n.t("已更新素材备注", "Updated item notes")
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -224,7 +224,7 @@ final class LibraryViewModel {
         do {
             try store.reorderProjectKitItems(kitID: kitID, orderedItemIDs: list.map(\.id))
             selectedKitItems = (try? store.fetchProjectKitItems(kitID: kitID)) ?? []
-            statusMessage = "已调整顺序并重新编号"
+            statusMessage = L10n.t("已调整顺序并重新编号", "Reordered and renumbered")
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -240,7 +240,7 @@ final class LibraryViewModel {
         do {
             try store.removeProjectKitItem(id: itemID)
             onProjectKitsMutated?()
-            statusMessage = "已从物料集移除"
+            statusMessage = L10n.t("已从物料集移除", "Removed from kit")
             reloadAll()
         } catch {
             statusMessage = error.localizedDescription
@@ -249,7 +249,7 @@ final class LibraryViewModel {
 
     func importFilesIntoProjectKit(_ kitID: UUID) {
         let panel = NSOpenPanel()
-        panel.title = "导入本地素材到项目物料集"
+        panel.title = L10n.t("导入本地素材到项目物料集", "Import Files into Project Kit")
         panel.allowsMultipleSelection = true
         AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK else { return }
@@ -267,7 +267,7 @@ final class LibraryViewModel {
         }
         if added > 0 {
             onProjectKitsMutated?()
-            statusMessage = "已导入 \(added) 份素材到当前物料集"
+            statusMessage = L10n.t("已导入 \(added) 份素材到当前物料集", "Imported \(added) file(s) into kit")
             reloadAll()
         }
     }
@@ -276,9 +276,9 @@ final class LibraryViewModel {
         let items = selectedKitItems
         guard !items.isEmpty else { return }
         let panel = NSSavePanel()
-        panel.title = "导出项目物料文件夹"
+        panel.title = L10n.t("导出项目物料文件夹", "Export Project Kit Folder")
         let safeName = ProjectKitExporter.sanitizeSegment(kit.name)
-        panel.nameFieldStringValue = safeName.isEmpty ? "项目物料包" : safeName
+        panel.nameFieldStringValue = safeName.isEmpty ? L10n.t("项目物料包", "ProjectKit") : safeName
         panel.canCreateDirectories = true
         AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let dest = panel.url else { return }
@@ -287,10 +287,10 @@ final class LibraryViewModel {
                     kit: kit, items: items, store: self.store, to: dest,
                     layout: layout, includeMarkdownManifest: includeMarkdown
                 )
-                self.statusMessage = "已导出 \(exported.count) 份物料至「\(dest.lastPathComponent)」"
+                self.statusMessage = L10n.t("已导出 \(exported.count) 份物料至「\(dest.lastPathComponent)」", "Exported \(exported.count) item(s) to \"\(dest.lastPathComponent)\"")
                 NSWorkspace.shared.activateFileViewerSelecting([dest])
             } catch {
-                self.statusMessage = "导出失败：\(error.localizedDescription)"
+                self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
             }
         }
     }
@@ -299,10 +299,10 @@ final class LibraryViewModel {
         let items = selectedKitItems
         guard !items.isEmpty else { return }
         let panel = NSSavePanel()
-        panel.title = "打包导出项目物料 ZIP"
+        panel.title = L10n.t("打包导出项目物料 ZIP", "Export Project Kit as ZIP")
         panel.allowedContentTypes = [.zip]
         let safeName = ProjectKitExporter.sanitizeSegment(kit.name)
-        panel.nameFieldStringValue = (safeName.isEmpty ? "项目物料包" : safeName) + ".zip"
+        panel.nameFieldStringValue = (safeName.isEmpty ? L10n.t("项目物料包", "ProjectKit") : safeName) + ".zip"
         panel.canCreateDirectories = true
         AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let dest = panel.url else { return }
@@ -311,10 +311,10 @@ final class LibraryViewModel {
                     kit: kit, items: items, store: self.store, to: dest,
                     layout: layout, includeMarkdownManifest: includeMarkdown
                 )
-                self.statusMessage = "已打包 \(exported.count) 份物料为 \(dest.lastPathComponent)"
+                self.statusMessage = L10n.t("已打包 \(exported.count) 份物料为 \(dest.lastPathComponent)", "Zipped \(exported.count) item(s) into \(dest.lastPathComponent)")
                 NSWorkspace.shared.activateFileViewerSelecting([dest])
             } catch {
-                self.statusMessage = "打包失败：\(error.localizedDescription)"
+                self.statusMessage = L10n.t("打包失败：\(error.localizedDescription)", "ZIP export failed: \(error.localizedDescription)")
             }
         }
     }
@@ -326,7 +326,7 @@ final class LibraryViewModel {
     func openAssetInEditor(_ asset: LibraryAsset) {
         if let doc = store.loadEditableDocument(forAssetID: asset.id) {
             onOpenEditableDocument?(doc, asset.id)
-            statusMessage = "已恢复原始底图与可编辑标注图层"
+            statusMessage = L10n.t("已恢复原始底图与可编辑标注图层", "Restored original canvas and editable layers")
             return
         }
         if let img = loadImage(for: asset) {
@@ -384,7 +384,7 @@ final class LibraryViewModel {
     func stash(asset: LibraryAsset) {
         do {
             _ = try store.stashAsset(asset)
-            statusMessage = "已收纳到晾衣架（历史过期时仍保留）"
+            statusMessage = L10n.t("已收纳到晾衣架（历史过期时仍保留）", "Saved to Stash (kept even after history expires)")
             reloadAll()
         } catch {
             statusMessage = error.localizedDescription
@@ -394,7 +394,7 @@ final class LibraryViewModel {
     func addNote(title: String, text: String) {
         do {
             _ = try store.stashNote(title: title, text: text)
-            statusMessage = "已新建便签"
+            statusMessage = L10n.t("已新建便签", "Note created")
             reloadAll()
         } catch {
             statusMessage = error.localizedDescription
@@ -409,23 +409,23 @@ final class LibraryViewModel {
             }
         }
         if added > 0 {
-            statusMessage = "已收纳 \(added) 个文件引用"
+            statusMessage = L10n.t("已收纳 \(added) 个文件引用", "Stashed \(added) file bookmark(s)")
             reloadAll()
         }
     }
 
     func relocateFile(_ entry: StashEntry) {
         let panel = NSOpenPanel()
-        panel.title = "重新定位「\(entry.title)」"
+        panel.title = L10n.t("重新定位「\(entry.title)」", "Relocate \"\(entry.title)\"")
         panel.allowsMultipleSelection = false
         AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let url = panel.url else { return }
             do {
                 try self.store.relocateStashFile(id: entry.id, newURL: url)
-                self.statusMessage = "已重新关联到 \(url.lastPathComponent)"
+                self.statusMessage = L10n.t("已重新关联到 \(url.lastPathComponent)", "Relocated to \(url.lastPathComponent)")
                 self.reloadAll()
             } catch {
-                self.statusMessage = "重新定位失败：\(error.localizedDescription)"
+                self.statusMessage = L10n.t("重新定位失败：\(error.localizedDescription)", "Relocate failed: \(error.localizedDescription)")
             }
         }
     }
@@ -444,14 +444,14 @@ final class LibraryViewModel {
         try? store.clearUnreferencedHistory()
         selectedAssetIDs.removeAll()
         assetThumbnailCache.removeAllObjects()
-        statusMessage = "已清理未收纳的历史条目（晾衣架素材已保留）"
+        statusMessage = L10n.t("已清理未收纳的历史条目（晾衣架素材已保留）", "Cleared unreferenced history (Stashed items kept)")
         reloadAll()
     }
 
     func clearClipboard() {
         try? store.clearClipboard()
         clipboardThumbnailCache.removeAllObjects()
-        statusMessage = "已清空剪贴板历史"
+        statusMessage = L10n.t("已清空剪贴板历史", "Cleared clipboard history")
         reloadAll()
     }
 
@@ -482,7 +482,7 @@ final class LibraryWindowController {
         viewModel.reloadAll()
         if window == nil {
             let win = NSWindow(contentViewController: NSHostingController(rootView: LibraryRootView(vm: viewModel)))
-            win.title = "拾屏 · 资料库"
+            win.title = "\(L10n.appName) · \(L10n.t("资料库", "Library"))"
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.isReleasedWhenClosed = false
             win.setContentSize(NSSize(width: 1040, height: 680))
@@ -535,7 +535,7 @@ private struct LibraryRootView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("本地资料库")
+            Text(L10n.t("本地资料库", "Local Library"))
                 .font(AirType.captionMedium)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
@@ -554,14 +554,14 @@ private struct LibraryRootView: View {
                     Image(systemName: "internaldrive")
                         .font(.caption)
                         .foregroundStyle(AirTheme.glacialBlue)
-                    Text("本地占用")
+                    Text(L10n.t("本地占用", "Storage"))
                         .font(.caption.weight(.semibold))
                     Spacer()
                     Text(vm.formatBytes(vm.stats.historyBytes + vm.stats.clipboardBytes))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Text("历史 \(vm.stats.historyCount) · 剪贴板 \(vm.stats.clipboardCount) · 晾衣架 \(vm.stats.stashCount)")
+                Text(L10n.t("历史 \(vm.stats.historyCount) · 剪贴板 \(vm.stats.clipboardCount) · 晾衣架 \(vm.stats.stashCount)", "History \(vm.stats.historyCount) · Clip \(vm.stats.clipboardCount) · Stash \(vm.stats.stashCount)"))
                     .font(AirType.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 if let msg = vm.statusMessage {
@@ -632,7 +632,7 @@ private struct LibraryRootView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                TextField("搜索标题、应用名或 OCR 文字…", text: $vm.searchText)
+                TextField(L10n.t("搜索标题、应用名或 OCR 文字…", "Search title, app, or OCR text…"), text: $vm.searchText)
                     .textFieldStyle(.plain)
                     .font(.callout)
                     .onChange(of: vm.searchText) { _, _ in vm.reloadAll() }
@@ -658,7 +658,7 @@ private struct LibraryRootView: View {
 
             if vm.activeTab == .history {
                 AirPrimaryCTA(
-                    title: "多图拼图 (\(vm.selectedAssetIDs.count))",
+                    title: L10n.t("多图拼图 (\(vm.selectedAssetIDs.count))", "Collage (\(vm.selectedAssetIDs.count))"),
                     icon: "rectangle.split.2x2",
                     height: 28,
                     compact: true
@@ -667,35 +667,35 @@ private struct LibraryRootView: View {
                 }
                 .disabled(vm.selectedAssetIDs.count < 2 || vm.selectedAssetIDs.count > 4)
                 .opacity((vm.selectedAssetIDs.count < 2 || vm.selectedAssetIDs.count > 4) ? 0.42 : 1)
-                .help("勾选 2–4 张图片生成横向、纵向或 2×2 对比拼图")
+                .help(L10n.t("勾选 2–4 张图片生成横向、纵向或 2×2 对比拼图", "Select 2–4 images to create a horizontal, vertical, or 2×2 collage"))
 
-                Button("清空历史") { vm.clearHistory() }
+                Button(L10n.t("清空历史", "Clear History")) { vm.clearHistory() }
                     .disabled(vm.assets.isEmpty)
             } else if vm.activeTab == .clipboard {
-                AirPrimaryCTA(title: "悬浮窗模式", icon: "macwindow.on.rectangle", height: 28, compact: true) {
+                AirPrimaryCTA(title: L10n.t("悬浮窗模式", "Floating Panel"), icon: "macwindow.on.rectangle", height: 28, compact: true) {
                     vm.onOpenFloatingClipboard?()
                 }
-                .help("呼出可 Pin 置顶的剪贴板悬浮窗 (⌥⇧V)")
+                .help(L10n.t("呼出可 Pin 置顶的剪贴板悬浮窗 (⌥⇧V)", "Open pinnable floating Clipboard panel (⌥⇧V)"))
 
                 Button {
                     if vm.clipboardMonitor.manualImportCurrentClipboard() {
-                        vm.statusMessage = "已导入当前剪贴板内容"
+                        vm.statusMessage = L10n.t("已导入当前剪贴板内容", "Imported current clipboard")
                         vm.reloadAll()
                     } else {
-                        vm.statusMessage = "剪贴板中暂无可导入的文本或图片"
+                        vm.statusMessage = L10n.t("剪贴板中暂无可导入的文本或图片", "No text or image available in clipboard")
                     }
                 } label: {
-                    Label("导入当前剪贴板", systemImage: "square.and.arrow.down")
+                    Label(L10n.t("导入当前剪贴板", "Import Clipboard"), systemImage: "square.and.arrow.down")
                 }
-                Button("清空未置顶") { vm.clearClipboard() }
+                Button(L10n.t("清空未置顶", "Clear Unpinned")) { vm.clearClipboard() }
                     .disabled(vm.clipboardItems.isEmpty)
             } else if vm.activeTab == .stash {
                 Button {
                     vm.showNewNoteSheet = true
                 } label: {
-                    Label("新建便签", systemImage: "square.and.pencil")
+                    Label(L10n.t("新建便签", "New Note"), systemImage: "square.and.pencil")
                 }
-                AirPrimaryCTA(title: "添加文件", icon: "folder.badge.plus", height: 28, compact: true) {
+                AirPrimaryCTA(title: L10n.t("添加文件", "Add Files"), icon: "folder.badge.plus", height: 28, compact: true) {
                     chooseFilesToStash()
                 }
             }
@@ -710,12 +710,12 @@ private struct LibraryRootView: View {
     private var historyView: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                filterPill("全部", active: vm.kindFilter == nil) { vm.kindFilter = nil; vm.reloadAll() }
+                filterPill(L10n.t("全部", "All"), active: vm.kindFilter == nil) { vm.kindFilter = nil; vm.reloadAll() }
                 ForEach(AssetKind.allCases) { k in
                     filterPill(k.title, active: vm.kindFilter == k) { vm.kindFilter = k; vm.reloadAll() }
                 }
                 Spacer()
-                Toggle("自动记录历史", isOn: Binding(
+                Toggle(L10n.t("自动记录历史", "Auto-Save History"), isOn: Binding(
                     get: { vm.preferences.historyEnabled },
                     set: { vm.preferences.historyEnabled = $0 }
                 ))
@@ -729,9 +729,11 @@ private struct LibraryRootView: View {
 
             if vm.assets.isEmpty {
                 ContentUnavailableView(
-                    "暂无历史记录",
+                    L10n.t("暂无历史记录", "No History Yet"),
                     systemImage: "photo.on.rectangle.angled",
-                    description: Text(vm.preferences.historyEnabled ? "完成复制、保存或置顶截图后将自动出现在这里。" : "启用上方开关后，截图成品将按 30 天 / 1 GB 上限本地留存。")
+                    description: Text(vm.preferences.historyEnabled
+                        ? L10n.t("完成复制、保存或置顶截图后将自动出现在这里。", "Screenshots appear here automatically after copying, saving, or pinning.")
+                        : L10n.t("启用上方开关后，截图成品将按 30 天 / 1 GB 上限本地留存。", "Turn on Auto-Save above to keep captures locally (up to 30 days / 1 GB)."))
                 )
             } else {
                 ScrollView {
@@ -769,14 +771,14 @@ private struct LibraryRootView: View {
     private var clipboardView: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Toggle("启用剪贴板历史", isOn: Binding(
+                Toggle(L10n.t("启用剪贴板历史", "Enable Clipboard History"), isOn: Binding(
                     get: { vm.preferences.clipboardHistoryEnabled },
                     set: { enabled in
                         vm.preferences.clipboardHistoryEnabled = enabled
                         vm.clipboardMonitor.setEnabled(enabled)
                     }
                 ))
-                Toggle("跳过密码管理器敏感标记", isOn: Binding(
+                Toggle(L10n.t("跳过密码管理器敏感标记", "Skip Password Manager Items"), isOn: Binding(
                     get: { vm.preferences.skipSensitiveClipboard },
                     set: { enabled in
                         vm.preferences.skipSensitiveClipboard = enabled
@@ -785,7 +787,7 @@ private struct LibraryRootView: View {
                 ))
                 Spacer()
                 if vm.clipboardMonitor.pausedBySystemPolicy {
-                    Label("系统已拒绝自动读取，可改用手动导入", systemImage: "hand.raised.fill")
+                    Label(L10n.t("系统已拒绝自动读取，可改用手动导入", "Auto-read blocked by system; use Import Clipboard"), systemImage: "hand.raised.fill")
                         .font(.caption)
                         .foregroundStyle(AirTheme.adaptiveAmber)
                 }
@@ -796,9 +798,9 @@ private struct LibraryRootView: View {
 
             if vm.clipboardItems.isEmpty {
                 ContentUnavailableView(
-                    "暂无剪贴板条目",
+                    L10n.t("暂无剪贴板条目", "No Clipboard Items"),
                     systemImage: "doc.on.clipboard",
-                    description: Text("开启后仅本地保存纯文本与图片，默认保留 7 天 / 200 条 / 128 MB。")
+                    description: Text(L10n.t("开启后仅本地保存纯文本与图片，默认保留 7 天 / 200 条 / 128 MB。", "Stores plain text and images locally only (default: 7 days / 200 items / 128 MB)."))
                 )
             } else {
                 List(vm.clipboardItems) { entry in
@@ -827,7 +829,7 @@ private struct LibraryRootView: View {
                                         .lineLimit(2)
                                         .font(.callout)
                                 } else {
-                                    Text("剪贴板图片（\(vm.formatBytes(entry.byteSize))）")
+                                    Text(L10n.t("剪贴板图片（\(vm.formatBytes(entry.byteSize))）", "Clipboard Image (\(vm.formatBytes(entry.byteSize)))"))
                                         .font(.callout.weight(.medium))
                                 }
                             }
@@ -845,23 +847,23 @@ private struct LibraryRootView: View {
                             Image(systemName: entry.isPinned ? "pin.fill" : "pin")
                         }
                         .controlSize(.small)
-                        .help(entry.isPinned ? "取消置顶" : "置顶常用条目")
+                        .help(entry.isPinned ? L10n.t("取消置顶", "Unpin") : L10n.t("置顶常用条目", "Pin Item"))
 
-                        Button("复制回剪贴板") {
+                        Button(L10n.t("复制回剪贴板", "Copy")) {
                             if entry.kind == .text, let txt = entry.textContent {
                                 vm.onCopyText?(txt)
-                                vm.statusMessage = "已复制文本回剪贴板"
+                                vm.statusMessage = L10n.t("已复制文本回剪贴板", "Copied text to clipboard")
                             } else if let img = vm.loadClipboardImage(for: entry) {
                                 vm.onCopyImage?(img)
-                                vm.statusMessage = "已复制图片回剪贴板"
+                                vm.statusMessage = L10n.t("已复制图片回剪贴板", "Copied image to clipboard")
                             }
                         }
                         .controlSize(.small)
 
                         if entry.kind == .image {
-                            Button("编辑") {
+                            Button(L10n.t("编辑", "Edit")) {
                                 if let img = vm.loadClipboardImage(for: entry) {
-                                    vm.onOpenEditor?(img, 2.0, "剪贴板")
+                                    vm.onOpenEditor?(img, 2.0, L10n.t("剪贴板", "Clipboard"))
                                 }
                             }
                             .controlSize(.small)
@@ -885,9 +887,9 @@ private struct LibraryRootView: View {
         Group {
             if vm.stashItems.isEmpty {
                 ContentUnavailableView(
-                    "晾衣架还是空的",
+                    L10n.t("晾衣架还是空的", "Stash is Empty"),
                     systemImage: "tray.full",
-                    description: Text("可将 Finder 文件直接拖入此处，或从截图历史/角落浮窗一键收纳素材与便签。")
+                    description: Text(L10n.t("可将 Finder 文件直接拖入此处，或从截图历史/角落浮窗一键收纳素材与便签。", "Drop Finder files here, or stash captures and notes from History or the Quick Overlay."))
                 )
             } else {
                 ScrollView {
@@ -925,7 +927,7 @@ private struct LibraryRootView: View {
                     vm.reloadAll()
                 } label: { Image(systemName: "xmark") }
                 .buttonStyle(.plain)
-                .help("从晾衣架移除")
+                .help(L10n.t("从晾衣架移除", "Remove from Stash"))
             }
 
             switch item.kind {
@@ -941,17 +943,17 @@ private struct LibraryRootView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                     HStack {
                         if asset.kind == .recording {
-                            Button("播放") {
+                            Button(L10n.t("播放", "Play")) {
                                 NSWorkspace.shared.open(vm.store.assetURL(for: asset))
                             }
                             .controlSize(.small)
-                            Button("复制视频") {
+                            Button(L10n.t("复制视频", "Copy Video")) {
                                 let url = vm.store.assetURL(for: asset)
                                 let pb = NSPasteboard.general
                                 pb.clearContents()
                                 pb.writeObjects([url as NSURL])
                                 pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
-                                vm.statusMessage = "已复制视频文件，可直接 ⌘V 发送"
+                                vm.statusMessage = L10n.t("已复制视频文件，可直接 ⌘V 发送", "Video copied — press ⌘V to paste")
                             }
                             .controlSize(.small)
                             Button("Finder") {
@@ -959,18 +961,18 @@ private struct LibraryRootView: View {
                             }
                             .controlSize(.small)
                         } else {
-                            Button("编辑") {
+                            Button(L10n.t("编辑", "Edit")) {
                                 vm.openAssetInEditor(asset)
                             }
                             .controlSize(.small)
-                            Button("复制") {
+                            Button(L10n.t("复制", "Copy")) {
                                 if let img = vm.loadImage(for: asset) {
                                     vm.onCopyImage?(img)
-                                    vm.statusMessage = "已复制收纳图片"
+                                    vm.statusMessage = L10n.t("已复制收纳图片", "Copied stashed image")
                                 }
                             }
                             .controlSize(.small)
-                            Button("置顶") {
+                            Button(L10n.t("置顶", "Pin")) {
                                 if let img = vm.loadImage(for: asset) {
                                     vm.onPinImage?(img, 2.0)
                                 }
@@ -979,7 +981,7 @@ private struct LibraryRootView: View {
                         }
                     }
                 } else {
-                    Text("关联图片不可用").font(.caption).foregroundStyle(.secondary)
+                    Text(L10n.t("关联图片不可用", "Linked image unavailable")).font(.caption).foregroundStyle(.secondary)
                 }
 
             case .note:
@@ -987,9 +989,9 @@ private struct LibraryRootView: View {
                     .font(.callout)
                     .lineLimit(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button("复制便签") {
+                Button(L10n.t("复制便签", "Copy Note")) {
                     vm.onCopyText?(item.noteText ?? "")
-                    vm.statusMessage = "已复制便签内容"
+                    vm.statusMessage = L10n.t("已复制便签内容", "Copied note text")
                 }
                 .controlSize(.small)
 
@@ -1000,23 +1002,23 @@ private struct LibraryRootView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                     HStack {
-                        Button("打开") { NSWorkspace.shared.open(resolved) }
+                        Button(L10n.t("打开", "Open")) { NSWorkspace.shared.open(resolved) }
                             .controlSize(.small)
-                        Button("在 Finder 显示") {
+                        Button(L10n.t("在 Finder 显示", "Show in Finder")) {
                             NSWorkspace.shared.activateFileViewerSelecting([resolved])
                         }
                         .controlSize(.small)
-                        Button("复制路径") {
+                        Button(L10n.t("复制路径", "Copy Path")) {
                             vm.onCopyText?(resolved.path)
-                            vm.statusMessage = "已复制文件路径"
+                            vm.statusMessage = L10n.t("已复制文件路径", "Copied file path")
                         }
                         .controlSize(.small)
                     }
                 } else {
-                    Label("原文件已移动或删除", systemImage: "exclamationmark.triangle.fill")
+                    Label(L10n.t("原文件已移动或删除", "Original file moved or deleted"), systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
-                    Button("重新定位文件…") {
+                    Button(L10n.t("重新定位文件…", "Relocate File…")) {
                         vm.relocateFile(item)
                     }
                     .controlSize(.small)
@@ -1030,7 +1032,7 @@ private struct LibraryRootView: View {
 
     private func chooseFilesToStash() {
         let panel = NSOpenPanel()
-        panel.title = "收纳文件到晾衣架"
+        panel.title = L10n.t("收纳文件到晾衣架", "Add Files to Stash")
         panel.allowsMultipleSelection = true
         AirTheme.presentDialog(panel) { res in
             guard res == .OK else { return }
@@ -1081,14 +1083,14 @@ private struct HistoryAssetCard: View {
                             HStack(spacing: 3) {
                                 Image(systemName: "square.stack.3d.up.fill")
                                     .font(.system(size: 8.5, weight: .bold))
-                                Text("可复改")
+                                Text(L10n.t("可复改", "Editable"))
                                     .font(.system(size: 9.5, weight: .semibold))
                             }
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6.5)
                             .padding(.vertical, 2.5)
                             .background(AirTheme.glacialBlue.opacity(0.88), in: Capsule())
-                            .help("保留原始底图与矢量标注，可重新打开修改或删除标注")
+                            .help(L10n.t("保留原始底图与矢量标注，可重新打开修改或删除标注", "Preserves original image & vector annotations for non-destructive re-editing"))
                         }
                         Text(asset.kind.title)
                             .font(.system(size: 10, weight: .semibold))
@@ -1102,44 +1104,44 @@ private struct HistoryAssetCard: View {
                     if hovered {
                         HStack(spacing: 4) {
                             if asset.kind == .recording {
-                                overlayIcon("play.fill", help: "播放录屏") {
+                                overlayIcon("play.fill", help: L10n.t("播放录屏", "Play Recording")) {
                                     NSWorkspace.shared.open(vm.store.assetURL(for: asset))
                                 }
-                                overlayIcon("doc.on.doc", help: "复制视频文件") {
+                                overlayIcon("doc.on.doc", help: L10n.t("复制视频文件", "Copy Video File")) {
                                     let url = vm.store.assetURL(for: asset)
                                     let pb = NSPasteboard.general
                                     pb.clearContents()
                                     pb.writeObjects([url as NSURL])
                                     pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
-                                    vm.statusMessage = "已复制视频文件，可直接 ⌘V 发送"
+                                    vm.statusMessage = L10n.t("已复制视频文件，可直接 ⌘V 发送", "Video copied — press ⌘V to paste")
                                 }
-                                overlayIcon("folder", help: "在 Finder 显示") {
+                                overlayIcon("folder", help: L10n.t("在 Finder 显示", "Show in Finder")) {
                                     NSWorkspace.shared.activateFileViewerSelecting([vm.store.assetURL(for: asset)])
                                 }
                             } else {
                                 let hasEditable = vm.store.hasEditableDocument(forAssetID: asset.id)
                                 overlayIcon(hasEditable ? "square.stack.3d.up" : "slider.horizontal.3",
-                                            help: hasEditable ? "继续编辑标注（非破坏性）" : "编辑") {
+                                            help: hasEditable ? L10n.t("继续编辑标注（非破坏性）", "Re-edit Annotations (Non-Destructive)") : L10n.t("编辑", "Edit")) {
                                     vm.openAssetInEditor(asset)
                                 }
-                                overlayIcon("doc.on.doc", help: "复制") {
+                                overlayIcon("doc.on.doc", help: L10n.t("复制", "Copy")) {
                                     if let img = vm.loadImage(for: asset) {
                                         vm.onCopyImage?(img)
-                                        vm.statusMessage = "已复制图片"
+                                        vm.statusMessage = L10n.t("已复制图片", "Image copied")
                                     }
                                 }
-                                overlayIcon("pin", help: "置顶贴图") {
+                                overlayIcon("pin", help: L10n.t("置顶贴图", "Pin to Screen")) {
                                     if let img = vm.loadImage(for: asset) { vm.onPinImage?(img, 2.0) }
                                 }
-                                overlayIcon("tray.and.arrow.down", help: "收纳到晾衣架") {
+                                overlayIcon("tray.and.arrow.down", help: L10n.t("收纳到晾衣架", "Save to Stash")) {
                                     vm.stash(asset: asset)
                                 }
-                                overlayIcon("text.viewfinder", help: "识别文字并建索引") {
+                                overlayIcon("text.viewfinder", help: L10n.t("识别文字并建索引", "OCR & Index Text")) {
                                     if let img = vm.loadImage(for: asset) { vm.onRecognizeImage?(img, asset.id) }
                                 }
                             }
                             Spacer()
-                            overlayIcon("trash", help: "删除") { vm.deleteAsset(asset) }
+                            overlayIcon("trash", help: L10n.t("删除", "Delete")) { vm.deleteAsset(asset) }
                         }
                         .padding(6)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1185,14 +1187,14 @@ private struct HistoryAssetCard: View {
         .contextMenu {
             if let activeID = vm.preferences.activeProjectKitID,
                let activeKit = vm.projectKits.first(where: { $0.id == activeID }) {
-                Button("加入当前物料集「\(activeKit.name)」") {
+                Button(L10n.t("加入当前物料集「\(activeKit.name)」", "Add to Active Kit \"\(activeKit.name)\"")) {
                     vm.addHistoryAsset(asset, toKit: activeID)
                 }
                 Divider()
             }
             let openKits = vm.projectKits.filter { !$0.isArchived }
             if !openKits.isEmpty {
-                Menu("加入项目物料集") {
+                Menu(L10n.t("加入项目物料集", "Add to Project Kit")) {
                     ForEach(openKits) { kit in
                         Button(kit.name) { vm.addHistoryAsset(asset, toKit: kit.id) }
                     }
@@ -1200,13 +1202,13 @@ private struct HistoryAssetCard: View {
                 Divider()
             }
             if asset.kind != .recording {
-                Button(vm.store.hasEditableDocument(forAssetID: asset.id) ? "继续编辑标注（非破坏性）" : "在编辑器中打开") {
+                Button(vm.store.hasEditableDocument(forAssetID: asset.id) ? L10n.t("继续编辑标注（非破坏性）", "Re-edit Annotations (Non-Destructive)") : L10n.t("在编辑器中打开", "Open in Editor")) {
                     vm.openAssetInEditor(asset)
                 }
                 Divider()
             }
-            Button("收纳到晾衣架") { vm.stash(asset: asset) }
-            Button("删除", role: .destructive) { vm.deleteAsset(asset) }
+            Button(L10n.t("收纳到晾衣架", "Save to Stash")) { vm.stash(asset: asset) }
+            Button(L10n.t("删除", "Delete"), role: .destructive) { vm.deleteAsset(asset) }
         }
     }
 
@@ -1231,15 +1233,15 @@ private struct NewNoteSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("新建晾衣架便签").font(.headline)
-            TextField("标题", text: $title)
+            Text(L10n.t("新建晾衣架便签", "New Stash Note")).font(.headline)
+            TextField(L10n.t("标题", "Title"), text: $title)
             TextEditor(text: $text)
                 .frame(height: 120)
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.15)))
             HStack {
                 Spacer()
-                Button("取消", action: onCancel)
-                Button("保存") { onSave(title, text) }
+                Button(L10n.t("取消", "Cancel"), action: onCancel)
+                Button(L10n.t("保存", "Save")) { onSave(title, text) }
                     .buttonStyle(.borderedProminent)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -1252,33 +1254,38 @@ private struct NewNoteSheet: View {
 private struct ImageCollageSheet: View {
     @Bindable var vm: LibraryViewModel
     @State private var options = CollageOptions()
-    @State private var labels: [String] = ["图 1", "图 2", "图 3", "图 4"]
+    @State private var labels: [String] = [
+        L10n.t("图 1", "Image 1"),
+        L10n.t("图 2", "Image 2"),
+        L10n.t("图 3", "Image 3"),
+        L10n.t("图 4", "Image 4")
+    ]
     @State private var previewImage: CGImage?
 
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Text("多图对比拼图").font(.title3.weight(.semibold))
+                Text(L10n.t("多图对比拼图", "Image Collage")).font(.title3.weight(.semibold))
                 Spacer()
-                Picker("布局", selection: $options.layout) {
+                Picker(L10n.t("布局", "Layout"), selection: $options.layout) {
                     ForEach(CollageLayout.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 260)
 
-                Picker("底色", selection: $options.background) {
+                Picker(L10n.t("底色", "Background"), selection: $options.background) {
                     ForEach(BackgroundPreset.allCases) { Text($0.title).tag($0) }
                 }
-                .frame(width: 110)
+                .frame(width: 130)
             }
 
             HStack(spacing: 14) {
                 HStack {
-                    Text("间距 \(Int(options.spacing))").font(.caption)
+                    Text(L10n.t("间距 \(Int(options.spacing))", "Spacing \(Int(options.spacing))")).font(.caption)
                     Slider(value: $options.spacing, in: 0...64)
                 }
                 HStack {
-                    Text("圆角 \(Int(options.cornerRadius))").font(.caption)
+                    Text(L10n.t("圆角 \(Int(options.cornerRadius))", "Radius \(Int(options.cornerRadius))")).font(.caption)
                     Slider(value: $options.cornerRadius, in: 0...28)
                 }
             }
@@ -1286,7 +1293,7 @@ private struct ImageCollageSheet: View {
             let chosen = vm.selectedAssetsForCollage()
             HStack(spacing: 8) {
                 ForEach(Array(chosen.enumerated()), id: \.element.id) { idx, _ in
-                    TextField("图 \(idx + 1) 标签（可留空）", text: Binding(
+                    TextField(L10n.t("图 \(idx + 1) 标签（可留空）", "Label \(idx + 1) (optional)"), text: Binding(
                         get: { idx < labels.count ? labels[idx] : "" },
                         set: { if idx < labels.count { labels[idx] = $0 } }
                     ))
@@ -1303,16 +1310,16 @@ private struct ImageCollageSheet: View {
             }
 
             HStack {
-                Button("取消") { vm.showCollageSheet = false }
+                Button(L10n.t("取消", "Cancel")) { vm.showCollageSheet = false }
                 Spacer()
-                Button("在编辑器打开") {
+                Button(L10n.t("在编辑器打开", "Open in Editor")) {
                     if let img = previewImage {
                         vm.showCollageSheet = false
-                        vm.onOpenEditor?(img, 2.0, "多图拼图")
+                        vm.onOpenEditor?(img, 2.0, L10n.t("多图拼图", "Collage"))
                     }
                 }
                 .disabled(previewImage == nil)
-                Button("复制并入库") {
+                Button(L10n.t("复制并入库", "Copy & Save")) {
                     if let img = previewImage {
                         vm.onSaveCollage?(img)
                         vm.onCopyImage?(img)

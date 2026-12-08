@@ -10,10 +10,10 @@ public enum ProjectKitNamingPreset: String, Codable, CaseIterable, Sendable, Ide
 
     public var title: String {
         switch self {
-        case .orderedProject: "序号 + 项目 + 备注"
-        case .compactDash: "项目 - 序号"
-        case .dateArchived: "日期 + 序号 + 项目"
-        case .custom: "自定义模板"
+        case .orderedProject: L10n.t("序号 + 项目 + 备注", "Index + Project + Label")
+        case .compactDash: L10n.t("项目 - 序号", "Project - Index")
+        case .dateArchived: L10n.t("日期 + 序号 + 项目", "Date + Index + Project")
+        case .custom: L10n.t("自定义模板", "Custom Template")
         }
     }
 
@@ -28,10 +28,10 @@ public enum ProjectKitNamingPreset: String, Codable, CaseIterable, Sendable, Ide
 
     public var exampleText: String {
         switch self {
-        case .orderedProject: "01_登录页改版_首页导航.png"
-        case .compactDash: "登录页改版-01-首页导航.png"
-        case .dateArchived: "20261207_01_登录页改版_首页导航.png"
-        case .custom: "支持 {index} {project} {label} {type} {date} {app}"
+        case .orderedProject: L10n.t("01_登录页改版_首页导航.png", "01_LoginRedesign_Navbar.png")
+        case .compactDash: L10n.t("登录页改版-01-首页导航.png", "LoginRedesign-01-Navbar.png")
+        case .dateArchived: L10n.t("20261207_01_登录页改版_首页导航.png", "20261207_01_LoginRedesign_Navbar.png")
+        case .custom: L10n.t("支持 {index} {project} {label} {type} {date} {app}", "Tokens: {index} {project} {label} {type} {date} {app}")
         }
     }
 }
@@ -44,8 +44,8 @@ public enum ProjectKitExportLayout: String, Codable, CaseIterable, Sendable, Ide
 
     public var title: String {
         switch self {
-        case .flat: "平铺在同一目录"
-        case .groupedByMedia: "按图片 / 视频分目录"
+        case .flat: L10n.t("平铺在同一目录", "Flat Folder")
+        case .groupedByMedia: L10n.t("按图片 / 视频分目录", "Group by Images / Videos")
         }
     }
 }
@@ -189,7 +189,7 @@ public enum ProjectKitExporter {
 
         var stem = kit.activeTemplate
             .replacingOccurrences(of: "{index}", with: indexStr)
-            .replacingOccurrences(of: "{project}", with: projectStr.isEmpty ? "项目物料" : projectStr)
+            .replacingOccurrences(of: "{project}", with: projectStr.isEmpty ? L10n.t("项目物料", "ProjectKit") : projectStr)
             .replacingOccurrences(of: "{label}", with: resolvedLabel)
             .replacingOccurrences(of: "{type}", with: typeStr)
             .replacingOccurrences(of: "{date}", with: dateStr)
@@ -291,7 +291,7 @@ public enum ProjectKitExporter {
         let stagingRoot = fm.temporaryDirectory.appending(path: "capture-air-kit-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? fm.removeItem(at: stagingRoot) }
 
-        let folderTitle = sanitizeSegment(kit.name).isEmpty ? "项目物料包" : sanitizeSegment(kit.name)
+        let folderTitle = sanitizeSegment(kit.name).isEmpty ? L10n.t("项目物料包", "ProjectKit") : sanitizeSegment(kit.name)
         let stagedFolder = stagingRoot.appending(path: folderTitle, directoryHint: .isDirectory)
         let entries = try exportFolder(
             kit: kit,
@@ -311,7 +311,7 @@ public enum ProjectKitExporter {
         try proc.run()
         proc.waitUntilExit()
         if proc.terminationStatus != 0 {
-            throw LibraryStoreError.fileWriteFailed("无法创建 ZIP 物料包（ditto 退出码 \(proc.terminationStatus)）。")
+            throw LibraryStoreError.fileWriteFailed(L10n.t("无法创建 ZIP 物料包（ditto 退出码 \(proc.terminationStatus)）。", "Failed to create ZIP archive (ditto exit \(proc.terminationStatus))."))
         }
         return entries
     }
@@ -324,11 +324,14 @@ public enum ProjectKitExporter {
         var lines: [String] = [
             "# \(kit.name)",
             "",
-            "> 导出时间：\(df.string(from: .now)) ｜ 共 \(entries.count) 份物料 ｜ 由「拾屏 Capture Air」项目物料集自动整理",
+            L10n.t(
+                "> 导出时间：\(df.string(from: .now)) ｜ 共 \(entries.count) 份物料 ｜ 由「拾屏 Capture Air」项目物料集自动整理",
+                "> Exported: \(df.string(from: .now)) | \(entries.count) assets | Organized by Capture Air Project Kits"
+            ),
             "",
-            "## 物料清单",
+            L10n.t("## 物料清单", "## Asset Manifest"),
             "",
-            "| 序号 | 名称 / 备注 | 类型 | 文件 |",
+            L10n.t("| 序号 | 名称 / 备注 | 类型 | 文件 |", "| # | Name / Label | Type | File |"),
             "| --- | --- | --- | --- |"
         ]
 
@@ -342,7 +345,7 @@ public enum ProjectKitExporter {
         }
 
         lines.append("")
-        lines.append("## 图文详情")
+        lines.append(L10n.t("## 图文详情", "## Visual Details"))
         lines.append("")
 
         for entry in entries {

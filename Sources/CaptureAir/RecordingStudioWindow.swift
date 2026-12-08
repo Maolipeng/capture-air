@@ -23,13 +23,13 @@ final class RecordingStudioWindowManager: NSObject, NSWindowDelegate {
                 onSaveToLibrary: onSaveToLibrary
             )
             win = NSWindow(contentViewController: NSHostingController(rootView: MP4StudioView(model: model)))
-            win.title = "拾屏 · 录屏交付（\(width) × \(height)）"
-            win.setContentSize(NSSize(width: 1020, height: 700))
+            win.title = L10n.t("\(L10n.appName) · 录屏交付（\(width) × \(height)）", "\(L10n.appName) · Recording Studio (\(width) × \(height))")
+            win.setContentSize(NSSize(width: 1040, height: 700))
 
         case .gif(let frames, let width, let height):
             let model = GIFStudioModel(frames: frames, width: width, height: height)
             win = NSWindow(contentViewController: NSHostingController(rootView: GIFStudioView(model: model)))
-            win.title = "拾屏 · GIF 导出（\(frames.count) 帧）"
+            win.title = L10n.t("\(L10n.appName) · GIF 导出（\(frames.count) 帧）", "\(L10n.appName) · GIF Studio (\(frames.count) frames)")
             win.setContentSize(NSSize(width: 780, height: 560))
         }
 
@@ -75,7 +75,7 @@ final class MP4StudioModel {
     var beautifyBackground: BackgroundPreset = .ocean
     var markers: [StepMarker]
     var stepImages: [UUID: CGImage] = [:]
-    var guideTitle: String = "操作步骤说明"
+    var guideTitle: String = L10n.t("操作步骤说明", "Step-by-Step Guide")
     var statusMessage: String?
     var isWorking = false
     var activeTab = 0 // 0 = 裁剪与演示美化, 1 = 图文步骤稿
@@ -234,7 +234,7 @@ final class MP4StudioModel {
         editingClickID = event.id
         refreshLivePreview()
         seekToClickEvent(event)
-        statusMessage = "已在 \(MediaExporter.formatShortTime(t)) 添加手动运镜点"
+        statusMessage = L10n.t("已在 \(MediaExporter.formatShortTime(t)) 添加手动运镜点", "Added zoom point at \(MediaExporter.formatShortTime(t))")
     }
 
     func updateClickFocus(id: UUID, normalizedX: CGFloat, normalizedY: CGFloat) {
@@ -270,9 +270,19 @@ final class MP4StudioModel {
     }
 
     static func focusRegionLabel(x: CGFloat, y: CGFloat) -> String {
-        let h = x < 0.34 ? "左" : (x > 0.66 ? "右" : "中")
-        let v = y < 0.34 ? "上" : (y > 0.66 ? "下" : "中")
-        return (h == "中" && v == "中") ? "居中" : "\(h)\(v)"
+        let hIdx = x < 0.34 ? 0 : (x > 0.66 ? 2 : 1)
+        let vIdx = y < 0.34 ? 0 : (y > 0.66 ? 2 : 1)
+        switch (hIdx, vIdx) {
+        case (0, 0): return L10n.t("左上", "T-L")
+        case (1, 0): return L10n.t("中上", "T-C")
+        case (2, 0): return L10n.t("右上", "T-R")
+        case (0, 1): return L10n.t("左中", "C-L")
+        case (1, 1): return L10n.t("居中", "Center")
+        case (2, 1): return L10n.t("右中", "C-R")
+        case (0, 2): return L10n.t("左下", "B-L")
+        case (1, 2): return L10n.t("中下", "B-C")
+        default: return L10n.t("右下", "B-R")
+        }
     }
 
     var currentRenderOptions: VideoDemoRenderOptions {
@@ -294,12 +304,12 @@ final class MP4StudioModel {
             if abs(t - start) >= 0.2 {
                 cutRanges.append(VideoCutRange(startSeconds: start, endSeconds: t))
                 cutRanges.sort { $0.startSeconds < $1.startSeconds }
-                statusMessage = "已标记挖剪片段（共 \(cutRanges.count) 段）"
+                statusMessage = L10n.t("已标记挖剪片段（共 \(cutRanges.count) 段）", "Marked cut segment (\(cutRanges.count) total)")
             }
             pendingCutStart = nil
         } else {
             pendingCutStart = t
-            statusMessage = "已定挖剪起点 \(MediaExporter.formatShortTime(t))，播放到终点后再点一次确认"
+            statusMessage = L10n.t("已定挖剪起点 \(MediaExporter.formatShortTime(t))，播放到终点后再点一次确认", "Cut start set at \(MediaExporter.formatShortTime(t)); click again at end")
         }
     }
 
@@ -310,7 +320,7 @@ final class MP4StudioModel {
         cutRanges.append(VideoCutRange(startSeconds: t, endSeconds: end))
         cutRanges.sort { $0.startSeconds < $1.startSeconds }
         pendingCutStart = nil
-        statusMessage = "已挖剪 \(MediaExporter.formatShortTime(t)) – \(MediaExporter.formatShortTime(end))"
+        statusMessage = L10n.t("已挖剪 \(MediaExporter.formatShortTime(t)) – \(MediaExporter.formatShortTime(end))", "Cut \(MediaExporter.formatShortTime(t)) – \(MediaExporter.formatShortTime(end))")
     }
 
     func removeCutRange(id: UUID) {
@@ -319,7 +329,7 @@ final class MP4StudioModel {
 
     func addMarkerAtCurrentPlayback() {
         let t = max(0, CMTimeGetSeconds(player.currentTime()))
-        let marker = StepMarker(timelineSeconds: t, title: "步骤 \(markers.count + 1)")
+        let marker = StepMarker(timelineSeconds: t, title: L10n.t("步骤 \(markers.count + 1)", "Step \(markers.count + 1)"))
         markers.append(marker)
         markers.sort { $0.timelineSeconds < $1.timelineSeconds }
         extractFrame(for: marker)
@@ -358,9 +368,11 @@ final class MP4StudioModel {
     func copyMP4ToClipboard() {
         isWorking = true
         let opts = currentRenderOptions
-        statusMessage = opts.needsVideoReencode ? "正在 GPU 合成美化/运镜视频…" : "正在准备复制视频…"
+        statusMessage = opts.needsVideoReencode
+            ? L10n.t("正在 GPU 合成美化/运镜视频…", "Rendering beautified/zoomed video on GPU…")
+            : L10n.t("正在准备复制视频…", "Preparing video for clipboard…")
         let src = sourceURL
-        let fileName = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: sourceAppName) + ".mp4"
+        let fileName = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Recording-{date}-{time}"), appName: sourceAppName) + ".mp4"
         let targetURL = FileManager.default.temporaryDirectory.appending(path: fileName)
         Task {
             do {
@@ -384,12 +396,12 @@ final class MP4StudioModel {
                     pb.writeObjects([readyURL as NSURL])
                     pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
                     self.isWorking = false
-                    self.statusMessage = "已复制视频，可直接 ⌘V 发送到微信 / 飞书 / Slack"
+                    self.statusMessage = L10n.t("已复制视频，可直接 ⌘V 发送到微信 / 飞书 / Slack", "Video copied. Paste with ⌘V in Slack, WeChat, or Lark.")
                 }
             } catch {
                 await MainActor.run {
                     self.isWorking = false
-                    self.statusMessage = "复制失败：\(error.localizedDescription)"
+                    self.statusMessage = L10n.t("复制失败：\(error.localizedDescription)", "Copy failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -397,14 +409,16 @@ final class MP4StudioModel {
 
     func exportMP4() {
         let panel = NSSavePanel()
-        panel.title = "导出 MP4 录屏"
+        panel.title = L10n.t("导出 MP4 录屏", "Export MP4 Recording")
         panel.allowedContentTypes = [.mpeg4Movie]
-        panel.nameFieldStringValue = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: sourceAppName) + ".mp4"
+        panel.nameFieldStringValue = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Recording-{date}-{time}"), appName: sourceAppName) + ".mp4"
         AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let dest = panel.url else { return }
             let opts = self.currentRenderOptions
             self.isWorking = true
-            self.statusMessage = opts.needsVideoReencode ? "正在 GPU 硬件合成演示视频…" : "正在无损裁剪导出 MP4…"
+            self.statusMessage = opts.needsVideoReencode
+                ? L10n.t("正在 GPU 硬件合成演示视频…", "Rendering demo video on GPU…")
+                : L10n.t("正在无损裁剪导出 MP4…", "Exporting lossless trimmed MP4…")
             let src = self.sourceURL
             Task {
                 do {
@@ -422,12 +436,12 @@ final class MP4StudioModel {
                     }
                     await MainActor.run {
                         self.isWorking = false
-                        self.statusMessage = "已导出：\(dest.lastPathComponent)"
+                        self.statusMessage = L10n.t("已导出：\(dest.lastPathComponent)", "Exported: \(dest.lastPathComponent)")
                     }
                 } catch {
                     await MainActor.run {
                         self.isWorking = false
-                        self.statusMessage = "导出失败：\(error.localizedDescription)"
+                        self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
                     }
                 }
             }
@@ -436,7 +450,7 @@ final class MP4StudioModel {
 
     func saveToLibrary() {
         onSaveToLibrary(sourceURL, width, height, duration, thumbnail, sourceAppName)
-        statusMessage = "已存入拾屏本地资料库"
+        statusMessage = L10n.t("已存入\(L10n.appName)本地资料库", "Saved to \(L10n.appName) Library")
     }
 
     func openInRecorderApp() {
@@ -450,11 +464,13 @@ final class MP4StudioModel {
             let cfg = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.open([sourceURL], withApplicationAt: appURL, configuration: cfg) { [weak self] _, err in
                 Task { @MainActor in
-                    self?.statusMessage = err == nil ? "已移交给「拾音」打开" : "打开拾音失败：\(err!.localizedDescription)"
+                    self?.statusMessage = err == nil
+                        ? L10n.t("已移交给「拾音」打开", "Opened in Shiyin")
+                        : L10n.t("打开拾音失败：\(err!.localizedDescription)", "Failed to open Shiyin: \(err!.localizedDescription)")
                 }
             }
         } else {
-            statusMessage = "未检测到已安装的「拾音」应用，可先导出 MP4 后手动导入。"
+            statusMessage = L10n.t("未检测到已安装的「拾音」应用，可先导出 MP4 后手动导入。", "Shiyin app not found. Export MP4 first and import manually.")
         }
     }
 
@@ -464,20 +480,20 @@ final class MP4StudioModel {
             return (m, img)
         }
         guard !pairs.isEmpty else {
-            statusMessage = "请先至少添加一个带画面的步骤标记。"
+            statusMessage = L10n.t("请先至少添加一个带画面的步骤标记。", "Add at least one step marker with a frame first.")
             return
         }
         let panel = NSSavePanel()
-        panel.title = "导出图文步骤稿文件夹"
-        panel.nameFieldStringValue = ImageDocument.formatFilename(template: "图文步骤-{date}-{time}")
+        panel.title = L10n.t("导出图文步骤稿文件夹", "Export Step Guide Folder")
+        panel.nameFieldStringValue = ImageDocument.formatFilename(template: L10n.t("图文步骤-{date}-{time}", "StepGuide-{date}-{time}"))
         panel.canCreateDirectories = true
         AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let dir = panel.url else { return }
             do {
                 let mdURL = try MediaExporter.exportStepGuide(title: self.guideTitle, steps: pairs, to: dir)
-                self.statusMessage = "已导出图文步骤稿：\(mdURL.lastPathComponent)"
+                self.statusMessage = L10n.t("已导出图文步骤稿：\(mdURL.lastPathComponent)", "Exported step guide: \(mdURL.lastPathComponent)")
             } catch {
-                self.statusMessage = "导出失败：\(error.localizedDescription)"
+                self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
             }
         }
     }
@@ -489,26 +505,26 @@ private struct MP4StudioView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Picker("视图", selection: $model.activeTab) {
-                    Text("预览与首尾裁剪").tag(0)
-                    Text("图文步骤稿 (\(model.markers.count))").tag(1)
+                Picker(L10n.t("视图", "View"), selection: $model.activeTab) {
+                    Text(L10n.t("预览与首尾裁剪", "Preview & Trim")).tag(0)
+                    Text(L10n.t("图文步骤稿 (\(model.markers.count))", "Step Guide (\(model.markers.count))")).tag(1)
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 280)
+                .frame(width: 300)
 
                 Spacer()
 
                 Button {
                     model.addMarkerAtCurrentPlayback()
                 } label: {
-                    Label("在当前帧添加步骤", systemImage: "flag.badge.plus")
+                    Label(L10n.t("在当前帧添加步骤", "Add Step"), systemImage: "flag.badge.plus")
                 }
 
-                Button("在拾音中打开") { model.openInRecorderApp() }
-                Button("存入资料库") { model.saveToLibrary() }
-                Button("导出 MP4…") { model.exportMP4() }
+                Button(L10n.t("在拾音中打开", "Open in Shiyin")) { model.openInRecorderApp() }
+                Button(L10n.t("存入资料库", "Save to Library")) { model.saveToLibrary() }
+                Button(L10n.t("导出 MP4…", "Export MP4…")) { model.exportMP4() }
                     .disabled(model.isWorking)
-                AirPrimaryCTA(title: "复制视频", icon: "doc.on.doc", height: 28, compact: true) {
+                AirPrimaryCTA(title: L10n.t("复制视频", "Copy Video"), icon: "doc.on.doc", height: 28, compact: true) {
                     model.copyMP4ToClipboard()
                 }
                 .keyboardShortcut("c", modifiers: .command)
@@ -530,7 +546,7 @@ private struct MP4StudioView: View {
             Divider()
 
             HStack {
-                Text("\(model.width) × \(model.height) px · 总时长 \(MediaExporter.formatShortTime(model.duration))")
+                Text(L10n.t("\(model.width) × \(model.height) px · 总时长 \(MediaExporter.formatShortTime(model.duration))", "\(model.width) × \(model.height) px · Duration \(MediaExporter.formatShortTime(model.duration))"))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 if let msg = model.statusMessage {
@@ -541,7 +557,7 @@ private struct MP4StudioView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
         }
-        .frame(minWidth: 820, minHeight: 540)
+        .frame(minWidth: 860, minHeight: 540)
         .onDisappear { model.teardownPlaybackObserver() }
     }
 
@@ -556,23 +572,23 @@ private struct MP4StudioView: View {
                     .onAppear { model.ensurePlaybackObserver() }
                     .onDisappear { model.player.pause() }
 
-                AirInspectorSection(title: "首尾裁剪与中间挖剪", icon: "scissors") {
+                AirInspectorSection(title: L10n.t("首尾裁剪与中间挖剪", "Trim & Mid-Cut"), icon: "scissors") {
                     let canTrim = model.duration >= 0.4
                     let maxStart = max(0.05, model.trimEnd - 0.1)
                     let minEnd = min(model.trimStart + 0.1, max(0.1, model.duration - 0.05))
                     VStack(spacing: 8) {
                         HStack {
-                            Text("起点 \(MediaExporter.formatShortTime(model.trimStart))")
+                            Text(L10n.t("起点 \(MediaExporter.formatShortTime(model.trimStart))", "Start \(MediaExporter.formatShortTime(model.trimStart))"))
                                 .font(.caption.monospacedDigit())
-                                .frame(width: 78, alignment: .leading)
+                                .frame(width: 84, alignment: .leading)
                             Slider(value: $model.trimStart, in: 0...maxStart)
                                 .disabled(!canTrim)
                                 .onChange(of: model.trimStart) { _, val in
                                     model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
                                 }
-                            Text("终点 \(MediaExporter.formatShortTime(model.trimEnd))")
+                            Text(L10n.t("终点 \(MediaExporter.formatShortTime(model.trimEnd))", "End \(MediaExporter.formatShortTime(model.trimEnd))"))
                                 .font(.caption.monospacedDigit())
-                                .frame(width: 78, alignment: .leading)
+                                .frame(width: 84, alignment: .leading)
                             Slider(value: $model.trimEnd, in: minEnd...max(minEnd + 0.05, model.duration))
                                 .disabled(!canTrim)
                                 .onChange(of: model.trimEnd) { _, val in
@@ -584,11 +600,16 @@ private struct MP4StudioView: View {
                             Button {
                                 model.markCutPointAtPlayhead()
                             } label: {
-                                Label(model.pendingCutStart == nil ? "标记挖剪起点" : "设为挖剪终点", systemImage: "scissors")
+                                Label(
+                                    model.pendingCutStart == nil
+                                        ? L10n.t("标记挖剪起点", "Mark Cut Start")
+                                        : L10n.t("设为挖剪终点", "Set Cut End"),
+                                    systemImage: "scissors"
+                                )
                             }
                             .controlSize(.small)
 
-                            Button("快删当前 2 秒卡壳") {
+                            Button(L10n.t("快删当前 2 秒卡壳", "Quick Cut 2s")) {
                                 model.cutTwoSecondsAtPlayhead()
                             }
                             .controlSize(.small)
@@ -599,7 +620,7 @@ private struct MP4StudioView: View {
                                 HStack(spacing: 6) {
                                     ForEach(model.cutRanges) { cut in
                                         HStack(spacing: 4) {
-                                            Text("删 \(MediaExporter.formatShortTime(cut.startSeconds))–\(MediaExporter.formatShortTime(cut.endSeconds))")
+                                            Text(L10n.t("删 \(MediaExporter.formatShortTime(cut.startSeconds))–\(MediaExporter.formatShortTime(cut.endSeconds))", "Cut \(MediaExporter.formatShortTime(cut.startSeconds))–\(MediaExporter.formatShortTime(cut.endSeconds))"))
                                                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                                             Button {
                                                 model.removeCutRange(id: cut.id)
@@ -626,9 +647,9 @@ private struct MP4StudioView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    AirInspectorSection(title: "自动运镜（点击平滑放大）", icon: "scope") {
+                    AirInspectorSection(title: L10n.t("自动运镜（点击平滑放大）", "Auto-Zoom (Smooth Click Zoom)"), icon: "scope") {
                         HStack {
-                            Toggle("启用自动放大（实时预览）", isOn: $model.autoZoomEnabled)
+                            Toggle(L10n.t("启用自动放大（实时预览）", "Enable Auto-Zoom (Live)"), isOn: $model.autoZoomEnabled)
                                 .toggleStyle(.switch)
                                 .controlSize(.small)
                                 .disabled(model.clickEvents.isEmpty)
@@ -639,30 +660,30 @@ private struct MP4StudioView: View {
                             Button {
                                 model.addZoomPointAtCurrentPlayback()
                             } label: {
-                                Label("加点", systemImage: "plus.circle")
+                                Label(L10n.t("加点", "Add"), systemImage: "plus.circle")
                                     .font(.system(size: 11, weight: .medium))
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(AirTheme.glacialBlue)
-                            .help("在当前播放位置手动添加一个运镜放大点")
+                            .help(L10n.t("在当前播放位置手动添加一个运镜放大点", "Add a manual zoom point at the current playhead"))
                         }
 
                         if model.clickEvents.isEmpty {
-                            Text("本次录制未捕获区域内鼠标点击，可点右上角「加点」在当前帧手动添加运镜焦点。")
+                            Text(L10n.t("本次录制未捕获区域内鼠标点击，可点右上角「加点」在当前帧手动添加运镜焦点。", "No clicks captured in this region. Click Add above to insert a manual zoom point."))
                                 .font(AirType.caption)
                                 .foregroundStyle(.secondary)
                         } else {
                             HStack(spacing: 6) {
-                                Text("已启用 \(model.enabledClickCount) / \(model.clickEvents.count) 个运镜点")
+                                Text(L10n.t("已启用 \(model.enabledClickCount) / \(model.clickEvents.count) 个运镜点", "\(model.enabledClickCount) / \(model.clickEvents.count) zoom points active"))
                                     .font(AirType.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                Button("全选") { model.setAllClickEvents(enabled: true) }
+                                Button(L10n.t("全选", "All")) { model.setAllClickEvents(enabled: true) }
                                     .font(.system(size: 10.5))
                                     .buttonStyle(.plain)
                                     .foregroundStyle(AirTheme.glacialBlue)
                                 Text("·").font(.caption2).foregroundStyle(.tertiary)
-                                Button("全关") { model.setAllClickEvents(enabled: false) }
+                                Button(L10n.t("全关", "None")) { model.setAllClickEvents(enabled: false) }
                                     .font(.system(size: 10.5))
                                     .buttonStyle(.plain)
                                     .foregroundStyle(.secondary)
@@ -670,7 +691,7 @@ private struct MP4StudioView: View {
                         }
 
                         if model.autoZoomEnabled && !model.clickEvents.isEmpty {
-                            Picker("默认放大倍率", selection: $model.autoZoomScale) {
+                            Picker(L10n.t("默认放大倍率", "Default Zoom Scale"), selection: $model.autoZoomScale) {
                                 Text("1.5×").tag(1.5)
                                 Text("1.65×").tag(1.65)
                                 Text("2.0×").tag(2.0)
@@ -688,8 +709,8 @@ private struct MP4StudioView: View {
                         }
                     }
 
-                    AirInspectorSection(title: "演示美化背景与圆角", icon: "sparkles.rectangle.stack") {
-                        Toggle("启用渐变背景与圆角留白", isOn: $model.beautifyEnabled)
+                    AirInspectorSection(title: L10n.t("演示美化背景与圆角", "Beautify Background & Corners"), icon: "sparkles.rectangle.stack") {
+                        Toggle(L10n.t("启用渐变背景与圆角留白", "Gradient Background & Padding"), isOn: $model.beautifyEnabled)
                             .toggleStyle(.switch)
                             .controlSize(.small)
                             .onChange(of: model.beautifyEnabled) { _, _ in
@@ -715,6 +736,7 @@ private struct MP4StudioView: View {
                                             Text(preset.title)
                                                 .font(.system(size: 10.5, weight: active ? .semibold : .regular))
                                                 .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
+                                                .lineLimit(1)
                                         }
                                     }
                                     .buttonStyle(AirPressButtonStyle())
@@ -724,14 +746,14 @@ private struct MP4StudioView: View {
                     }
 
                     Text(model.currentRenderOptions.needsVideoReencode
-                         ? "实时预览与导出共享同一 GPU 管线，所见即所得；播放时自动跳过已挖剪片段。"
-                         : "未启用画面增强：导出与复制走无损 Passthrough，秒级完成。")
+                         ? L10n.t("实时预览与导出共享同一 GPU 管线，所见即所得；播放时自动跳过已挖剪片段。", "Preview and export share the same GPU pipeline; cut ranges are skipped during playback.")
+                         : L10n.t("未启用画面增强：导出与复制走无损 Passthrough，秒级完成。", "No enhancements enabled: export & copy use fast lossless passthrough."))
                         .font(AirType.caption)
                         .foregroundStyle(.secondary)
                 }
                 .padding(14)
             }
-            .frame(width: 286)
+            .frame(width: 300)
             .background(.regularMaterial)
         }
     }
@@ -749,7 +771,9 @@ private struct MP4StudioView: View {
                         .foregroundStyle(click.isEnabled ? AirTheme.glacialBlue : .secondary)
                 }
                 .buttonStyle(.plain)
-                .help(click.isEnabled ? "点击暂时关闭此运镜点" : "点击启用此运镜点")
+                .help(click.isEnabled
+                      ? L10n.t("点击暂时关闭此运镜点", "Click to disable this zoom point")
+                      : L10n.t("点击启用此运镜点", "Click to enable this zoom point"))
 
                 Button {
                     model.seekToClickEvent(click)
@@ -774,7 +798,7 @@ private struct MP4StudioView: View {
                 }
                 .buttonStyle(.plain)
                 .opacity(click.isEnabled ? 1.0 : 0.45)
-                .help("跳转到此运镜点实时预览")
+                .help(L10n.t("跳转到此运镜点实时预览", "Jump to this zoom point for live preview"))
 
                 Button {
                     withAnimation(AirTheme.quickSpring) {
@@ -788,7 +812,7 @@ private struct MP4StudioView: View {
                         .frame(width: 20, height: 20)
                 }
                 .buttonStyle(.plain)
-                .help("微调此运镜点的焦点区域、倍率与时长")
+                .help(L10n.t("微调此运镜点的焦点区域、倍率与时长", "Fine-tune focus area, zoom scale, and hold duration"))
 
                 Button {
                     model.removeClickEvent(id: click.id)
@@ -799,20 +823,20 @@ private struct MP4StudioView: View {
                         .frame(width: 18, height: 18)
                 }
                 .buttonStyle(.plain)
-                .help("删除此点击运镜点")
+                .help(L10n.t("删除此点击运镜点", "Remove this zoom point"))
             }
 
             if isEditing {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 6) {
-                        Text("时刻").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Text(L10n.t("时刻", "Time")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                         Button("-0.5s") { model.nudgeClickTimestamp(id: click.id, delta: -0.5) }
                             .controlSize(.mini)
                         Button("+0.5s") { model.nudgeClickTimestamp(id: click.id, delta: 0.5) }
                             .controlSize(.mini)
                         Spacer()
-                        Text("停留").font(.system(size: 10.5)).foregroundStyle(.secondary)
-                        ForEach([(0.7, "短"), (1.15, "中"), (2.1, "长")], id: \.0) { dur, title in
+                        Text(L10n.t("停留", "Hold")).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        ForEach([(0.7, L10n.t("短", "Short")), (1.15, L10n.t("中", "Med")), (2.1, L10n.t("长", "Long"))], id: \.0) { dur, title in
                             let sel = abs(click.holdDuration - dur) < 0.2
                             Button(title) {
                                 model.updateClickHoldDuration(id: click.id, holdDuration: dur)
@@ -826,8 +850,8 @@ private struct MP4StudioView: View {
                     }
 
                     HStack(spacing: 5) {
-                        Text("倍率").font(.system(size: 10.5)).foregroundStyle(.secondary)
-                        ForEach([(nil as CGFloat?, "全局"), (1.4, "1.4×"), (1.7, "1.7×"), (2.1, "2.1×")], id: \.1) { val, title in
+                        Text(L10n.t("倍率", "Zoom")).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        ForEach([(nil as CGFloat?, L10n.t("全局", "Auto")), (1.4, "1.4×"), (1.7, "1.7×"), (2.1, "2.1×")], id: \.1) { val, title in
                             let sel = (val == nil && click.customScale == nil)
                                 || (val != nil && click.customScale != nil && abs(val! - click.customScale!) < 0.06)
                             Button(title) {
@@ -842,7 +866,7 @@ private struct MP4StudioView: View {
                     }
 
                     HStack(spacing: 8) {
-                        Text("焦点位置").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Text(L10n.t("焦点位置", "Focus")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                         let anchors: [CGFloat] = [0.2, 0.5, 0.8]
                         VStack(spacing: 3) {
                             ForEach(anchors, id: \.self) { ay in
@@ -879,9 +903,9 @@ private struct MP4StudioView: View {
     private var stepGuideTab: some View {
         VStack(spacing: 10) {
             HStack {
-                TextField("步骤稿标题", text: $model.guideTitle)
+                TextField(L10n.t("步骤稿标题", "Step Guide Title"), text: $model.guideTitle)
                     .textFieldStyle(.roundedBorder)
-                Button("导出 Markdown 图文步骤包…") {
+                Button(L10n.t("导出 Markdown 图文步骤包…", "Export Markdown Step Guide…")) {
                     model.exportStepGuideFolder()
                 }
                 .buttonStyle(.borderedProminent)
@@ -892,9 +916,9 @@ private struct MP4StudioView: View {
 
             if model.markers.isEmpty {
                 ContentUnavailableView(
-                    "暂无步骤标记",
+                    L10n.t("暂无步骤标记", "No Step Markers Yet"),
                     systemImage: "flag",
-                    description: Text("录制时按 ⌥⇧M 打标，或在上方播放视频到关键画面后点「在当前帧添加步骤」。")
+                    description: Text(L10n.t("录制时按 ⌥⇧M 打标，或在上方播放视频到关键画面后点「在当前帧添加步骤」。", "Press ⌥⇧M while recording, or scrub to a key frame and click Add Step above."))
                 )
             } else {
                 List {
@@ -914,7 +938,7 @@ private struct MP4StudioView: View {
 
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
-                                    TextField("步骤标题", text: $marker.title)
+                                    TextField(L10n.t("步骤标题", "Step Title"), text: $marker.title)
                                         .textFieldStyle(.roundedBorder)
                                     Text(MediaExporter.formatShortTime(marker.effectiveTimeSeconds))
                                         .font(.caption.monospacedDigit())
@@ -924,12 +948,12 @@ private struct MP4StudioView: View {
                                     } label: { Image(systemName: "trash") }
                                     .buttonStyle(.plain)
                                 }
-                                TextField("补充说明（可选）", text: $marker.note)
+                                TextField(L10n.t("补充说明（可选）", "Notes (optional)"), text: $marker.note)
                                     .textFieldStyle(.roundedBorder)
                                 HStack {
-                                    Text(String(format: "帧微调 %+.1fs", marker.frameOffsetSeconds))
+                                    Text(String(format: L10n.t("帧微调 %+.1fs", "Offset %+.1fs"), marker.frameOffsetSeconds))
                                         .font(.caption2.monospacedDigit())
-                                        .frame(width: 84, alignment: .leading)
+                                        .frame(width: 88, alignment: .leading)
                                     Slider(
                                         value: Binding(
                                             get: { marker.frameOffsetSeconds },
@@ -1009,10 +1033,10 @@ final class GIFStudioModel {
         let slice = selectedFrames
         guard !slice.isEmpty else { return }
         isExporting = true
-        statusMessage = "正在编码 GIF 以便复制…"
+        statusMessage = L10n.t("正在编码 GIF 以便复制…", "Encoding GIF for clipboard…")
         let maxEdge = maxLongEdge
         let loop = loopForever ? 0 : 1
-        let fileName = ImageDocument.formatFilename(template: "拾屏动图-{date}-{time}") + ".gif"
+        let fileName = ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}")) + ".gif"
         let tempURL = FileManager.default.temporaryDirectory.appending(path: fileName)
         Task.detached(priority: .userInitiated) {
             do {
@@ -1026,12 +1050,12 @@ final class GIFStudioModel {
                     pb.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier))
                     pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
                     self.isExporting = false
-                    self.statusMessage = "已复制 GIF（\(sizeStr)），可直接 ⌘V 发送"
+                    self.statusMessage = L10n.t("已复制 GIF（\(sizeStr)），可直接 ⌘V 发送", "Copied GIF (\(sizeStr)). Paste with ⌘V.")
                 }
             } catch {
                 await MainActor.run {
                     self.isExporting = false
-                    self.statusMessage = "复制失败：\(error.localizedDescription)"
+                    self.statusMessage = L10n.t("复制失败：\(error.localizedDescription)", "Copy failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -1041,13 +1065,13 @@ final class GIFStudioModel {
         let slice = selectedFrames
         guard !slice.isEmpty else { return }
         let panel = NSSavePanel()
-        panel.title = "导出 GIF 动图"
+        panel.title = L10n.t("导出 GIF 动图", "Export GIF Animation")
         panel.allowedContentTypes = [.gif]
-        panel.nameFieldStringValue = ImageDocument.formatFilename(template: "拾屏动图-{date}-{time}") + ".gif"
+        panel.nameFieldStringValue = ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}")) + ".gif"
         AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let url = panel.url else { return }
             self.isExporting = true
-            self.statusMessage = "正在用 ImageIO 编码 GIF…"
+            self.statusMessage = L10n.t("正在用 ImageIO 编码 GIF…", "Encoding GIF via ImageIO…")
             let maxEdge = self.maxLongEdge
             let loop = self.loopForever ? 0 : 1
             Task.detached(priority: .userInitiated) {
@@ -1057,12 +1081,12 @@ final class GIFStudioModel {
                     let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
                     await MainActor.run {
                         self.isExporting = false
-                        self.statusMessage = "已导出 \(url.lastPathComponent)（\(sizeStr)）"
+                        self.statusMessage = L10n.t("已导出 \(url.lastPathComponent)（\(sizeStr)）", "Exported \(url.lastPathComponent) (\(sizeStr))")
                     }
                 } catch {
                     await MainActor.run {
                         self.isExporting = false
-                        self.statusMessage = "导出失败：\(error.localizedDescription)"
+                        self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
                     }
                 }
             }
@@ -1083,11 +1107,11 @@ private struct GIFStudioView: View {
                     .background(Color.black.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
             }
 
-            GroupBox("GIF 范围与参数（已选 \(model.selectedFrames.count) / \(model.frames.count) 帧）") {
+            GroupBox(L10n.t("GIF 范围与参数（已选 \(model.selectedFrames.count) / \(model.frames.count) 帧）", "GIF Range & Options (\(model.selectedFrames.count) / \(model.frames.count) frames)")) {
                 VStack(spacing: 8) {
                     if model.frames.count > 1 {
                         HStack {
-                            Text("起始帧 \(model.startIndex + 1)").font(.caption.monospacedDigit()).frame(width: 78, alignment: .leading)
+                            Text(L10n.t("起始帧 \(model.startIndex + 1)", "Start #\(model.startIndex + 1)")).font(.caption.monospacedDigit()).frame(width: 78, alignment: .leading)
                             Slider(value: Binding(
                                 get: { Double(model.startIndex) },
                                 set: {
@@ -1097,7 +1121,7 @@ private struct GIFStudioView: View {
                             ), in: 0...Double(model.frames.count - 1), step: 1)
                         }
                         HStack {
-                            Text("结束帧 \(model.endIndex + 1)").font(.caption.monospacedDigit()).frame(width: 78, alignment: .leading)
+                            Text(L10n.t("结束帧 \(model.endIndex + 1)", "End #\(model.endIndex + 1)")).font(.caption.monospacedDigit()).frame(width: 78, alignment: .leading)
                             Slider(value: Binding(
                                 get: { Double(model.endIndex) },
                                 set: {
@@ -1109,14 +1133,14 @@ private struct GIFStudioView: View {
                     }
 
                     HStack(spacing: 16) {
-                        Picker("最大长边", selection: $model.maxLongEdge) {
+                        Picker(L10n.t("最大长边", "Max Edge"), selection: $model.maxLongEdge) {
                             Text("640 px").tag(640)
                             Text("800 px").tag(800)
                             Text("960 px").tag(960)
                         }
-                        .frame(width: 190)
+                        .frame(width: 200)
 
-                        Toggle("无限循环", isOn: $model.loopForever)
+                        Toggle(L10n.t("无限循环", "Loop Forever"), isOn: $model.loopForever)
                         Spacer()
                     }
                 }
@@ -1128,9 +1152,9 @@ private struct GIFStudioView: View {
                     Text(msg).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("导出 GIF…") { model.exportGIF() }
+                Button(L10n.t("导出 GIF…", "Export GIF…")) { model.exportGIF() }
                     .disabled(model.isExporting)
-                AirPrimaryCTA(title: "复制 GIF", icon: "doc.on.doc", height: 28, compact: true) {
+                AirPrimaryCTA(title: L10n.t("复制 GIF", "Copy GIF"), icon: "doc.on.doc", height: 28, compact: true) {
                     model.copyGIFToClipboard()
                 }
                 .keyboardShortcut("c", modifiers: .command)

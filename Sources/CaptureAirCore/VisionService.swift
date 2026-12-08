@@ -13,10 +13,10 @@ public enum OCRReadingMode: String, CaseIterable, Codable, Sendable, Identifiabl
 
     public var title: String {
         switch self {
-        case .standard: "标准阅读"
-        case .codeIndent: "代码缩进"
-        case .tableMarkdown: "Markdown 表格"
-        case .tableTSV: "TSV 表格"
+        case .standard: L10n.t("标准阅读", "Standard")
+        case .codeIndent: L10n.t("代码缩进", "Code Indent")
+        case .tableMarkdown: L10n.t("Markdown 表格", "Markdown Table")
+        case .tableTSV: L10n.t("TSV 表格", "TSV Table")
         }
     }
 }
@@ -72,6 +72,15 @@ public struct RedactionSuggestion: Identifiable, Sendable, Equatable {
         case phone = "手机号"
         case secret = "密钥 / Token"
         case idNumber = "证件号"
+
+        public var title: String {
+            switch self {
+            case .email: L10n.t("邮箱", "Email")
+            case .phone: L10n.t("手机号", "Phone")
+            case .secret: L10n.t("密钥 / Token", "Secret / Token")
+            case .idNumber: L10n.t("证件号", "ID Number")
+            }
+        }
     }
 
     public let id: UUID

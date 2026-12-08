@@ -294,7 +294,7 @@ extension AirTheme {
         }
         if let yesterday = cal.date(byAdding: .day, value: -1, to: reference),
            cal.isDate(date, inSameDayAs: yesterday) {
-            return "昨天 " + timeOnlyFormatter.string(from: date)
+            return L10n.t("昨天 ", "Yesterday ") + timeOnlyFormatter.string(from: date)
         }
         if cal.component(.year, from: date) == cal.component(.year, from: reference) {
             return monthDayTimeFormatter.string(from: date)
@@ -512,7 +512,7 @@ struct AirPanelDragGrip: View {
                 .allowsHitTesting(false)
         }
         .frame(width: 20, height: height)
-        .help("拖动移动控制条（双击折叠/展开）")
+        .help(L10n.t("拖动移动控制条（双击折叠/展开）", "Drag to move bar (double-click to collapse/expand)"))
     }
 }
 

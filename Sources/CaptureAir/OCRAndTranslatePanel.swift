@@ -18,7 +18,7 @@ enum TranslateTargetLanguage: String, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .simplifiedChinese: "简体中文"
+        case .simplifiedChinese: L10n.t("简体中文", "简体中文")
         case .english: "English"
         case .japanese: "日本語"
         case .korean: "한국어"
@@ -45,8 +45,8 @@ enum TranslateSourceLanguage: String, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .auto: "自动检测"
-        case .simplifiedChinese: "简体中文"
+        case .auto: L10n.t("自动检测", "Auto")
+        case .simplifiedChinese: L10n.t("简体中文", "简体中文")
         case .english: "English"
         case .japanese: "日本語"
         case .korean: "한국어"
@@ -116,7 +116,7 @@ final class OCRPanelState {
                 for: trimmed,
                 targetIdentifier: targetLanguage.rawValue
             ) else {
-                translateStatus = "原文仅包含数字或符号，无需翻译"
+                translateStatus = L10n.t("原文仅包含数字或符号，无需翻译", "Source text contains only numbers or symbols.")
                 return
             }
             resolvedSourceID = detected
@@ -126,11 +126,11 @@ final class OCRPanelState {
 
         if LanguageDetector.canonicalCode(for: resolvedSourceID)
             == LanguageDetector.canonicalCode(for: targetLanguage.rawValue) {
-            translateStatus = "原文与目标语言（\(targetLanguage.label)）相同，请切换目标语言或手动选择源语言"
+            translateStatus = L10n.t("原文与目标语言（\(targetLanguage.label)）相同，请切换目标语言或手动选择源语言", "Source and target (\(targetLanguage.label)) are identical. Pick another target or choose source manually.")
             return
         }
 
-        translateStatus = "正在准备本机翻译…"
+        translateStatus = L10n.t("正在准备本机翻译…", "Preparing on-device translation…")
         translationRequest = OCRTranslationRequest(
             sourceIdentifier: resolvedSourceID,
             target: targetLanguage,
@@ -156,7 +156,7 @@ final class OCRPanelController {
         state.isLoading = true
         state.isTranslating = false
         state.translationRequest = nil
-        showWindow(title: "识别与翻译")
+        showWindow(title: L10n.t("识别与翻译", "OCR & Translate"))
 
         currentTask = Task { [weak self] in
             let outcome = await Task.detached(priority: .userInitiated) {
@@ -170,7 +170,7 @@ final class OCRPanelController {
                 if !text.isEmpty { onRecognized?(text) }
             case .failure(let err):
                 self.state.isLoading = false
-                self.state.errorMessage = "识别失败：\(err.localizedDescription)"
+                self.state.errorMessage = L10n.t("识别失败：\(err.localizedDescription)", "Recognition failed: \(err.localizedDescription)")
             }
         }
     }
@@ -186,7 +186,7 @@ final class OCRPanelController {
         state.isLoading = false
         state.isTranslating = false
         state.translationRequest = nil
-        showWindow(title: "快捷翻译")
+        showWindow(title: L10n.t("快捷翻译", "Quick Translate"))
     }
 
     private func showWindow(title: String) {
@@ -225,7 +225,7 @@ private struct OCRAndTranslateView: View {
     private var headerBar: some View {
         HStack(spacing: 10) {
             if state.result != nil {
-                Picker("模式", selection: Binding(
+                Picker(L10n.t("模式", "Mode"), selection: Binding(
                     get: { state.readingMode },
                     set: { state.switchReadingMode($0) }
                 )) {
@@ -234,38 +234,38 @@ private struct OCRAndTranslateView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 142)
+                .frame(width: 148)
             }
 
             HStack(spacing: 6) {
-                Picker("源语言", selection: $state.sourceLanguage) {
+                Picker(L10n.t("源语言", "Source Language"), selection: $state.sourceLanguage) {
                     ForEach(TranslateSourceLanguage.allCases) { lang in
                         Text(lang.label).tag(lang)
                     }
                 }
                 .labelsHidden()
                 .frame(width: 92)
-                .help("源语言（默认自动检测；遇混合文本可手动指定）")
+                .help(L10n.t("源语言（默认自动检测；遇混合文本可手动指定）", "Source language (Auto by default; set manually for mixed text)"))
 
                 Image(systemName: "arrow.right")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(.secondary)
 
-                Picker("译为", selection: $state.targetLanguage) {
+                Picker(L10n.t("译为", "Target Language"), selection: $state.targetLanguage) {
                     ForEach(TranslateTargetLanguage.allCases) { lang in
                         Text(lang.label).tag(lang)
                     }
                 }
                 .labelsHidden()
                 .frame(width: 92)
-                .help("目标语言")
+                .help(L10n.t("目标语言", "Target language"))
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
             .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             AirPrimaryCTA(
-                title: state.isTranslating ? "翻译中…" : "本机翻译",
+                title: state.isTranslating ? L10n.t("翻译中…", "Translating…") : L10n.t("本机翻译", "Translate"),
                 icon: "translate",
                 height: 28,
                 compact: true
@@ -291,9 +291,9 @@ private struct OCRAndTranslateView: View {
             }
 
             Button {
-                copyToClipboard(state.editableText, hint: "已复制原文")
+                copyToClipboard(state.editableText, hint: L10n.t("已复制原文", "Copied"))
             } label: {
-                Label("复制全文", systemImage: "doc.on.doc")
+                Label(L10n.t("复制全文", "Copy Text"), systemImage: "doc.on.doc")
                     .font(AirType.control)
                     .padding(.horizontal, 9)
                     .frame(height: 28)
@@ -305,7 +305,7 @@ private struct OCRAndTranslateView: View {
             Button {
                 saveTXT(state.editableText)
             } label: {
-                Label("导出 TXT", systemImage: "square.and.arrow.down")
+                Label(L10n.t("导出 TXT", "Export TXT"), systemImage: "square.and.arrow.down")
                     .font(AirType.control)
                     .padding(.horizontal, 9)
                     .frame(height: 28)
@@ -324,7 +324,7 @@ private struct OCRAndTranslateView: View {
             if let image = state.previewImage {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Label("截图预览", systemImage: "photo")
+                        Label(L10n.t("截图预览", "Capture Preview"), systemImage: "photo")
                             .font(AirType.captionMedium)
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -355,21 +355,21 @@ private struct OCRAndTranslateView: View {
                 if state.isLoading {
                     VStack(spacing: 10) {
                         ProgressView()
-                        Text("正在本地识别文字与二维码…")
+                        Text(L10n.t("正在本地识别文字与二维码…", "Recognizing text & QR codes on device…"))
                             .font(AirType.control)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let error = state.errorMessage {
-                    ContentUnavailableView("识别异常", systemImage: "exclamationmark.triangle", description: Text(error))
+                    ContentUnavailableView(L10n.t("识别异常", "Recognition Error"), systemImage: "exclamationmark.triangle", description: Text(error))
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Label("识别结果 / 原文", systemImage: "doc.text")
+                            Label(L10n.t("识别结果 / 原文", "Recognized Text / Source"), systemImage: "doc.text")
                                 .font(AirType.sectionTitle)
                             Spacer()
                             if let count = state.result?.blocks.count {
-                                Text("\(count) 个文本块")
+                                Text(L10n.t("\(count) 个文本块", "\(count) \(count == 1 ? "block" : "blocks")"))
                                     .font(AirType.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 8)
@@ -391,7 +391,7 @@ private struct OCRAndTranslateView: View {
                     if !state.translatedText.isEmpty || state.translateStatus != nil {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Label("本机译文（\(state.targetLanguage.label)）", systemImage: "character.book.closed")
+                                Label(L10n.t("本机译文（\(state.targetLanguage.label)）", "Translation (\(state.targetLanguage.label))"), systemImage: "character.book.closed")
                                     .font(AirType.sectionTitle)
                                     .foregroundStyle(AirTheme.glacialBlue)
                                 Spacer()
@@ -399,8 +399,8 @@ private struct OCRAndTranslateView: View {
                                     Text(status).font(AirType.caption).foregroundStyle(.secondary)
                                 }
                                 if !state.translatedText.isEmpty {
-                                    Button("复制译文") {
-                                        copyToClipboard(state.translatedText, hint: "已复制译文")
+                                    Button(L10n.t("复制译文", "Copy Translation")) {
+                                        copyToClipboard(state.translatedText, hint: L10n.t("已复制译文", "Copied translation"))
                                     }
                                     .buttonStyle(.link)
                                     .font(AirType.captionMedium)
@@ -427,7 +427,7 @@ private struct OCRAndTranslateView: View {
 
     private func barcodesSection(_ barcodes: [DetectedBarcode]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("识别到 \(barcodes.count) 个二维码 / 条码", systemImage: "qrcode")
+            Label(L10n.t("识别到 \(barcodes.count) 个二维码 / 条码", "Found \(barcodes.count) QR / Barcode(s)"), systemImage: "qrcode")
                 .font(.caption.weight(.semibold))
             ForEach(barcodes) { code in
                 HStack(spacing: 6) {
@@ -436,17 +436,17 @@ private struct OCRAndTranslateView: View {
                         .lineLimit(2)
                         .textSelection(.enabled)
                     Spacer()
-                    Button("复制") {
-                        copyToClipboard(code.payload, hint: "已复制码内容")
+                    Button(L10n.t("复制", "Copy")) {
+                        copyToClipboard(code.payload, hint: L10n.t("已复制码内容", "Copied payload"))
                     }
                     .controlSize(.small)
                     if let url = code.webURL {
-                        Button("打开链接") {
+                        Button(L10n.t("打开链接", "Open Link")) {
                             confirmAndOpen(url: url)
                         }
                         .controlSize(.small)
                     } else if let scheme = code.nonWebURLScheme {
-                        Text("非网页协议 (\(scheme))")
+                        Text(L10n.t("非网页协议 (\(scheme))", "Non-web scheme (\(scheme))"))
                             .font(AirType.caption)
                             .foregroundStyle(.orange)
                     }
@@ -465,10 +465,10 @@ private struct OCRAndTranslateView: View {
 
     private func confirmAndOpen(url: URL) {
         let alert = NSAlert()
-        alert.messageText = "确认打开二维码链接？"
+        alert.messageText = L10n.t("确认打开二维码链接？", "Open QR Code Link?")
         alert.informativeText = url.absoluteString
-        alert.addButton(withTitle: "在浏览器打开")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L10n.t("在浏览器打开", "Open in Browser"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
         if AirTheme.runAlert(alert) == .alertFirstButtonReturn {
             NSWorkspace.shared.open(url)
         }
@@ -476,9 +476,9 @@ private struct OCRAndTranslateView: View {
 
     private func saveTXT(_ text: String) {
         let panel = NSSavePanel()
-        panel.title = "导出识别文本"
+        panel.title = L10n.t("导出识别文本", "Export Recognized Text")
         panel.allowedContentTypes = [.plainText]
-        panel.nameFieldStringValue = "拾屏识别文本.txt"
+        panel.nameFieldStringValue = L10n.t("拾屏识别文本.txt", "CaptureAir-OCR.txt")
         AirTheme.presentDialog(panel) { res in
             guard res == .OK, let url = panel.url else { return }
             try? Data(text.utf8).write(to: url, options: .atomic)
@@ -496,7 +496,7 @@ private struct NativeTranslationModifier: ViewModifier {
         } else {
             content.onChange(of: state.translationRequest) { _, newReq in
                 if newReq != nil {
-                    state.translateStatus = "本机翻译需要 macOS 15 或更高版本，请先复制原文。"
+                    state.translateStatus = L10n.t("本机翻译需要 macOS 15 或更高版本，请先复制原文。", "On-device translation requires macOS 15 or later.")
                 }
             }
         }
@@ -531,7 +531,7 @@ private struct MacOS15TranslationRunner: ViewModifier {
                 guard let req = await MainActor.run(body: { activeRequest }) else { return }
                 await MainActor.run {
                     state.isTranslating = true
-                    state.translateStatus = "正在本机翻译…"
+                    state.translateStatus = L10n.t("正在本机翻译…", "Translating on device…")
                 }
                 do {
                     try await session.prepareTranslation()
@@ -565,7 +565,7 @@ private struct MacOS15TranslationRunner: ViewModifier {
                     await MainActor.run {
                         state.translatedText = joined
                         state.isTranslating = false
-                        state.translateStatus = "已完成（本机离线）"
+                        state.translateStatus = L10n.t("已完成（本机离线）", "Done (on-device)")
                     }
                 } catch is CancellationError {
                     await MainActor.run { state.isTranslating = false }
@@ -597,15 +597,15 @@ private struct MacOS15TranslationRunner: ViewModifier {
         if TranslationError.unsupportedLanguagePairing ~= error
             || TranslationError.unsupportedSourceLanguage ~= error
             || TranslationError.unsupportedTargetLanguage ~= error {
-            return "当前 macOS 暂不支持该语言对的离线翻译"
+            return L10n.t("当前 macOS 暂不支持该语言对的离线翻译", "Offline translation is not supported for this language pair on macOS.")
         }
         if TranslationError.unableToIdentifyLanguage ~= error {
-            return "未能自动识别原文语言，请手动选择「源语言」后重试"
+            return L10n.t("未能自动识别原文语言，请手动选择「源语言」后重试", "Could not detect source language. Select a source language and try again.")
         }
         if #available(macOS 26.0, *), TranslationError.notInstalled ~= error {
-            return "尚未下载离线语言包，请在系统弹窗中确认下载后重试"
+            return L10n.t("尚未下载离线语言包，请在系统弹窗中确认下载后重试", "Offline language pack not downloaded. Approve the download prompt and try again.")
         }
-        return "无法翻译当前片段，请尝试手动选择「源语言」或检查离线语言包（\(error.localizedDescription)）"
+        return L10n.t("无法翻译当前片段，请尝试手动选择「源语言」或检查离线语言包（\(error.localizedDescription)）", "Unable to translate. Try selecting a source language or checking offline language packs (\(error.localizedDescription)).")
     }
 }
 #endif

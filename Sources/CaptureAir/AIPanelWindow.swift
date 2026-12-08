@@ -63,7 +63,7 @@ final class AIPanelModel {
     func extractOCRForTextMode() {
         guard let image = sourceImage, !isExtractingOCR else { return }
         isExtractingOCR = true
-        statusHint = "正在本机提取文字…"
+        statusHint = L10n.t("正在本机提取文字…", "Extracting text on device…")
         Task.detached(priority: .userInitiated) {
             let text = (try? VisionService.analyze(image).formattedText(mode: .standard)) ?? ""
             await MainActor.run { [weak self] in
@@ -71,7 +71,9 @@ final class AIPanelModel {
                 self.isExtractingOCR = false
                 self.textContext = text
                 self.sendImageAttachment = false
-                self.statusHint = text.isEmpty ? "图片中未识别到文字" : "已提取 \(text.count) 字，已切换为仅发送文字"
+                self.statusHint = text.isEmpty
+                    ? L10n.t("图片中未识别到文字", "No text found in image")
+                    : L10n.t("已提取 \(text.count) 字，已切换为仅发送文字", "Extracted \(text.count) chars · switched to text-only")
             }
         }
     }
@@ -88,7 +90,7 @@ final class AIPanelModel {
         isSending = true
         errorMessage = nil
         responseText = ""
-        statusHint = "正在发送到 \(provider.hostDomain)…"
+        statusHint = L10n.t("正在发送到 \(provider.hostDomain)…", "Sending to \(provider.hostDomain)…")
 
         let cfg = provider
         let prompt = promptText
@@ -112,12 +114,12 @@ final class AIPanelModel {
                 )
                 await MainActor.run {
                     self?.isSending = false
-                    self?.statusHint = "已完成"
+                    self?.statusHint = L10n.t("已完成", "Done")
                 }
             } catch is CancellationError {
                 await MainActor.run {
                     self?.isSending = false
-                    self?.statusHint = "已取消发送"
+                    self?.statusHint = L10n.t("已取消发送", "Request cancelled")
                 }
             } catch {
                 await MainActor.run {
@@ -166,7 +168,7 @@ final class AIPanelController {
         model.prepare(image: image, text: text, presetTitle: presetTitle)
         if window == nil {
             let win = NSWindow(contentViewController: NSHostingController(rootView: AIPanelView(model: model)))
-            win.title = "拾屏 · AI 助手（发送前预览）"
+            win.title = "\(L10n.appName) · \(L10n.t("AI 助手（发送前预览）", "AI Assistant (Preview Before Sending)"))"
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.isReleasedWhenClosed = false
             win.setContentSize(NSSize(width: 880, height: 620))
@@ -220,13 +222,13 @@ private struct AIPanelView: View {
 
             Spacer()
 
-            Button("服务与密钥…") { model.showProviderSettings = true }
+            Button(L10n.t("服务与密钥…", "Provider & Key…")) { model.showProviderSettings = true }
 
             if model.isSending {
-                Button("取消请求") { model.cancelRequest() }
+                Button(L10n.t("取消请求", "Cancel")) { model.cancelRequest() }
                     .tint(.orange)
             } else {
-                AirPrimaryCTA(title: "确认发送", icon: "paperplane.fill", height: 28, compact: true) {
+                AirPrimaryCTA(title: L10n.t("确认发送", "Confirm & Send"), icon: "paperplane.fill", height: 28, compact: true) {
                     model.sendConfirmedRequest()
                 }
                 .disabled(model.promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -241,7 +243,7 @@ private struct AIPanelView: View {
     private var sendPreviewColumn: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                AirInspectorSection(title: "提示词模板", icon: "text.bubble") {
+                AirInspectorSection(title: L10n.t("提示词模板", "Prompt Presets"), icon: "text.bubble") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(model.presets) { preset in
@@ -267,10 +269,15 @@ private struct AIPanelView: View {
                         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.primary.opacity(0.12)))
                 }
 
-                AirInspectorSection(title: "待发送内容核对（点击确认发送前不会联网）", icon: "eye") {
+                AirInspectorSection(title: L10n.t("待发送内容核对（点击确认发送前不会联网）", "Review Payload (Nothing Sent Until Confirmed)"), icon: "eye") {
                     if let payload = model.sanitizedPayload, let preview = NSImage(data: payload.jpegData) {
-                        Toggle("附带已脱敏缩放图片（\(payload.width)×\(payload.height)，\(ByteCountFormatter.string(fromByteCount: Int64(payload.jpegData.count), countStyle: .file))，已剥离元数据）",
-                               isOn: $model.sendImageAttachment)
+                        Toggle(
+                            L10n.t(
+                                "附带已脱敏缩放图片（\(payload.width)×\(payload.height)，\(ByteCountFormatter.string(fromByteCount: Int64(payload.jpegData.count), countStyle: .file))，已剥离元数据）",
+                                "Attach sanitized image (\(payload.width)×\(payload.height), \(ByteCountFormatter.string(fromByteCount: Int64(payload.jpegData.count), countStyle: .file)), metadata stripped)"
+                            ),
+                            isOn: $model.sendImageAttachment
+                        )
                             .disabled(!model.provider.supportsVision)
                             .font(.caption)
                             .toggleStyle(.switch)
@@ -285,14 +292,14 @@ private struct AIPanelView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.primary.opacity(0.1)))
                         }
 
-                        Button("改用本机 OCR 文本（不发图片）") {
+                        Button(L10n.t("改用本机 OCR 文本（不发图片）", "Use On-Device OCR Text Instead")) {
                             model.extractOCRForTextMode()
                         }
                         .controlSize(.small)
                         .disabled(model.isExtractingOCR)
                     }
 
-                    Text("附带文本内容（可编辑）：")
+                    Text(L10n.t("附带文本内容（可编辑）：", "Attached text (editable):"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     TextEditor(text: $model.textContext)
@@ -302,7 +309,7 @@ private struct AIPanelView: View {
                 }
 
                 if !model.hasAPIKey {
-                    Label("尚未配置 API 密钥，点击右上角「服务与密钥…」保存到 macOS 钥匙串。", systemImage: "key.fill")
+                    Label(L10n.t("尚未配置 API 密钥，点击右上角「服务与密钥…」保存到 macOS 钥匙串。", "API key not configured. Click \"Provider & Key…\" to save it in macOS Keychain."), systemImage: "key.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
@@ -315,21 +322,21 @@ private struct AIPanelView: View {
     private var responseColumn: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("模型返回结果").font(.headline)
+                Text(L10n.t("模型返回结果", "Response")).font(.headline)
                 if let hint = model.statusHint {
                     Text("· \(hint)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("复制结果") {
+                Button(L10n.t("复制结果", "Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.responseText, forType: .string)
-                    model.statusHint = "已复制结果"
+                    model.statusHint = L10n.t("已复制结果", "Copied")
                 }
                 .disabled(model.responseText.isEmpty)
 
-                Button("存为晾衣架便签") {
-                    model.onStashNote?("AI 摘要 · \(model.provider.model)", model.responseText)
-                    model.statusHint = "已存入晾衣架"
+                Button(L10n.t("存为晾衣架便签", "Save to Stash")) {
+                    model.onStashNote?(L10n.t("AI 摘要 · \(model.provider.model)", "AI Summary · \(model.provider.model)"), model.responseText)
+                    model.statusHint = L10n.t("已存入晾衣架", "Saved to Stash")
                 }
                 .disabled(model.responseText.isEmpty)
             }
@@ -345,13 +352,13 @@ private struct AIPanelView: View {
 
             if model.responseText.isEmpty && !model.isSending {
                 ContentUnavailableView(
-                    "等待确认发送",
+                    L10n.t("等待确认发送", "Ready to Send"),
                     systemImage: "sparkles",
-                    description: Text("左侧可核对发往 \(model.provider.hostDomain) 的具体内容，确认无误后点击「确认发送」。")
+                    description: Text(L10n.t("左侧可核对发往 \(model.provider.hostDomain) 的具体内容，确认无误后点击「确认发送」。", "Review the exact payload for \(model.provider.hostDomain) on the left, then click \"Confirm & Send\"."))
                 )
             } else {
                 ScrollView {
-                    Text(model.responseText.isEmpty ? "正在接收流式响应…" : model.responseText)
+                    Text(model.responseText.isEmpty ? L10n.t("正在接收流式响应…", "Streaming response…") : model.responseText)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
@@ -370,26 +377,26 @@ private struct AIProviderSettingsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("AI 模型服务配置（密钥存于系统钥匙串）").font(.headline)
+            Text(L10n.t("AI 模型服务配置（密钥存于系统钥匙串）", "AI Provider Settings (Key Stored in Keychain)")).font(.headline)
             Form {
-                TextField("服务名称", text: $model.provider.name)
-                TextField("HTTPS 接口地址", text: $model.provider.endpointURL)
-                TextField("模型名称", text: $model.provider.model)
-                SecureField("API Key（留空表示保留原密钥）", text: $apiKeyInput)
-                Toggle("模型支持图片输入（Vision）", isOn: $model.provider.supportsVision)
-                Toggle("启用流式输出（SSE）", isOn: $model.provider.supportsStreaming)
-                Stepper("最大返回 Tokens：\(model.provider.maxTokens)", value: $model.provider.maxTokens, in: 256...8192, step: 256)
-                Stepper("超时时间：\(Int(model.provider.timeoutSeconds)) 秒", value: $model.provider.timeoutSeconds, in: 10...180, step: 5)
+                TextField(L10n.t("服务名称", "Provider Name"), text: $model.provider.name)
+                TextField(L10n.t("HTTPS 接口地址", "HTTPS Endpoint"), text: $model.provider.endpointURL)
+                TextField(L10n.t("模型名称", "Model"), text: $model.provider.model)
+                SecureField(L10n.t("API Key（留空表示保留原密钥）", "API Key (leave blank to keep current)"), text: $apiKeyInput)
+                Toggle(L10n.t("模型支持图片输入（Vision）", "Supports Image Input (Vision)"), isOn: $model.provider.supportsVision)
+                Toggle(L10n.t("启用流式输出（SSE）", "Enable Streaming (SSE)"), isOn: $model.provider.supportsStreaming)
+                Stepper(L10n.t("最大返回 Tokens：\(model.provider.maxTokens)", "Max Output Tokens: \(model.provider.maxTokens)"), value: $model.provider.maxTokens, in: 256...8192, step: 256)
+                Stepper(L10n.t("超时时间：\(Int(model.provider.timeoutSeconds)) 秒", "Timeout: \(Int(model.provider.timeoutSeconds))s"), value: $model.provider.timeoutSeconds, in: 10...180, step: 5)
             }
             .formStyle(.grouped)
 
             HStack {
                 if !model.provider.isValidHTTPS {
-                    Text("仅允许 HTTPS 或 localhost 地址").font(.caption).foregroundStyle(.red)
+                    Text(L10n.t("仅允许 HTTPS 或 localhost 地址", "Only HTTPS or localhost URLs are allowed")).font(.caption).foregroundStyle(.red)
                 }
                 Spacer()
-                Button("关闭") { model.showProviderSettings = false }
-                Button("保存配置与密钥") {
+                Button(L10n.t("关闭", "Close")) { model.showProviderSettings = false }
+                Button(L10n.t("保存配置与密钥", "Save")) {
                     if !apiKeyInput.isEmpty { model.saveAPIKey(apiKeyInput) }
                     model.showProviderSettings = false
                 }

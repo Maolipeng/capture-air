@@ -10,10 +10,10 @@ enum WhiteboardTool: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .pen: "自由笔"
-        case .arrow: "箭头"
-        case .highlighter: "高亮"
-        case .laser: "激光点"
+        case .pen: L10n.t("自由笔", "Pen")
+        case .arrow: L10n.t("箭头", "Arrow")
+        case .highlighter: L10n.t("高亮", "Highlighter")
+        case .laser: L10n.t("激光点", "Laser")
         }
     }
 
@@ -153,8 +153,8 @@ final class PresentationWhiteboard {
         toolbarPanel = tbPanel
     }
 
-    private static let expandedToolbarSize = CGSize(width: 770, height: 58)
-    private static let collapsedToolbarSize = CGSize(width: 222, height: 46)
+    private static let expandedToolbarSize = CGSize(width: 786, height: 58)
+    private static let collapsedToolbarSize = CGSize(width: 232, height: 46)
 
     func toggleToolbarCollapsed() {
         guard let tbPanel = toolbarPanel else { return }
@@ -498,7 +498,7 @@ private struct WhiteboardToolbarView: View {
                     AirLiveDot(color: modeAccent, pulsing: !state.isClickThrough)
                         .allowsHitTesting(false)
                     Button(action: toggleClickThrough) {
-                        Text(state.isClickThrough ? "恢复绘制" : "操作桌面")
+                        Text(state.isClickThrough ? L10n.t("恢复绘制", "Resume") : L10n.t("操作桌面", "Interact"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .padding(.horizontal, 9)
                             .frame(height: 28)
@@ -509,25 +509,25 @@ private struct WhiteboardToolbarView: View {
                             .foregroundStyle(state.isClickThrough ? Color.black : AirTheme.selectedPillInk(scheme))
                     }
                     .buttonStyle(AirPressButtonStyle())
-                    .help("切换绘制与桌面操作（Tab）")
+                    .help(L10n.t("切换绘制与桌面操作（Tab）", "Toggle Draw / Desktop Interaction (Tab)"))
 
                     AirIconButton(
                         icon: "chevron.down.circle",
-                        title: "展开画板工具条",
+                        title: L10n.t("展开画板工具条", "Expand Whiteboard Toolbar"),
                         size: CGSize(width: 28, height: 28),
                         iconSize: 14,
                         action: toggleCollapse
                     )
                     AirIconButton(
                         icon: "xmark",
-                        title: "退出演示画板 (Esc)",
+                        title: L10n.t("退出演示画板 (Esc)", "Exit Whiteboard (Esc)"),
                         size: CGSize(width: 26, height: 26),
                         iconSize: 12.5,
                         action: close
                     )
                 }
             }
-            .frame(width: 208, height: 32)
+            .frame(width: 218, height: 32)
         }
         .fixedSize()
     }
@@ -542,7 +542,7 @@ private struct WhiteboardToolbarView: View {
                     AirPanelDragGrip(height: 32, onDoubleClick: toggleCollapse)
                     AirLiveDot(color: modeAccent, pulsing: !state.isClickThrough)
                         .allowsHitTesting(false)
-                    Text("画板")
+                    Text(L10n.t("画板", "Draw"))
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(AirTheme.floatingInk(scheme))
                         .padding(.trailing, 2)
@@ -578,9 +578,12 @@ private struct WhiteboardToolbarView: View {
                     Divider().frame(height: 18)
 
                     Button(action: toggleClickThrough) {
-                        Label(state.isClickThrough ? "恢复绘制" : "操作桌面", systemImage: state.isClickThrough ? "hand.draw" : "cursorarrow.click")
+                        Label(
+                            state.isClickThrough ? L10n.t("恢复绘制", "Resume") : L10n.t("操作桌面", "Interact"),
+                            systemImage: state.isClickThrough ? "hand.draw" : "cursorarrow.click"
+                        )
                             .font(.system(size: 13, weight: .semibold))
-                            .frame(width: 96, height: 30)
+                            .frame(width: 100, height: 30)
                             .background(
                                 state.isClickThrough
                                     ? AirTheme.adaptiveAmber
@@ -594,15 +597,15 @@ private struct WhiteboardToolbarView: View {
                             )
                     }
                     .buttonStyle(AirPressButtonStyle())
-                    .help("切换绘制与桌面操作（Tab）")
+                    .help(L10n.t("切换绘制与桌面操作（Tab）", "Toggle Draw / Desktop Interaction (Tab)"))
 
-                    AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !state.canUndo, size: CGSize(width: 30, height: 30), action: undo)
-                    AirIconButton(icon: "trash", title: "清屏", isDisabled: !state.canUndo, size: CGSize(width: 30, height: 30), action: clear)
-                    AirIconButton(icon: "camera", title: "把画板合成为截图", size: CGSize(width: 30, height: 30), action: snapshot)
-                    AirIconButton(icon: "minus", title: "收起为迷你胶囊（可拖动）", size: CGSize(width: 28, height: 30), iconSize: 13, action: toggleCollapse)
+                    AirIconButton(icon: "arrow.uturn.backward", title: L10n.t("撤销 (⌘Z)", "Undo (⌘Z)"), isDisabled: !state.canUndo, size: CGSize(width: 30, height: 30), action: undo)
+                    AirIconButton(icon: "trash", title: L10n.t("清屏", "Clear All"), isDisabled: !state.canUndo, size: CGSize(width: 30, height: 30), action: clear)
+                    AirIconButton(icon: "camera", title: L10n.t("把画板合成为截图", "Snapshot Whiteboard"), size: CGSize(width: 30, height: 30), action: snapshot)
+                    AirIconButton(icon: "minus", title: L10n.t("收起为迷你胶囊（可拖动）", "Collapse to Mini Pill (Draggable)"), size: CGSize(width: 28, height: 30), iconSize: 13, action: toggleCollapse)
 
                     Button(action: close) {
-                        Text("退出")
+                        Text(L10n.t("退出", "Exit"))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(AirTheme.floatingInk(scheme))
                             .padding(.horizontal, 11)
@@ -614,11 +617,11 @@ private struct WhiteboardToolbarView: View {
                             )
                     }
                     .buttonStyle(AirPressButtonStyle())
-                    .help("退出演示画板 (Esc)")
+                    .help(L10n.t("退出演示画板 (Esc)", "Exit Whiteboard (Esc)"))
                     .padding(.leading, 2)
                 }
             }
-            .frame(width: 752, height: 40)
+            .frame(width: 768, height: 40)
         }
         .fixedSize()
     }

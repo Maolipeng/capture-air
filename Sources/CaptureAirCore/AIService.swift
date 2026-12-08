@@ -54,7 +54,7 @@ public struct AIProviderConfig: Identifiable, Codable, Equatable, Sendable {
 
     public init(
         id: UUID = UUID(),
-        name: String = "OpenAI 兼容服务",
+        name: String = L10n.t("OpenAI 兼容服务", "OpenAI-Compatible Service"),
         endpointURL: String = "https://api.openai.com/v1/chat/completions",
         model: String = "gpt-4o-mini",
         supportsVision: Bool = true,
@@ -95,12 +95,26 @@ public struct AIPromptPreset: Identifiable, Codable, Equatable, Sendable {
         self.prompt = prompt
     }
 
-    public static let defaults: [AIPromptPreset] = [
-        AIPromptPreset(title: "解释图片", prompt: "请清晰概括这张截图中的核心内容、界面结构或报错原因，并给出可执行建议。"),
-        AIPromptPreset(title: "提取要点", prompt: "请将以下内容提炼为 3–5 条精炼要点，保留关键数字与专有名词。"),
-        AIPromptPreset(title: "概括会议", prompt: "请按「核心结论 / 待办事项 / 风险问题」三段整理以下记录。"),
-        AIPromptPreset(title: "代码解释与排查", prompt: "请分析这段代码或日志的逻辑、潜在 Bug 以及修复建议。")
-    ]
+    public static var defaults: [AIPromptPreset] {
+        [
+            AIPromptPreset(
+                title: L10n.t("解释图片", "Explain Screenshot"),
+                prompt: L10n.t("请清晰概括这张截图中的核心内容、界面结构或报错原因，并给出可执行建议。", "Clearly summarize the main content, UI layout, or error shown in this screenshot, and suggest actionable next steps.")
+            ),
+            AIPromptPreset(
+                title: L10n.t("提取要点", "Key Takeaways"),
+                prompt: L10n.t("请将以下内容提炼为 3–5 条精炼要点，保留关键数字与专有名词。", "Distill the content below into 3–5 concise bullet points, preserving key numbers and proper nouns.")
+            ),
+            AIPromptPreset(
+                title: L10n.t("概括会议", "Summarize Notes"),
+                prompt: L10n.t("请按「核心结论 / 待办事项 / 风险问题」三段整理以下记录。", "Organize the notes below into three sections: Key Decisions, Action Items, and Open Risks.")
+            ),
+            AIPromptPreset(
+                title: L10n.t("代码解释与排查", "Explain & Debug Code"),
+                prompt: L10n.t("请分析这段代码或日志的逻辑、潜在 Bug 以及修复建议。", "Analyze this code or log snippet, identify potential bugs, and propose a fix.")
+            )
+        ]
+    }
 }
 
 public enum AIServiceError: LocalizedError, Sendable {
@@ -111,15 +125,15 @@ public enum AIServiceError: LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidEndpoint: "模型服务地址无效（仅允许 HTTPS 或本机 localhost）。"
-        case .missingAPIKey: "未配置 API 密钥，请在「服务设置」中保存到系统钥匙串。"
+        case .invalidEndpoint: L10n.t("模型服务地址无效（仅允许 HTTPS 或本机 localhost）。", "Invalid endpoint URL (only HTTPS or localhost is allowed).")
+        case .missingAPIKey: L10n.t("未配置 API 密钥，请在「服务设置」中保存到系统钥匙串。", "API key is missing. Save it in Provider Settings (stored in macOS Keychain).")
         case .httpStatus(let code, let detail):
             switch code {
-            case 401, 403: "认证失败（HTTP \(code)），请检查 API 密钥。"
-            case 429: "请求被限流（HTTP 429），请稍后重试。"
-            default: "服务返回错误（HTTP \(code)）：\(detail)"
+            case 401, 403: L10n.t("认证失败（HTTP \(code)），请检查 API 密钥。", "Authentication failed (HTTP \(code)). Check your API key.")
+            case 429: L10n.t("请求被限流（HTTP 429），请稍后重试。", "Rate limited (HTTP 429). Please try again shortly.")
+            default: L10n.t("服务返回错误（HTTP \(code)）：\(detail)", "Provider error (HTTP \(code)): \(detail)")
             }
-        case .emptyResponse: "模型未返回有效内容。"
+        case .emptyResponse: L10n.t("模型未返回有效内容。", "The model returned an empty response.")
         }
     }
 }

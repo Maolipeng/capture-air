@@ -10,9 +10,9 @@ public enum CollageLayout: String, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .horizontal: "横向对比"
-        case .vertical: "纵向拼接"
-        case .grid2x2: "2×2 网格"
+        case .horizontal: L10n.t("横向对比", "Horizontal")
+        case .vertical: L10n.t("纵向拼接", "Vertical")
+        case .grid2x2: L10n.t("2×2 网格", "2×2 Grid")
         }
     }
 }

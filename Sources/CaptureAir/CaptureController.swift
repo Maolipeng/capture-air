@@ -177,7 +177,7 @@ final class CaptureController: NSObject {
                 self?.openEditor(document: ImageDocument(sourceImage: img, sourceScale: scale, sourceAppName: app))
             }
             vm.onOpenEditableDocument = { [weak self] doc, assetID in
-                self?.openEditor(document: doc, title: "拾屏 · 复改标注", sourceAssetID: assetID)
+                self?.openEditor(document: doc, title: L10n.t("拾屏 · 复改标注", "Capture Air · Re-edit Annotations"), sourceAssetID: assetID)
             }
             vm.onPinImage = { [weak self] img, scale in
                 self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
@@ -192,9 +192,9 @@ final class CaptureController: NSObject {
             }
             vm.onSaveCollage = { [weak self] img in
                 guard let self else { return }
-                _ = try? store.recordImageAsset(image: img, kind: .collage, title: "多图对比拼图", sourceApp: "拾屏")
+                _ = try? store.recordImageAsset(image: img, kind: .collage, title: L10n.t("多图对比拼图", "Comparison Collage"), sourceApp: L10n.appName)
                 self.libraryWindow?.reloadIfVisible()
-                self.showToast("已生成并复制多图拼图")
+                self.showToast(L10n.t("已生成并复制多图拼图", "Collage created and copied"))
             }
             vm.onOpenFloatingClipboard = { [weak self] in
                 self?.toggleClipboardFloatingPanel()
@@ -247,9 +247,10 @@ final class CaptureController: NSObject {
 
         whiteboard.onSnapshot = { [weak self] image, scale in
             guard let self else { return }
-            let recorded = self.recordCaptureAsset(image, kind: .screenshot, appName: "演示画板")
+            let wbName = L10n.t("演示画板", "Whiteboard")
+            let recorded = self.recordCaptureAsset(image, kind: .screenshot, appName: wbName)
             self.openEditor(
-                document: ImageDocument(sourceImage: image, sourceScale: scale, sourceAppName: "演示画板"),
+                document: ImageDocument(sourceImage: image, sourceScale: scale, sourceAppName: wbName),
                 sourceAssetID: recorded.asset?.id
             )
         }
@@ -260,7 +261,7 @@ final class CaptureController: NSObject {
         liveMirror.onSnapshot = { [weak self] image in
             guard let self else { return }
             try? self.copyImageToClipboard(image)
-            self.showToast("已抓取实时镜像画面并复制到剪贴板")
+            self.showToast(L10n.t("已抓取实时镜像画面并复制到剪贴板", "Mirror snapshot copied to clipboard"))
         }
         liveMirror.onClosed = { [weak self] in
             self?.isMirrorActive = false
@@ -335,7 +336,7 @@ final class CaptureController: NSObject {
                     return
                 } catch {
                     isCapturing = false
-                    showAlert("无法准备录屏", error.localizedDescription)
+                    showAlert(L10n.t("无法准备录屏", "Couldn't Prepare Recording"), error.localizedDescription)
                 }
                 request = nil
                 return
@@ -367,7 +368,7 @@ final class CaptureController: NSObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 isCapturing = false
-                showAlert("无法截图", error.localizedDescription)
+                showAlert(L10n.t("无法截图", "Couldn't Capture Screen"), error.localizedDescription)
             }
             request = nil
         }
@@ -405,7 +406,7 @@ final class CaptureController: NSObject {
         guard let screen = currentMouseScreen(),
               let key = displayKey(for: screen),
               let rect = preferences.lastSelection(for: key) else {
-            showToast("当前显示器暂无上次选区记录")
+            showToast(L10n.t("当前显示器暂无上次选区记录", "No previous area saved for this display"))
             return
         }
         start(.region, initialSelection: rect)
@@ -418,7 +419,7 @@ final class CaptureController: NSObject {
 
     func openImageFile() {
         let panel = NSOpenPanel()
-        panel.title = "打开图片或设计稿（支持 PNG / JPG / PSD）"
+        panel.title = L10n.t("打开图片或设计稿（支持 PNG / JPG / PSD）", "Open Image or Design (PNG / JPG / PSD)")
         var types: [UTType] = [.png, .jpeg, .tiff, .heic, .webP, .image]
         if let psd = UTType("com.adobe.photoshop-image") {
             types.insert(psd, at: 0)
@@ -430,12 +431,12 @@ final class CaptureController: NSObject {
             do {
                 let image = try ImageDocument.loadNormalizedImage(from: url)
                 let doc = ImageDocument(sourceImage: image, sourceScale: 1.0, sourceAppName: url.deletingPathExtension().lastPathComponent)
-                self.openEditor(document: doc, title: "拾屏 · \(url.lastPathComponent)")
+                self.openEditor(document: doc, title: "\(L10n.appName) · \(url.lastPathComponent)")
             } catch {
                 let hint = url.pathExtension.lowercased() == "psd"
-                    ? "无法解析该 PSD（请在 Photoshop 保存时开启「最大化兼容性」，或导出为 PNG 后重试）。"
+                    ? L10n.t("无法解析该 PSD（请在 Photoshop 保存时开启「最大化兼容性」，或导出为 PNG 后重试）。", "Couldn't read this PSD. Save with \"Maximize Compatibility\" in Photoshop or export as PNG.")
                     : error.localizedDescription
-                self.showAlert("无法打开图片", hint)
+                self.showAlert(L10n.t("无法打开图片", "Couldn't Open Image"), hint)
             }
         }
     }
@@ -478,25 +479,25 @@ final class CaptureController: NSObject {
         libraryWindow?.reloadIfVisible()
         guard !silent else { return }
         if let kit = activeProjectKit {
-            showToast("已开启物料集「\(kit.name)」，截图与录屏将自动归集")
+            showToast(L10n.t("已开启物料集「\(kit.name)」，截图与录屏将自动归集", "Collecting into \"\(kit.name)\" — captures & recordings auto-saved"))
         } else {
-            showToast("已暂停项目物料自动归集")
+            showToast(L10n.t("已暂停项目物料自动归集", "Paused auto-collecting to Project Kit"))
         }
     }
 
     func promptCreateProjectKit() {
         guard let store = libraryStore else { return }
         let alert = NSAlert()
-        alert.messageText = "新建项目物料集"
-        alert.informativeText = "开启后，后续所有截图、标注成品、长截图与录屏都将自动按序归集并智能命名，随时一键打包交付。"
-        alert.addButton(withTitle: "创建并开始采集")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L10n.t("新建项目物料集", "New Project Kit")
+        alert.informativeText = L10n.t("开启后，后续所有截图、标注成品、长截图与录屏都将自动按序归集并智能命名，随时一键打包交付。", "When active, new screenshots, annotated exports, scrolling captures, and recordings are automatically organized and named for one-click handoff.")
+        alert.addButton(withTitle: L10n.t("创建并开始采集", "Create & Start Collecting"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
 
         let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        input.placeholderString = "例如：登录页改版 / v0.1.9发版物料"
+        input.placeholderString = L10n.t("例如：登录页改版 / v0.1.9发版物料", "e.g., Login Redesign / v1.0 Release Kit")
         let df = DateFormatter()
         df.dateFormat = "MMdd"
-        input.stringValue = "项目物料-\(df.string(from: .now))"
+        input.stringValue = L10n.t("项目物料-\(df.string(from: .now))", "Project-Kit-\(df.string(from: .now))")
         alert.accessoryView = input
         alert.window.initialFirstResponder = input
 
@@ -537,7 +538,7 @@ final class CaptureController: NSObject {
                 onClipboardToggle: { [weak self] in self?.syncClipboardMonitoring() }
             )
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "拾屏设置"
+            window.title = L10n.t("拾屏设置", "Capture Air Settings")
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             AirTheme.styleWindow(window, unifiedToolbar: true, level: AirTheme.WindowPriority.popup)
@@ -632,14 +633,14 @@ final class CaptureController: NSObject {
            let ns = NSImage(data: png),
            let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             pins.addPin(image: cg, scale: currentMouseScreen()?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
-            showToast("已将剪贴板图片置顶为贴图")
+            showToast(L10n.t("已将剪贴板图片置顶为贴图", "Pinned image from clipboard"))
             return
         }
         if let tiff = pb.data(forType: .tiff),
            let ns = NSImage(data: tiff),
            let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             pins.addPin(image: cg, scale: currentMouseScreen()?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
-            showToast("已将剪贴板图片置顶为贴图")
+            showToast(L10n.t("已将剪贴板图片置顶为贴图", "Pinned image from clipboard"))
             return
         }
         if let store = libraryStore,
@@ -647,10 +648,10 @@ final class CaptureController: NSObject {
            let url = store.clipboardFileURL(for: latestImgEntry),
            let cg = try? ImageDocument.loadNormalizedImage(from: url) {
             pins.addPin(image: cg, scale: currentMouseScreen()?.backingScaleFactor ?? 2.0, near: NSEvent.mouseLocation)
-            showToast("已将最近剪贴板图片置顶为贴图")
+            showToast(L10n.t("已将最近剪贴板图片置顶为贴图", "Pinned recent clipboard image"))
             return
         }
-        showToast("剪贴板中暂无可置顶的图片")
+        showToast(L10n.t("剪贴板中暂无可置顶的图片", "No image found in clipboard to pin"))
     }
 
     func handleWhiteboardHotkey() {
@@ -726,7 +727,7 @@ final class CaptureController: NSObject {
                         try await self?.liveMirror.startRegion(displayID: snapshot.displayID, region: region, pixelSize: pixelSize)
                     } catch {
                         self?.isMirrorActive = false
-                        self?.showAlert("无法开启实时镜像", error.localizedDescription)
+                        self?.showAlert(L10n.t("无法开启实时镜像", "Couldn't Start Live Mirror"), error.localizedDescription)
                     }
                 }
             }
@@ -739,7 +740,7 @@ final class CaptureController: NSObject {
                         try await self?.liveMirror.startWindow(target)
                     } catch {
                         self?.isMirrorActive = false
-                        self?.showAlert("无法开启窗口镜像", error.localizedDescription)
+                        self?.showAlert(L10n.t("无法开启窗口镜像", "Couldn't Start Window Mirror"), error.localizedDescription)
                     }
                 }
             }
@@ -760,7 +761,7 @@ final class CaptureController: NSObject {
                         canvas.showWindow(image, at: target)
                     } catch {
                         guard self.session === session else { return }
-                        canvas.windowFailed("该窗口暂时无法截取，请选择其他窗口。")
+                        canvas.windowFailed(L10n.t("该窗口暂时无法截取，请选择其他窗口。", "Couldn't capture this window. Please choose another."))
                     }
                 }
             }
@@ -771,14 +772,14 @@ final class CaptureController: NSObject {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(value, forType: .string)
                 self.finish()
-                self.showToast("已复制颜色 \(value)")
+                self.showToast(L10n.t("已复制颜色 \(value)", "Copied color \(value)"))
             }
             canvas.onMeasureCopied = { [weak self] text in
                 guard let self else { return }
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
                 self.finish()
-                self.showToast("已复制测量结果：\(text)")
+                self.showToast(L10n.t("已复制测量结果：\(text)", "Copied measurement: \(text)"))
             }
             canvas.onModeDockOriginRatioChanged = { [weak self] ratio in
                 guard let self, self.preferences.captureModeDockRememberDrag else { return }
@@ -807,7 +808,7 @@ final class CaptureController: NSObject {
                 guard let self, let session, self.session === session else { return }
                 self.finish(restorePreviousApp: true)
                 guard let clean = try? document.renderForAnalysis() else { return }
-                self.showToast("正在识别文字…")
+                self.showToast(L10n.t("正在识别文字…", "Recognizing text…"))
                 Task { @MainActor [weak self] in
                     let text = await Task.detached(priority: .userInitiated) {
                         (try? VisionService.analyze(clean).formattedText(mode: .standard)) ?? ""
@@ -815,10 +816,10 @@ final class CaptureController: NSObject {
                     guard let self else { return }
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if trimmed.isEmpty {
-                        self.showToast("选区内未识别到文字")
+                        self.showToast(L10n.t("选区内未识别到文字", "No text found in selection"))
                     } else {
                         self.copyTextToClipboard(trimmed)
-                        self.showToast("已静默识别并复制 \(trimmed.count) 字")
+                        self.showToast(L10n.t("已静默识别并复制 \(trimmed.count) 字", "Copied \(trimmed.count) characters via Silent OCR"))
                     }
                 }
             }
@@ -880,7 +881,7 @@ final class CaptureController: NSObject {
             )
         }
         guard let composed = try? MultiDisplayCompositor.compose(displays: slices, globalSelection: globalRect) else {
-            session.canvas.show("跨屏区域未能拼接，请重新拖选。")
+            session.canvas.show(L10n.t("跨屏区域未能拼接，请重新拖选。", "Couldn't stitch cross-display area. Please drag again."))
             return
         }
 
@@ -890,7 +891,7 @@ final class CaptureController: NSObject {
 
         if isSilentOCR {
             finish(restorePreviousApp: true)
-            showToast("正在跨屏静默识别文字…")
+            showToast(L10n.t("正在跨屏静默识别文字…", "Recognizing text across displays…"))
             let targetImage = composed.image
             Task { @MainActor [weak self] in
                 let text = await Task.detached(priority: .userInitiated) {
@@ -899,10 +900,10 @@ final class CaptureController: NSObject {
                 guard let self else { return }
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmed.isEmpty {
-                    self.showToast("跨屏选区内未识别到文字")
+                    self.showToast(L10n.t("跨屏选区内未识别到文字", "No text found in cross-display selection"))
                 } else {
                     self.copyTextToClipboard(trimmed)
-                    self.showToast("已跨屏静默识别并复制 \(trimmed.count) 字")
+                    self.showToast(L10n.t("已跨屏静默识别并复制 \(trimmed.count) 字", "Copied \(trimmed.count) characters across displays"))
                 }
             }
             return
@@ -925,10 +926,10 @@ final class CaptureController: NSObject {
         finish(restorePreviousApp: false)
         openEditor(
             document: doc,
-            title: "拾屏 · 跨屏拼接（\(composed.displayCount) 屏 · \(composed.image.width) × \(composed.image.height) px）",
+            title: L10n.t("拾屏 · 跨屏拼接（\(composed.displayCount) 屏 · \(composed.image.width) × \(composed.image.height) px）", "Capture Air · Cross-Display (\(composed.displayCount) displays · \(composed.image.width) × \(composed.image.height) px)"),
             sourceAssetID: recorded.asset?.id
         )
-        showToast("已跨 \(composed.displayCount) 屏拼接并复制 · 已在编辑器打开")
+        showToast(L10n.t("已跨 \(composed.displayCount) 屏拼接并复制 · 已在编辑器打开", "Stitched \(composed.displayCount) displays, copied & opened in Editor"))
     }
 
     private func startScroll(in session: CaptureSession, entry: CaptureSession.DisplayEntry, region: CGRect) {
@@ -965,12 +966,12 @@ final class CaptureController: NSObject {
                     capture.cancel()
                     self.scrolling = nil
                     self.isScrolling = false
-                    entry.canvas.show("无法开始长截图。\(error.localizedDescription)")
+                    entry.canvas.show(L10n.t("无法开始长截图。\(error.localizedDescription)", "Couldn't start scrolling capture. \(error.localizedDescription)"))
                     session.present()
                 }
             }
         } catch {
-            entry.canvas.show("无法准备长截图。\(error.localizedDescription)")
+            entry.canvas.show(L10n.t("无法准备长截图。\(error.localizedDescription)", "Couldn't prepare scrolling capture. \(error.localizedDescription)"))
         }
     }
 
@@ -999,7 +1000,7 @@ final class CaptureController: NSObject {
                 let recorded = self.recordCaptureAsset(image, kind: .scrolling, appName: appName)
                 self.openEditor(
                     document: doc,
-                    title: "拾屏 · 滚动长截图（\(image.width) × \(image.height) px）",
+                    title: L10n.t("拾屏 · 滚动长截图（\(image.width) × \(image.height) px）", "Capture Air · Scrolling Capture (\(image.width) × \(image.height) px)"),
                     sourceAssetID: recorded.asset?.id
                 )
             } catch {
@@ -1028,7 +1029,7 @@ final class CaptureController: NSObject {
         )
 
         recordSetupWindow?.close()
-        let summary = "选区 \(Int(pixels.width)) × \(Int(pixels.height)) px"
+        let summary = L10n.t("选区 \(Int(pixels.width)) × \(Int(pixels.height)) px", "Area \(Int(pixels.width)) × \(Int(pixels.height)) px")
         let initialOptions = RecordingOptions(
             format: format,
             quality: RecordingQuality(rawValue: preferences.recordQualityRaw) ?? .hd1080p,
@@ -1077,7 +1078,7 @@ final class CaptureController: NSObject {
             }
         )
         let win = NSWindow(contentViewController: NSHostingController(rootView: setupView))
-        win.title = format == .gif ? "录制 GIF 设置" : "屏幕录制设置"
+        win.title = format == .gif ? L10n.t("录制 GIF 设置", "GIF Recording Setup") : L10n.t("屏幕录制设置", "Screen Recording Setup")
         win.styleMask = [.titled, .closable]
         win.isReleasedWhenClosed = false
         AirTheme.styleWindow(win, unifiedToolbar: false, level: AirTheme.WindowPriority.popup)
@@ -1100,7 +1101,7 @@ final class CaptureController: NSObject {
         )
 
         recordSetupWindow?.close()
-        let summary = "窗口「\(target.name)」· \(Int(pixelSize.width)) × \(Int(pixelSize.height)) px（隔离弹窗）"
+        let summary = L10n.t("窗口「\(target.name)」· \(Int(pixelSize.width)) × \(Int(pixelSize.height)) px（隔离弹窗）", "Window \"\(target.name)\" · \(Int(pixelSize.width)) × \(Int(pixelSize.height)) px (Isolated)")
         let initialOptions = RecordingOptions(
             format: format,
             quality: RecordingQuality(rawValue: preferences.recordQualityRaw) ?? .hd1080p,
@@ -1143,7 +1144,7 @@ final class CaptureController: NSObject {
             }
         )
         let win = NSWindow(contentViewController: NSHostingController(rootView: setupView))
-        win.title = format == .gif ? "录制指定窗口 (GIF)" : "录制指定窗口 (MP4)"
+        win.title = format == .gif ? L10n.t("录制指定窗口 (GIF)", "Record Window (GIF)") : L10n.t("录制指定窗口 (MP4)", "Record Window (MP4)")
         win.styleMask = [.titled, .closable]
         win.isReleasedWhenClosed = false
         AirTheme.styleWindow(win, unifiedToolbar: false, level: AirTheme.WindowPriority.popup)
@@ -1184,7 +1185,7 @@ final class CaptureController: NSObject {
                     guard let self else { return }
                     try? self.copyImageToClipboard(img)
                     _ = self.recordCaptureAsset(img, kind: .screenshot, appName: sourceApp)
-                    self.showToast("已截取当前录制帧并复制到剪贴板")
+                    self.showToast(L10n.t("已截取当前录制帧并复制到剪贴板", "Recording frame copied to clipboard"))
                 }
                 rec.onAudioStateChanged = { [weak self] in
                     self?.syncRecordingAudioFlags()
@@ -1213,7 +1214,7 @@ final class CaptureController: NSObject {
                     var trackedVideoAssetID = autoCollectedAssetID
                     self.recordingStudio.open(media: media) { [weak self] url, w, h, dur, thumb, app in
                         guard let self, let store = self.libraryStore else { return }
-                        let title = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: app)
+                        let title = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Rec-{date}-{time}"), appName: app)
                         if let asset = try? store.recordVideoAsset(
                             sourceURL: url, title: title, width: w, height: h,
                             durationSeconds: dur, sourceApp: app, thumbnailImage: thumb
@@ -1247,12 +1248,12 @@ final class CaptureController: NSObject {
                         self?.isRecordingMP4 = false
                         self?.isRecordingSystemAudioOn = false
                         self?.isRecordingMicrophoneOn = false
-                        self?.showAlert("无法开始录制", error.localizedDescription)
+                        self?.showAlert(L10n.t("无法开始录制", "Couldn't Start Recording"), error.localizedDescription)
                     }
                 }
             } catch {
                 self.desktopIcons.endRecordingHide()
-                self.showAlert("无法初始化录制", error.localizedDescription)
+                self.showAlert(L10n.t("无法初始化录制", "Couldn't Initialize Recording"), error.localizedDescription)
             }
         }
 
@@ -1295,7 +1296,7 @@ final class CaptureController: NSObject {
                 finish()
                 presentQuickOverlayIfEnabled(
                     image: rendered, document: document, fileURL: savedURL,
-                    asset: recorded.asset, kitItem: recorded.kitItem, subtitle: "已复制 · 拖动可发送"
+                    asset: recorded.asset, kitItem: recorded.kitItem, subtitle: L10n.t("已复制 · 拖动可发送", "Copied · Drag to share")
                 )
 
             case .quickSave:
@@ -1310,10 +1311,10 @@ final class CaptureController: NSObject {
                     finish()
                     presentQuickOverlayIfEnabled(
                         image: rendered, document: document, fileURL: url,
-                        asset: recorded.asset, kitItem: recorded.kitItem, subtitle: "已保存 · 拖动可发送"
+                        asset: recorded.asset, kitItem: recorded.kitItem, subtitle: L10n.t("已保存 · 拖动可发送", "Saved · Drag to share")
                     )
                 } else {
-                    entry.canvas.show("无法写入预设目录，请改用另存为。")
+                    entry.canvas.show(L10n.t("无法写入预设目录，请改用另存为。", "Couldn't write to the default folder. Use Save As instead."))
                 }
 
             case .saveAs:
@@ -1377,7 +1378,7 @@ final class CaptureController: NSObject {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(file.path, forType: .string)
                 finish()
-                showToast("已复制临时文件路径")
+                showToast(L10n.t("已复制临时文件路径", "Copied temporary file path"))
 
             case .copyMarkdown:
                 let rendered = try document.renderComposite(scale: preferences.saveScale)
@@ -1386,7 +1387,7 @@ final class CaptureController: NSObject {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(md, forType: .string)
                     finish()
-                    showToast("已保存并复制 Markdown 引用")
+                    showToast(L10n.t("已保存并复制 Markdown 引用", "Saved & copied Markdown link"))
                 }
             }
         } catch {
@@ -1394,7 +1395,7 @@ final class CaptureController: NSObject {
         }
     }
 
-    func openEditor(document: ImageDocument, title: String = "拾屏 · 图片编辑器", sourceAssetID: UUID? = nil) {
+    func openEditor(document: ImageDocument, title: String = L10n.t("拾屏 · 图片编辑器", "Capture Air · Image Editor"), sourceAssetID: UUID? = nil) {
         var trackedKitAssetID = sourceAssetID
         var lastPersistedVersion = -1
         weak var editorModelRef: ImageEditorModel?
@@ -1527,7 +1528,7 @@ final class CaptureController: NSObject {
         guard let kit = activeProjectKit, let store = libraryStore else { return nil }
         switch media.payload {
         case .mp4(let url, let duration, let width, let height, _, _):
-            let title = ImageDocument.formatFilename(template: "拾屏录屏-{date}-{time}", appName: media.sourceAppName)
+            let title = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Rec-{date}-{time}"), appName: media.sourceAppName)
             guard let asset = try? store.recordVideoAsset(
                 sourceURL: url, title: title, width: width, height: height,
                 durationSeconds: duration, sourceApp: media.sourceAppName, thumbnailImage: media.thumbnail
@@ -1535,7 +1536,7 @@ final class CaptureController: NSObject {
             _ = try? store.addAssetToProjectKit(kitID: kit.id, assetID: asset.id)
             refreshProjectKitState()
             libraryWindow?.reloadIfVisible()
-            showToast("录屏已自动归入「\(kit.name)」")
+            showToast(L10n.t("录屏已自动归入「\(kit.name)」", "Recording added to \"\(kit.name)\""))
             return asset.id
 
         case .gif(let frames, let width, let height):
@@ -1551,7 +1552,7 @@ final class CaptureController: NSObject {
                 guard (try? data.write(to: tmp, options: .atomic)) != nil else { return }
                 await MainActor.run { [weak self] in
                     guard let self, let store = self.libraryStore else { return }
-                    let title = ImageDocument.formatFilename(template: "拾屏动图-{date}-{time}", appName: appName)
+                    let title = ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}"), appName: appName)
                     if let asset = try? store.recordVideoAsset(
                         sourceURL: tmp, title: title, width: width, height: height,
                         durationSeconds: Double(frames.count) / 10.0, sourceApp: appName, thumbnailImage: thumb
@@ -1559,7 +1560,7 @@ final class CaptureController: NSObject {
                         _ = try? store.addAssetToProjectKit(kitID: kitID, assetID: asset.id)
                         self.refreshProjectKitState()
                         self.libraryWindow?.reloadIfVisible()
-                        self.showToast("GIF 已自动归入「\(kitName)」")
+                        self.showToast(L10n.t("GIF 已自动归入「\(kitName)」", "GIF added to \"\(kitName)\""))
                     }
                 }
             }
@@ -1576,7 +1577,7 @@ final class CaptureController: NSObject {
         subtitle: String
     ) {
         guard preferences.quickOverlayEnabled else {
-            showToast("\(subtitle)（\(image.width) × \(image.height) px）")
+            showToast(L10n.t("\(subtitle)（\(image.width) × \(image.height) px）", "\(subtitle) (\(image.width) × \(image.height) px)"))
             return
         }
         let dragURL: URL
@@ -1625,7 +1626,7 @@ final class CaptureController: NSObject {
                 if let targetAsset {
                     _ = try? store.stashAsset(targetAsset)
                     self.libraryWindow?.reloadIfVisible()
-                    self.showToast("已收纳到晾衣架")
+                    self.showToast(L10n.t("已收纳到晾衣架", "Added to Stash"))
                 }
             },
             onOCR: { [weak self] in
@@ -1662,7 +1663,7 @@ final class CaptureController: NSObject {
     private func showSavePanel(for png: Data, image: CGImage, document: ImageDocument? = nil, appName: String?, in session: CaptureSession, entry: CaptureSession.DisplayEntry) {
         guard session.savePanel == nil else { return }
         let panel = NSSavePanel()
-        panel.title = "保存截图"
+        panel.title = L10n.t("保存截图", "Save Screenshot")
         panel.nameFieldStringValue = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
         panel.allowedContentTypes = [.png]
         panel.canCreateDirectories = true
@@ -1678,10 +1679,10 @@ final class CaptureController: NSObject {
                     _ = self.recordHistoryAssetIfEnabled(image, kind: .screenshot, appName: appName, editableDocument: document)
                     session.savePanel = nil
                     self.finish()
-                    self.showToast("已保存到 \(url.lastPathComponent)")
+                    self.showToast(L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)"))
                     return
                 } catch {
-                    entry.canvas.show("保存失败。\(error.localizedDescription)")
+                    entry.canvas.show(L10n.t("保存失败。\(error.localizedDescription)", "Save failed. \(error.localizedDescription)"))
                 }
             }
             session.present()
@@ -1708,7 +1709,7 @@ final class CaptureController: NSObject {
     private func showCountdownHUD(seconds: Int) {
         let screen = currentMouseScreen() ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let size = CGSize(width: 196, height: 56)
+        let size = CGSize(width: 224, height: 56)
         let rect = CGRect(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 44, width: size.width, height: size.height)
 
         let panel = countdownPanel ?? {
@@ -1728,7 +1729,7 @@ final class CaptureController: NSObject {
             AirFloatingChrome(cornerRadius: 24, padding: 10) {
                 HStack(spacing: 10) {
                     AirLiveDot(color: AirTheme.glacialBlue, pulsing: true)
-                    Text("\(seconds) 秒后截图…")
+                    Text(L10n.t("\(seconds) 秒后截图…", "Capturing in \(seconds)s…"))
                         .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
                 }
                 .padding(.horizontal, 8)
@@ -1797,14 +1798,14 @@ final class CaptureController: NSObject {
             requestedPermission = true
             // Trigger the native macOS consent prompt once without stacking a duplicate modal alert.
             if CGRequestScreenCaptureAccess() { return true }
-            showToast("请在系统弹窗中允许「拾屏」屏幕录制权限")
+            showToast(L10n.t("请在系统弹窗中允许「拾屏」屏幕录制权限", "Allow Screen Recording for Capture Air in the system prompt"))
             return false
         }
         let alert = NSAlert()
-        alert.messageText = "拾屏需要屏幕录制权限"
-        alert.informativeText = "请在系统设置的「隐私与安全性」中允许拾屏录制屏幕。授权后重新发起截图，若系统提示退出，请重新打开拾屏。"
-        alert.addButton(withTitle: "打开系统设置")
-        alert.addButton(withTitle: "稍后")
+        alert.messageText = L10n.t("拾屏需要屏幕录制权限", "Capture Air Needs Screen Recording Access")
+        alert.informativeText = L10n.t("请在系统设置的「隐私与安全性」中允许拾屏录制屏幕。授权后重新发起截图，若系统提示退出，请重新打开拾屏。", "Enable Capture Air in System Settings > Privacy & Security > Screen Recording, then relaunch if macOS prompts you.")
+        alert.addButton(withTitle: L10n.t("打开系统设置", "Open System Settings"))
+        alert.addButton(withTitle: L10n.t("稍后", "Later"))
         if AirTheme.runAlert(alert) == .alertFirstButtonReturn { openPermissionSettings() }
         return false
     }
@@ -1814,7 +1815,7 @@ final class CaptureController: NSObject {
         alert.alertStyle = .warning
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: L10n.t("好", "OK"))
         AirTheme.runAlert(alert)
     }
 }

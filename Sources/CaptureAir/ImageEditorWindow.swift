@@ -100,7 +100,7 @@ final class ImageEditorModel {
            var layer = document.state.layers.first(where: { $0.id == selID }) {
             layer.color = nextColor
             document.updateLayer(layer)
-            statusMessage = "已更新所选标注颜色为「\(nextColor.title)」"
+            statusMessage = L10n.t("已更新所选标注颜色为「\(nextColor.title)」", "Updated selected annotation color to \(nextColor.title)")
         }
     }
 
@@ -218,34 +218,34 @@ final class ImageEditorModel {
 
     func copyOutput() {
         guard let image = try? document.renderComposite(scale: exportScale) else {
-            statusMessage = "无法渲染输出图片。"
+            statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
         onCopyImage(image)
-        statusMessage = "已复制到剪贴板（\(image.width) × \(image.height) px）。"
+        statusMessage = L10n.t("已复制到剪贴板（\(image.width) × \(image.height) px）。", "Copied to clipboard (\(image.width) × \(image.height) px).")
     }
 
     func quickSave() {
         guard let image = try? document.renderComposite(scale: exportScale) else {
-            statusMessage = "无法渲染输出图片。"
+            statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
         if let url = onQuickSave(image, exportFormat, document.sourceAppName) {
-            statusMessage = "已保存到 \(url.lastPathComponent)"
+            statusMessage = L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)")
         }
     }
 
     func saveAs() {
         guard let image = try? document.renderComposite(scale: exportScale),
               let data = try? ImageDocument.encode(image, format: exportFormat, jpegQuality: jpegQuality) else {
-            statusMessage = "无法编码导出文件。"
+            statusMessage = L10n.t("无法编码导出文件。", "Unable to encode export file.")
             return
         }
         let panel = NSSavePanel()
-        panel.title = "导出图片"
+        panel.title = L10n.t("导出图片", "Export Image")
         panel.allowedContentTypes = [exportFormat.contentType]
         panel.nameFieldStringValue = ImageDocument.formatFilename(
-            template: "拾屏 {date} {time} {app}",
+            template: L10n.t("拾屏 {date} {time} {app}", "CaptureAir {date} {time} {app}"),
             appName: document.sourceAppName
         ) + "." + exportFormat.fileExtension
         panel.canCreateDirectories = true
@@ -254,9 +254,9 @@ final class ImageEditorModel {
             do {
                 try data.write(to: url, options: .atomic)
                 self.onDidExportImage(image)
-                self.statusMessage = "已导出：\(url.lastPathComponent)"
+                self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
             } catch {
-                self.statusMessage = "导出失败：\(error.localizedDescription)"
+                self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
             }
         }
     }
@@ -270,9 +270,9 @@ final class ImageEditorModel {
             try data.write(to: file, options: .atomic)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(file.path, forType: .string)
-            statusMessage = "已复制路径：\(file.path)"
+            statusMessage = L10n.t("已复制路径：\(file.path)", "Copied path: \(file.path)")
         } catch {
-            statusMessage = "写入临时文件失败。"
+            statusMessage = L10n.t("写入临时文件失败。", "Failed to write temporary file.")
         }
     }
 
@@ -282,13 +282,13 @@ final class ImageEditorModel {
         let md = "![\(url.deletingPathExtension().lastPathComponent)](\(url.path))"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(md, forType: .string)
-        statusMessage = "已保存并复制 Markdown 引用。"
+        statusMessage = L10n.t("已保存并复制 Markdown 引用。", "Saved and copied Markdown link.")
     }
 
     func pinCurrent() {
         guard let image = try? document.renderComposite(scale: .original2x) else { return }
         onPinImage(image, document.sourceScale)
-        statusMessage = "已置顶为浮窗贴图。"
+        statusMessage = L10n.t("已置顶为浮窗贴图。", "Pinned as floating image.")
     }
 
     func triggerOCR() {
@@ -299,7 +299,7 @@ final class ImageEditorModel {
     func runSmartRedaction() {
         guard !isAnalyzing, let clean = try? document.renderForAnalysis() else { return }
         isAnalyzing = true
-        statusMessage = "正在检测敏感信息…"
+        statusMessage = L10n.t("正在检测敏感信息…", "Scanning for sensitive info…")
         let cropOrigin = document.state.cropRect.origin
         Task.detached(priority: .userInitiated) {
             let analysis = try? VisionService.analyze(clean)
@@ -314,7 +314,9 @@ final class ImageEditorModel {
                     )
                 }
                 self.pendingSuggestions = items
-                self.statusMessage = items.isEmpty ? "未检测到疑似邮箱、手机号或密钥。" : "检测到 \(items.count) 处敏感信息，请确认后应用。"
+                self.statusMessage = items.isEmpty
+                    ? L10n.t("未检测到疑似邮箱、手机号或密钥。", "No emails, phone numbers, or secrets detected.")
+                    : L10n.t("检测到 \(items.count) 处敏感信息，请确认后应用。", "Found \(items.count) sensitive item(s). Review and apply.")
             }
         }
     }
@@ -328,7 +330,7 @@ final class ImageEditorModel {
                 state.layers.append(AnnotationLayer(shape: .solidRedact(item.rect), color: .black, strokeWidth: 4))
             }
         }
-        statusMessage = "已遮盖 \(chosen.count) 处敏感信息。"
+        statusMessage = L10n.t("已遮盖 \(chosen.count) 处敏感信息。", "Redacted \(chosen.count) sensitive item(s).")
     }
 
     static var supportedBaselineTypes: [UTType] {
@@ -341,17 +343,17 @@ final class ImageEditorModel {
 
     func saveAsDiffBaseline() {
         guard let clean = try? document.renderForAnalysis() else { return }
-        let name = document.sourceAppName.map { "\($0) 截图" } ?? "当前截图"
+        let name = document.sourceAppName.map { L10n.t("\($0) 截图", "\($0) Capture") } ?? L10n.t("当前截图", "Current Capture")
         let baseline = DiffBaseline(scaleFactor: document.sourceScale, sourceName: name, image: clean)
         onSetBaseline(baseline)
         diffBaseline = baseline
         diffErrorMessage = nil
-        statusMessage = "已设为截图对比基准（\(clean.width) × \(clean.height) px）。"
+        statusMessage = L10n.t("已设为截图对比基准（\(clean.width) × \(clean.height) px）。", "Set as diff baseline (\(clean.width) × \(clean.height) px).")
     }
 
     func importBaselineFromFile(openDiffAfter: Bool = true) {
         let panel = NSOpenPanel()
-        panel.title = "导入对比基准图（支持 PNG / JPG / WebP / PSD）"
+        panel.title = L10n.t("导入对比基准图（支持 PNG / JPG / WebP / PSD）", "Import Diff Baseline (PNG / JPG / WebP / PSD)")
         panel.allowedContentTypes = Self.supportedBaselineTypes
         panel.allowsMultipleSelection = false
         AirTheme.presentDialog(panel) { [weak self] result in
@@ -377,14 +379,14 @@ final class ImageEditorModel {
                 }
             }
             recomputeDiff()
-            statusMessage = "已导入基准图：\(url.lastPathComponent)（\(cg.width) × \(cg.height) px）"
+            statusMessage = L10n.t("已导入基准图：\(url.lastPathComponent)（\(cg.width) × \(cg.height) px）", "Imported baseline: \(url.lastPathComponent) (\(cg.width) × \(cg.height) px)")
             if openDiffAfter {
                 showDiffSheet = true
             }
         } catch {
             let msg = url.pathExtension.lowercased() == "psd"
-                ? "无法解析该 PSD（请在 Photoshop 保存时开启「最大化兼容性」，或导出为 PNG 后重试）。"
-                : "无法读取基准图：\(error.localizedDescription)"
+                ? L10n.t("无法解析该 PSD（请在 Photoshop 保存时开启「最大化兼容性」，或导出为 PNG 后重试）。", "Unable to read this PSD. Enable Maximize Compatibility in Photoshop or export as PNG.")
+                : L10n.t("无法读取基准图：\(error.localizedDescription)", "Unable to read baseline: \(error.localizedDescription)")
             diffErrorMessage = msg
             statusMessage = msg
             if openDiffAfter {
@@ -442,7 +444,7 @@ final class ImageEditorModel {
               let layer = document.state.layers.first(where: { $0.id == selID }) else { return }
         let updated = layer.withRedactionStyle(style, sourceScale: document.sourceScale)
         document.updateLayer(updated)
-        statusMessage = "已切换所选脱敏为「\(style.title)」"
+        statusMessage = L10n.t("已切换所选脱敏为「\(style.title)」", "Switched redaction style to \(style.title)")
     }
 
     func deleteSelectedLayer() {
@@ -456,7 +458,7 @@ final class ImageEditorModel {
 final class ImageEditorWindowManager: NSObject, NSWindowDelegate {
     private var windows: [UUID: NSWindow] = [:]
 
-    func open(model: ImageEditorModel, title: String = "拾屏 · 图片编辑器") {
+    func open(model: ImageEditorModel, title: String = L10n.t("\(L10n.appName) · 图片编辑器", "\(L10n.appName) · Image Editor")) {
         let id = model.document.id
         let view = ImageEditorView(model: model)
         let win = NSWindow(contentViewController: NSHostingController(rootView: view))
@@ -502,7 +504,7 @@ private struct ImageEditorView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     if model.showOriginalPreview {
-                        Text("原图预览 · 再次点击对比按钮或松开恢复编辑画面")
+                        Text(L10n.t("原图预览 · 再次点击对比按钮或松开恢复编辑画面", "Original Preview · Click compare again to return to edited view"))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12)
@@ -541,17 +543,17 @@ private struct ImageEditorView: View {
             // Band 1: Document operations & primary outputs
             HStack(spacing: 8) {
                 HStack(spacing: 3) {
-                    AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !model.document.canUndo, size: CGSize(width: 28, height: 28)) {
+                    AirIconButton(icon: "arrow.uturn.backward", title: L10n.t("撤销 (⌘Z)", "Undo (⌘Z)"), isDisabled: !model.document.canUndo, size: CGSize(width: 28, height: 28)) {
                         model.document.undo()
                     }
                     .keyboardShortcut("z", modifiers: .command)
 
-                    AirIconButton(icon: "arrow.uturn.forward", title: "重做 (⇧⌘Z)", isDisabled: !model.document.canRedo, size: CGSize(width: 28, height: 28)) {
+                    AirIconButton(icon: "arrow.uturn.forward", title: L10n.t("重做 (⇧⌘Z)", "Redo (⇧⌘Z)"), isDisabled: !model.document.canRedo, size: CGSize(width: 28, height: 28)) {
                         model.document.redo()
                     }
                     .keyboardShortcut("z", modifiers: [.command, .shift])
 
-                    AirIconButton(icon: "rotate.right", title: "顺时针旋转 90°", size: CGSize(width: 28, height: 28)) {
+                    AirIconButton(icon: "rotate.right", title: L10n.t("顺时针旋转 90°", "Rotate 90° Clockwise"), size: CGSize(width: 28, height: 28)) {
                         model.document.rotateClockwise()
                     }
                 }
@@ -559,33 +561,33 @@ private struct ImageEditorView: View {
                 .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
 
                 HStack(spacing: 4) {
-                    studioActionPill(icon: "eye.slash", title: "智能脱敏", disabled: model.isAnalyzing) {
+                    studioActionPill(icon: "eye.slash", title: L10n.t("智能脱敏", "Smart Redact"), disabled: model.isAnalyzing) {
                         model.runSmartRedaction()
                     }
-                    studioActionPill(icon: "text.viewfinder", title: "识字 / 翻译") {
+                    studioActionPill(icon: "text.viewfinder", title: L10n.t("识字 / 翻译", "OCR / Translate")) {
                         model.triggerOCR()
                     }
 
                     Menu {
                         Button {
                             if let clean = try? model.document.renderForAnalysis() { model.onSendToAI(clean) }
-                        } label: { Label("发给 AI 分析…", systemImage: "sparkles") }
+                        } label: { Label(L10n.t("发给 AI 分析…", "Analyze with AI…"), systemImage: "sparkles") }
                         Button {
                             model.onOpenSuperActions(model.document)
-                        } label: { Label("运行超级动作…", systemImage: "wand.and.stars") }
+                        } label: { Label(L10n.t("运行超级动作…", "Run Super Actions…"), systemImage: "wand.and.stars") }
                         Divider()
-                        Button { model.saveAsDiffBaseline() } label: { Label("设为对比基准", systemImage: "bookmark") }
+                        Button { model.saveAsDiffBaseline() } label: { Label(L10n.t("设为对比基准", "Set as Diff Baseline"), systemImage: "bookmark") }
                         Button { model.importBaselineFromFile(openDiffAfter: true) } label: {
-                            Label("从文件导入基准图对比（PNG / PSD）…", systemImage: "doc.badge.plus")
+                            Label(L10n.t("从文件导入基准图对比（PNG / PSD）…", "Compare with Baseline File (PNG / PSD)…"), systemImage: "doc.badge.plus")
                         }
-                        Button { model.compareWithBaseline() } label: { Label("与基准图对比…", systemImage: "square.split.2x1") }
+                        Button { model.compareWithBaseline() } label: { Label(L10n.t("与基准图对比…", "Compare with Baseline…"), systemImage: "square.split.2x1") }
                         Divider()
-                        Button { model.showFeedbackSheet = true } label: { Label("生成问题反馈包…", systemImage: "shippingbox") }
+                        Button { model.showFeedbackSheet = true } label: { Label(L10n.t("生成问题反馈包…", "Create Issue Bundle…"), systemImage: "shippingbox") }
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 11.5, weight: .semibold))
-                            Text("更多")
+                            Text(L10n.t("更多", "More"))
                                 .font(AirType.control)
                         }
                         .foregroundStyle(.primary)
@@ -599,13 +601,15 @@ private struct ImageEditorView: View {
 
                 Spacer(minLength: 8)
 
-                AirIconButton(icon: "pin", title: "置顶贴图", size: CGSize(width: 28, height: 28)) {
+                AirIconButton(icon: "pin", title: L10n.t("置顶贴图", "Pin Image"), size: CGSize(width: 28, height: 28)) {
                     model.pinCurrent()
                 }
 
                 AirIconButton(
                     icon: "sidebar.right",
-                    title: model.showInspector ? "收起右侧美化与导出栏 (⌥⌘I)" : "展开右侧美化与导出栏 (⌥⌘I)",
+                    title: model.showInspector
+                        ? L10n.t("收起右侧美化与导出栏 (⌥⌘I)", "Hide Beautify & Export Inspector (⌥⌘I)")
+                        : L10n.t("展开右侧美化与导出栏 (⌥⌘I)", "Show Beautify & Export Inspector (⌥⌘I)"),
                     isSelected: model.showInspector,
                     size: CGSize(width: 28, height: 28)
                 ) {
@@ -620,7 +624,7 @@ private struct ImageEditorView: View {
                 Button {
                     model.quickSave()
                 } label: {
-                    Label("保存", systemImage: "square.and.arrow.down")
+                    Label(L10n.t("保存", "Save"), systemImage: "square.and.arrow.down")
                         .font(AirType.control)
                         .padding(.horizontal, 10)
                         .frame(height: 28)
@@ -629,7 +633,7 @@ private struct ImageEditorView: View {
                 .buttonStyle(AirPressButtonStyle())
                 .keyboardShortcut("s", modifiers: .command)
 
-                AirPrimaryCTA(title: "复制图片", icon: "doc.on.doc", height: 28, compact: true) {
+                AirPrimaryCTA(title: L10n.t("复制图片", "Copy"), icon: "doc.on.doc", height: 28, compact: true) {
                     model.copyOutput()
                 }
                 .keyboardShortcut("c", modifiers: .command)
@@ -693,12 +697,13 @@ private struct ImageEditorView: View {
                 Button {
                     showColorPopover.toggle()
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "lineweight")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Text("\(model.stroke.title)·\(model.fontSize.title)")
-                            .font(.system(size: 12, weight: .medium))
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(Color.secondary)
+                            .frame(width: model.stroke.dotDiameter, height: model.stroke.dotDiameter)
+                            .frame(width: 12, height: 12)
+                        Text(model.fontSize.shortCode)
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 8)
@@ -706,28 +711,59 @@ private struct ImageEditorView: View {
                     .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(AirPressButtonStyle())
-                .help("调整标注线宽与文字字号")
+                .help(L10n.t("调整标注线宽与文字字号", "Stroke Width & Font Size"))
                 .popover(isPresented: $showColorPopover, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("标注颜色（按工具独立记忆）").font(AirType.captionMedium).foregroundStyle(.secondary)
+                        Text(L10n.t("标注颜色（按工具独立记忆）", "Annotation Color (Remembered per Tool)")).font(AirType.captionMedium).foregroundStyle(.secondary)
                         AirColorSwatchGrid(selected: model.color) { model.selectColor($0) }
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("线宽").font(AirType.captionMedium).foregroundStyle(.secondary)
-                                Picker("线宽", selection: Binding(
-                                    get: { model.stroke },
-                                    set: { model.selectStroke($0) }
-                                )) {
-                                    ForEach(StrokePreset.allCases) { Text($0.title).tag($0) }
+                                Text(L10n.t("线宽", "Stroke")).font(AirType.captionMedium).foregroundStyle(.secondary)
+                                HStack(spacing: 3) {
+                                    ForEach(StrokePreset.allCases) { preset in
+                                        let active = model.stroke == preset
+                                        Button {
+                                            model.selectStroke(preset)
+                                        } label: {
+                                            Circle()
+                                                .fill(active ? AirTheme.selectedPillInk(scheme) : Color.secondary)
+                                                .frame(width: preset.dotDiameter, height: preset.dotDiameter)
+                                                .frame(width: 30, height: 24)
+                                                .background(
+                                                    active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                                    in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(L10n.t("线宽：\(preset.title)", "Stroke: \(preset.title)"))
+                                    }
                                 }
-                                .pickerStyle(.segmented).labelsHidden().frame(width: 108)
+                                .padding(3)
+                                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("字号").font(AirType.captionMedium).foregroundStyle(.secondary)
-                                Picker("字号", selection: $model.fontSize) {
-                                    ForEach(FontSizePreset.allCases) { Text($0.title).tag($0) }
+                                Text(L10n.t("字号", "Font Size")).font(AirType.captionMedium).foregroundStyle(.secondary)
+                                HStack(spacing: 3) {
+                                    ForEach(FontSizePreset.allCases) { preset in
+                                        let active = model.fontSize == preset
+                                        Button {
+                                            model.fontSize = preset
+                                        } label: {
+                                            Text(preset.shortCode)
+                                                .font(.system(size: 12, weight: active ? .bold : .medium, design: .rounded))
+                                                .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
+                                                .frame(width: 30, height: 24)
+                                                .background(
+                                                    active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                                    in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(L10n.t("字号：\(preset.title)", "Font Size: \(preset.title)"))
+                                    }
                                 }
-                                .pickerStyle(.segmented).labelsHidden().frame(width: 108)
+                                .padding(3)
+                                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             }
                         }
                     }
@@ -741,18 +777,17 @@ private struct ImageEditorView: View {
                             Button {
                                 model.switchSelectedRedactionStyle(style)
                             } label: {
-                                Text(style.title)
+                                Image(systemName: style.symbol)
                                     .font(.system(size: 12, weight: active ? .semibold : .medium))
                                     .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
-                                    .padding(.horizontal, 8)
-                                    .frame(height: 24)
+                                    .frame(width: 26, height: 24)
                                     .background(
                                         active ? AirTheme.selectedPillFill(scheme) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                                     )
                             }
                             .buttonStyle(.plain)
-                            .help("一键切换脱敏方式：\(style.title)")
+                            .help(L10n.t("一键切换脱敏方式：\(style.title)", "Switch Redaction Style: \(style.title)"))
                         }
                     }
                     .padding(3)
@@ -770,7 +805,7 @@ private struct ImageEditorView: View {
                             .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                     }
                     .buttonStyle(AirPressButtonStyle())
-                    .help("删除当前选中的标注 (Delete)")
+                    .help(L10n.t("删除当前选中的标注 (Delete)", "Delete Selected Annotation (Delete)"))
                 }
             }
             .frame(maxWidth: .infinity)
@@ -821,10 +856,10 @@ private struct ImageEditorView: View {
         AirFloatingChrome(cornerRadius: 24, padding: 10) {
             HStack(spacing: 10) {
                 Image(systemName: "eye.slash.fill").foregroundStyle(.orange)
-                Text("检测到 \(model.pendingSuggestions.count) 处敏感信息（已选 \(model.pendingSuggestions.filter(\.selected).count) 处）")
+                Text(L10n.t("检测到 \(model.pendingSuggestions.count) 处敏感信息（已选 \(model.pendingSuggestions.filter(\.selected).count) 处）", "Found \(model.pendingSuggestions.count) sensitive items (\(model.pendingSuggestions.filter(\.selected).count) selected)"))
                     .font(.callout.weight(.medium))
-                AirPrimaryCTA(title: "一键遮盖", height: 26, compact: true) { model.applyPendingRedactions() }
-                Button("取消") { model.pendingSuggestions.removeAll() }
+                AirPrimaryCTA(title: L10n.t("一键遮盖", "Redact"), height: 26, compact: true) { model.applyPendingRedactions() }
+                Button(L10n.t("取消", "Cancel")) { model.pendingSuggestions.removeAll() }
                     .controlSize(.small)
             }
             .padding(.horizontal, 6)
@@ -834,8 +869,8 @@ private struct ImageEditorView: View {
     private var inspectorSidebar: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                AirInspectorSection(title: "美化画布", icon: "sparkles.rectangle.stack") {
-                    Toggle("启用美化背景与圆角", isOn: Binding(
+                AirInspectorSection(title: L10n.t("美化画布", "Beautify Canvas"), icon: "sparkles.rectangle.stack") {
+                    Toggle(L10n.t("启用美化背景与圆角", "Background & Rounded Corners"), isOn: Binding(
                         get: { model.document.state.beautify.enabled },
                         set: { v in model.document.mutate { $0.beautify.enabled = v } }
                     ))
@@ -859,8 +894,9 @@ private struct ImageEditorView: View {
                                                                   lineWidth: active ? 2 : 0.8)
                                             )
                                         Text(preset.title)
-                                            .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                                            .font(.system(size: 11, weight: active ? .semibold : .regular))
                                             .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
+                                            .lineLimit(1)
                                     }
                                 }
                                 .buttonStyle(AirPressButtonStyle())
@@ -868,7 +904,7 @@ private struct ImageEditorView: View {
                         }
 
                         sliderRow(
-                            label: "留白",
+                            label: L10n.t("留白", "Padding"),
                             valueText: "\(Int(model.document.state.beautify.padding)) pt",
                             value: Binding(
                                 get: { Double(model.document.state.beautify.padding) },
@@ -877,7 +913,7 @@ private struct ImageEditorView: View {
                             range: 16...120
                         )
                         sliderRow(
-                            label: "圆角",
+                            label: L10n.t("圆角", "Corner Radius"),
                             valueText: "\(Int(model.document.state.beautify.cornerRadius)) pt",
                             value: Binding(
                                 get: { Double(model.document.state.beautify.cornerRadius) },
@@ -886,7 +922,7 @@ private struct ImageEditorView: View {
                             range: 0...32
                         )
                         sliderRow(
-                            label: "阴影",
+                            label: L10n.t("阴影", "Shadow"),
                             valueText: "\(Int(model.document.state.beautify.shadowRadius)) pt",
                             value: Binding(
                                 get: { Double(model.document.state.beautify.shadowRadius) },
@@ -897,8 +933,8 @@ private struct ImageEditorView: View {
                     }
                 }
 
-                AirInspectorSection(title: "水印与胶片质感", icon: "wand.and.rays") {
-                    Toggle("添加文字水印", isOn: Binding(
+                AirInspectorSection(title: L10n.t("水印与胶片质感", "Watermark & Film"), icon: "wand.and.rays") {
+                    Toggle(L10n.t("添加文字水印", "Text Watermark"), isOn: Binding(
                         get: { model.document.state.watermark.enabled },
                         set: { v in model.document.mutate { $0.watermark.enabled = v } }
                     ))
@@ -906,13 +942,13 @@ private struct ImageEditorView: View {
                     .controlSize(.small)
 
                     if model.document.state.watermark.enabled {
-                        TextField("水印文字", text: Binding(
+                        TextField(L10n.t("水印文字", "Watermark Text"), text: Binding(
                             get: { model.document.state.watermark.text },
                             set: { v in model.document.mutate { $0.watermark.text = v } }
                         ))
                         .textFieldStyle(.roundedBorder)
 
-                        Picker("水印配色", selection: Binding(
+                        Picker(L10n.t("水印配色", "Watermark Tone"), selection: Binding(
                             get: { model.document.state.watermark.colorMode },
                             set: { v in model.document.mutate { $0.watermark.colorMode = v } }
                         )) {
@@ -922,7 +958,7 @@ private struct ImageEditorView: View {
                         .labelsHidden()
 
                         sliderRow(
-                            label: "不透明度",
+                            label: L10n.t("不透明度", "Opacity"),
                             valueText: "\(Int(model.document.state.watermark.opacity * 100))%",
                             value: Binding(
                                 get: { Double(model.document.state.watermark.opacity) },
@@ -932,7 +968,7 @@ private struct ImageEditorView: View {
                         )
 
                         sliderRow(
-                            label: "字号大小",
+                            label: L10n.t("字号大小", "Size"),
                             valueText: "\(Int(model.document.state.watermark.scale * 100))%",
                             value: Binding(
                                 get: { Double(model.document.state.watermark.scale) },
@@ -941,7 +977,7 @@ private struct ImageEditorView: View {
                             range: 0.6...2.0
                         )
 
-                        Toggle("斜向平铺整张画面", isOn: Binding(
+                        Toggle(L10n.t("斜向平铺整张画面", "Tile Diagonally"), isOn: Binding(
                             get: { model.document.state.watermark.tiled },
                             set: { v in model.document.mutate { $0.watermark.tiled = v } }
                         ))
@@ -950,7 +986,7 @@ private struct ImageEditorView: View {
 
                     Divider().padding(.vertical, 2)
 
-                    Toggle("复古胶片质感", isOn: Binding(
+                    Toggle(L10n.t("复古胶片质感", "Retro Film Look"), isOn: Binding(
                         get: { model.document.state.retro.enabled },
                         set: { v in model.document.mutate { $0.retro.enabled = v } }
                     ))
@@ -959,7 +995,7 @@ private struct ImageEditorView: View {
 
                     if model.document.state.retro.enabled {
                         sliderRow(
-                            label: "强度",
+                            label: L10n.t("强度", "Intensity"),
                             valueText: "\(Int(model.document.state.retro.intensity * 100))%",
                             value: Binding(
                                 get: { Double(model.document.state.retro.intensity) },
@@ -970,8 +1006,8 @@ private struct ImageEditorView: View {
                     }
                 }
 
-                AirInspectorSection(title: "导出与交付", icon: "square.and.arrow.up") {
-                    Picker("格式", selection: $model.exportFormat) {
+                AirInspectorSection(title: L10n.t("导出与交付", "Export & Share"), icon: "square.and.arrow.up") {
+                    Picker(L10n.t("格式", "Format"), selection: $model.exportFormat) {
                         ForEach(ExportFormat.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -979,29 +1015,29 @@ private struct ImageEditorView: View {
 
                     if model.exportFormat == .jpeg {
                         sliderRow(
-                            label: "画质",
+                            label: L10n.t("画质", "Quality"),
                             valueText: "\(Int(model.jpegQuality * 100))%",
                             value: $model.jpegQuality,
                             range: 0.5...1.0
                         )
                     }
 
-                    Picker("缩放", selection: $model.exportScale) {
+                    Picker(L10n.t("缩放", "Scale"), selection: $model.exportScale) {
                         ForEach(ExportScale.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
 
                     HStack(spacing: 8) {
-                        Button("另存为…") { model.saveAs() }
+                        Button(L10n.t("另存为…", "Save As…")) { model.saveAs() }
                             .frame(maxWidth: .infinity)
-                        Button("复制路径") { model.copyTempPath() }
+                        Button(L10n.t("复制路径", "Copy Path")) { model.copyTempPath() }
                             .frame(maxWidth: .infinity)
                     }
                     Button {
                         model.copyMarkdownReference()
                     } label: {
-                        Label("保存并复制 Markdown", systemImage: "doc.richtext")
+                        Label(L10n.t("保存并复制 Markdown", "Save & Copy Markdown"), systemImage: "doc.richtext")
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -1013,18 +1049,23 @@ private struct ImageEditorView: View {
                             Button {
                                 model.switchSelectedRedactionStyle(style)
                             } label: {
-                                Text(style.title)
-                                    .font(.system(size: 12, weight: active ? .semibold : .medium))
-                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
-                                    .padding(.horizontal, 8)
-                                    .frame(height: 24)
-                                    .background(
-                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                                    )
+                                HStack(spacing: 4) {
+                                    Image(systemName: style.symbol)
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text(style.title)
+                                        .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 24)
+                                .background(
+                                    active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                )
                             }
                             .buttonStyle(.plain)
-                            .help("一键切换脱敏方式：\(style.title)")
+                            .help(L10n.t("一键切换脱敏方式：\(style.title)", "Switch Redaction Style: \(style.title)"))
                         }
                     }
                     .padding(3)
@@ -1035,7 +1076,7 @@ private struct ImageEditorView: View {
                     Button(role: .destructive) {
                         model.deleteSelectedLayer()
                     } label: {
-                        Label("删除当前选中标注", systemImage: "trash")
+                        Label(L10n.t("删除当前选中标注", "Delete Selected Annotation"), systemImage: "trash")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -1065,7 +1106,7 @@ private struct ImageEditorView: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 3)
                 .background(AirTheme.trayFill(scheme), in: Capsule())
-            Text("\(model.document.state.layers.count) 个标注图层")
+            Text(L10n.t("\(model.document.state.layers.count) 个标注图层", "\(model.document.state.layers.count) layers"))
                 .font(AirType.caption)
                 .foregroundStyle(.secondary)
             if let msg = model.statusMessage {
@@ -1079,7 +1120,9 @@ private struct ImageEditorView: View {
             if model.hasEditsToCompare {
                 AirIconButton(
                     icon: model.showOriginalPreview ? "eye.fill" : "eye",
-                    title: model.showOriginalPreview ? "恢复显示编辑效果" : "对比未标注原图",
+                    title: model.showOriginalPreview
+                        ? L10n.t("恢复显示编辑效果", "Show Edited View")
+                        : L10n.t("对比未标注原图", "Compare Original"),
                     isSelected: model.showOriginalPreview,
                     size: CGSize(width: 26, height: 26)
                 ) {
@@ -1090,12 +1133,12 @@ private struct ImageEditorView: View {
             }
 
             HStack(spacing: 2) {
-                zoomModePill(id: "fit", title: "适应", active: model.zoomMode == .fitWindow, helpText: "完整适应窗口 (⌘0)") {
+                zoomModePill(id: "fit", title: L10n.t("适应", "Fit"), active: model.zoomMode == .fitWindow, helpText: L10n.t("完整适应窗口 (⌘0)", "Fit to Window (⌘0)")) {
                     model.setZoomMode(.fitWindow)
                 }
                 .keyboardShortcut("0", modifiers: .command)
 
-                zoomModePill(id: "width", title: "适宽", active: model.zoomMode == .fitWidth, helpText: "铺满画布宽度，适合长截图阅读 (⌘9)") {
+                zoomModePill(id: "width", title: L10n.t("适宽", "Width"), active: model.zoomMode == .fitWidth, helpText: L10n.t("铺满画布宽度，适合长截图阅读 (⌘9)", "Fit to Width for Long Captures (⌘9)")) {
                     model.setZoomMode(.fitWidth)
                 }
                 .keyboardShortcut("9", modifiers: .command)
@@ -1104,7 +1147,7 @@ private struct ImageEditorView: View {
                     id: "actual",
                     title: "1:1",
                     active: { if case .custom(let v) = model.zoomMode { return abs(v - 1.0) < 0.01 }; return false }(),
-                    helpText: "实际逻辑大小 100% (⌘1)"
+                    helpText: L10n.t("实际逻辑大小 100% (⌘1)", "Actual Size 100% (⌘1)")
                 ) {
                     model.setCustomZoom(1.0)
                 }
@@ -1114,7 +1157,7 @@ private struct ImageEditorView: View {
             .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             HStack(spacing: 5) {
-                AirIconButton(icon: "minus.magnifyingglass", title: "缩小 (⌘-)", size: CGSize(width: 26, height: 26)) {
+                AirIconButton(icon: "minus.magnifyingglass", title: L10n.t("缩小 (⌘-)", "Zoom Out (⌘-)"), size: CGSize(width: 26, height: 26)) {
                     model.stepZoom(zoomingIn: false)
                 }
                 .keyboardShortcut("-", modifiers: .command)
@@ -1129,15 +1172,15 @@ private struct ImageEditorView: View {
                 .controlSize(.small)
                 .frame(width: 100)
 
-                AirIconButton(icon: "plus.magnifyingglass", title: "放大 (⌘+)", size: CGSize(width: 26, height: 26)) {
+                AirIconButton(icon: "plus.magnifyingglass", title: L10n.t("放大 (⌘+)", "Zoom In (⌘+)"), size: CGSize(width: 26, height: 26)) {
                     model.stepZoom(zoomingIn: true)
                 }
                 .keyboardShortcut("=", modifiers: .command)
 
                 Menu {
-                    Button("适应窗口 (⌘0)") { model.setZoomMode(.fitWindow) }
-                    Button("适应宽度 (⌘9)") { model.setZoomMode(.fitWidth) }
-                    Button("实际大小 100% (⌘1)") { model.setCustomZoom(1.0) }
+                    Button(L10n.t("适应窗口 (⌘0)", "Fit to Window (⌘0)")) { model.setZoomMode(.fitWindow) }
+                    Button(L10n.t("适应宽度 (⌘9)", "Fit to Width (⌘9)")) { model.setZoomMode(.fitWidth) }
+                    Button(L10n.t("实际大小 100% (⌘1)", "Actual Size 100% (⌘1)")) { model.setCustomZoom(1.0) }
                     Divider()
                     ForEach([0.25, 0.50, 0.75, 1.50, 2.00, 3.00, 4.00], id: \.self) { level in
                         Button("\(Int(level * 100))%") { model.setCustomZoom(level) }
@@ -1150,7 +1193,7 @@ private struct ImageEditorView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .help("缩放比例预设（支持触控板双指捏合、⌘+滚轮缩放与空格拖动画布）")
+                .help(L10n.t("缩放比例预设（支持触控板双指捏合、⌘+滚轮缩放与空格拖动画布）", "Zoom Presets (Pinch, ⌘+Scroll to zoom, Space+Drag to pan)"))
             }
         }
         .padding(.horizontal, 14)
@@ -1874,7 +1917,9 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let viewFont = max(12, pixelFontSize * scaleToView)
         let field = NSTextField(frame: CGRect(x: viewPt.x, y: viewPt.y, width: 260, height: max(26, viewFont * 1.45)))
         field.stringValue = initialText
-        field.placeholderString = isCallout ? "输入批注标签，回车添加" : "输入文字，回车添加"
+        field.placeholderString = isCallout
+            ? L10n.t("输入批注标签，回车添加", "Enter callout text, Return to add")
+            : L10n.t("输入文字，回车添加", "Enter text, Return to add")
         field.font = .systemFont(ofSize: viewFont, weight: .semibold)
         if isCallout {
             field.textColor = (color == .white || color == .yellow) ? .black : .white
@@ -1961,29 +2006,41 @@ private struct FeedbackBundleSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("导出问题反馈包").font(.title3.weight(.semibold))
-            TextField("问题标题（可选）", text: $draft.title)
+            Text(L10n.t("导出问题反馈包", "Export Issue Bundle")).font(.title3.weight(.semibold))
+            TextField(L10n.t("问题标题（可选）", "Issue Title (optional)"), text: $draft.title)
 
             Group {
-                Text("现象").font(.caption).foregroundStyle(.secondary)
+                Text(L10n.t("现象", "Symptom")).font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $draft.symptom).frame(height: 58)
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
-                Text("复现步骤").font(.caption).foregroundStyle(.secondary)
+                Text(L10n.t("复现步骤", "Steps to Reproduce")).font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $draft.reproSteps).frame(height: 68)
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
-                Text("预期结果").font(.caption).foregroundStyle(.secondary)
+                Text(L10n.t("预期结果", "Expected Result")).font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $draft.expectedResult).frame(height: 48)
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
             }
 
-            GroupBox("附带环境信息（默认精简，仅写入已勾选字段）") {
+            GroupBox(L10n.t("附带环境信息（默认精简，仅写入已勾选字段）", "Environment Metadata (only checked fields included)")) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Toggle("来源应用名\(draft.appName.map { "（\($0)）" } ?? "（无）")", isOn: $draft.includeAppName)
+                    Toggle(
+                        L10n.t(
+                            "来源应用名\(draft.appName.map { "（\($0)）" } ?? "（无）")",
+                            "Source App\(draft.appName.map { " (\($0))" } ?? " (None)")"
+                        ),
+                        isOn: $draft.includeAppName
+                    )
                         .disabled(draft.appName == nil)
-                    Toggle("应用版本\(draft.appVersion.map { "（\($0)）" } ?? "（无）")", isOn: $draft.includeAppVersion)
+                    Toggle(
+                        L10n.t(
+                            "应用版本\(draft.appVersion.map { "（\($0)）" } ?? "（无）")",
+                            "App Version\(draft.appVersion.map { " (\($0))" } ?? " (None)")"
+                        ),
+                        isOn: $draft.includeAppVersion
+                    )
                         .disabled(draft.appVersion == nil)
-                    Toggle("macOS 系统版本", isOn: $draft.includeOSVersion)
-                    Toggle("记录时间戳", isOn: $draft.includeTimestamp)
+                    Toggle(L10n.t("macOS 系统版本", "macOS Version"), isOn: $draft.includeOSVersion)
+                    Toggle(L10n.t("记录时间戳", "Timestamp"), isOn: $draft.includeTimestamp)
                 }
                 .padding(4)
             }
@@ -1993,37 +2050,37 @@ private struct FeedbackBundleSheet: View {
             }
 
             HStack {
-                Button("复制 Markdown 文本") {
+                Button(L10n.t("复制 Markdown 文本", "Copy Markdown")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(draft.renderMarkdown(), forType: .string)
-                    feedbackNotice = "已复制 Markdown 报告。"
+                    feedbackNotice = L10n.t("已复制 Markdown 报告。", "Copied Markdown report.")
                 }
                 Spacer()
-                Button("取消") { model.showFeedbackSheet = false }
-                Button("导出 ZIP…") { exportZip() }
-                Button("导出文件夹…") { exportFolder() }
+                Button(L10n.t("取消", "Cancel")) { model.showFeedbackSheet = false }
+                Button(L10n.t("导出 ZIP…", "Export ZIP…")) { exportZip() }
+                Button(L10n.t("导出文件夹…", "Export Folder…")) { exportFolder() }
                     .buttonStyle(.borderedProminent)
             }
         }
         .padding(18)
-        .frame(width: 500)
+        .frame(width: 520)
     }
 
     private func exportFolder() {
         guard let img = try? model.document.renderComposite(scale: model.exportScale),
               let png = try? ImageDocument.pngData(img) else { return }
         let panel = NSSavePanel()
-        panel.title = "导出反馈包文件夹"
-        panel.nameFieldStringValue = ImageDocument.formatFilename(template: "反馈包-{date}-{time}")
+        panel.title = L10n.t("导出反馈包文件夹", "Export Issue Bundle Folder")
+        panel.nameFieldStringValue = ImageDocument.formatFilename(template: L10n.t("反馈包-{date}-{time}", "IssueBundle-{date}-{time}"))
         panel.canCreateDirectories = true
         AirTheme.presentDialog(panel) { res in
             guard res == .OK, let url = panel.url else { return }
             do {
                 _ = try FeedbackBundleExporter.exportFolder(draft: draft, pngData: png, to: url)
-                model.statusMessage = "已导出反馈包：\(url.lastPathComponent)"
+                model.statusMessage = L10n.t("已导出反馈包：\(url.lastPathComponent)", "Exported bundle: \(url.lastPathComponent)")
                 model.showFeedbackSheet = false
             } catch {
-                feedbackNotice = "导出失败：\(error.localizedDescription)"
+                feedbackNotice = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
             }
         }
     }
@@ -2032,17 +2089,17 @@ private struct FeedbackBundleSheet: View {
         guard let img = try? model.document.renderComposite(scale: model.exportScale),
               let png = try? ImageDocument.pngData(img) else { return }
         let panel = NSSavePanel()
-        panel.title = "导出反馈包 ZIP"
+        panel.title = L10n.t("导出反馈包 ZIP", "Export Issue Bundle ZIP")
         panel.allowedContentTypes = [.zip]
-        panel.nameFieldStringValue = ImageDocument.formatFilename(template: "反馈包-{date}-{time}") + ".zip"
+        panel.nameFieldStringValue = ImageDocument.formatFilename(template: L10n.t("反馈包-{date}-{time}", "IssueBundle-{date}-{time}")) + ".zip"
         AirTheme.presentDialog(panel) { res in
             guard res == .OK, let url = panel.url else { return }
             do {
                 _ = try FeedbackBundleExporter.exportZip(draft: draft, pngData: png, to: url)
-                model.statusMessage = "已导出 ZIP 反馈包：\(url.lastPathComponent)"
+                model.statusMessage = L10n.t("已导出 ZIP 反馈包：\(url.lastPathComponent)", "Exported ZIP bundle: \(url.lastPathComponent)")
                 model.showFeedbackSheet = false
             } catch {
-                feedbackNotice = "导出失败：\(error.localizedDescription)"
+                feedbackNotice = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
             }
         }
     }
@@ -2059,10 +2116,10 @@ private enum DiffViewMode: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .highlight: "差异高亮"
-        case .overlay: "叠加透明"
-        case .curtain: "卷帘对比"
-        case .sideBySide: "并排对比"
+        case .highlight: L10n.t("差异高亮", "Highlight")
+        case .overlay: L10n.t("叠加透明", "Overlay")
+        case .curtain: L10n.t("卷帘对比", "Curtain")
+        case .sideBySide: L10n.t("并排对比", "Side-by-Side")
         }
     }
 }
@@ -2109,7 +2166,7 @@ private struct ScreenshotDiffSheet: View {
                     .strokeBorder(AirTheme.glacialBlue, style: StrokeStyle(lineWidth: 2.5, dash: [8, 5]))
                     .background(AirTheme.glacialBlue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
-                        Label("松手导入基准图（支持 PNG / JPG / WebP / PSD）", systemImage: "doc.badge.plus")
+                        Label(L10n.t("松手导入基准图（支持 PNG / JPG / WebP / PSD）", "Drop to Import Baseline (PNG / JPG / WebP / PSD)"), systemImage: "doc.badge.plus")
                             .font(.headline)
                             .foregroundStyle(AirTheme.glacialBlue)
                             .padding(.horizontal, 16)
@@ -2128,9 +2185,12 @@ private struct ScreenshotDiffSheet: View {
     private var headerBar: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("截图差异对比").font(.title3.weight(.semibold))
+                Text(L10n.t("截图差异对比", "Screenshot Diff")).font(.title3.weight(.semibold))
                 if let base = model.diffBaseline {
-                    Text("基准：\(base.sourceName ?? "已存基准图")（\(base.image.width) × \(base.image.height) px）")
+                    Text(L10n.t(
+                        "基准：\(base.sourceName ?? "已存基准图")（\(base.image.width) × \(base.image.height) px）",
+                        "Baseline: \(base.sourceName ?? "Saved Baseline") (\(base.image.width) × \(base.image.height) px)"
+                    ))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -2140,25 +2200,33 @@ private struct ScreenshotDiffSheet: View {
             Button {
                 model.importBaselineFromFile(openDiffAfter: true)
             } label: {
-                Label(model.diffBaseline == nil ? "导入基准图 (PNG / PSD)…" : "更换基准图…", systemImage: "folder.badge.plus")
+                Label(
+                    model.diffBaseline == nil
+                        ? L10n.t("导入基准图 (PNG / PSD)…", "Import Baseline (PNG / PSD)…")
+                        : L10n.t("更换基准图…", "Replace Baseline…"),
+                    systemImage: "folder.badge.plus"
+                )
             }
             .controlSize(.small)
 
-            Picker("视图", selection: $viewMode) {
+            Picker(L10n.t("视图", "View"), selection: $viewMode) {
                 ForEach(DiffViewMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 280)
+            .frame(width: 340)
         }
     }
 
     private func metricsAndControlsBar(result res: DiffResult, baseline: DiffBaseline) -> some View {
         HStack(spacing: 12) {
             Label(
-                "差异像素：\(res.changedPixels) / \(res.totalPixels)（\(res.diffPercentString)）",
+                L10n.t(
+                    "差异像素：\(res.changedPixels) / \(res.totalPixels)（\(res.diffPercentString)）",
+                    "Changed Pixels: \(res.changedPixels) / \(res.totalPixels) (\(res.diffPercentString))"
+                ),
                 systemImage: res.changedPixels == 0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill"
             )
             .font(.callout.monospacedDigit())
@@ -2172,19 +2240,19 @@ private struct ScreenshotDiffSheet: View {
                         model.recomputeDiff()
                     }
                 )) {
-                    Text("按基准图尺寸缩放对齐")
+                    Text(L10n.t("按基准图尺寸缩放对齐", "Scale to Baseline Size"))
                         .font(.caption.weight(.medium))
                 }
                 .toggleStyle(.checkbox)
                 .controlSize(.small)
-                .help("当设计稿（如 1x PSD）与 Retina 2x 截图尺寸不一致时，自动将当前图按基准图尺寸缩放后再比对")
+                .help(L10n.t("当设计稿（如 1x PSD）与 Retina 2x 截图尺寸不一致时，自动将当前图按基准图尺寸缩放后再比对", "Scale the current capture to match the baseline dimensions (e.g. 1x PSD vs 2x Retina)"))
             }
 
             Spacer()
 
             if viewMode == .highlight {
                 HStack(spacing: 6) {
-                    Text("容差 \(Int(model.diffTolerance))")
+                    Text(L10n.t("容差 \(Int(model.diffTolerance))", "Tolerance \(Int(model.diffTolerance))"))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Slider(value: $model.diffTolerance, in: 0...16, step: 1)
@@ -2194,7 +2262,7 @@ private struct ScreenshotDiffSheet: View {
                 }
             } else if viewMode == .overlay {
                 HStack(spacing: 6) {
-                    Text("当前图不透明度 \(Int(overlayOpacity * 100))%")
+                    Text(L10n.t("当前图不透明度 \(Int(overlayOpacity * 100))%", "Current Opacity \(Int(overlayOpacity * 100))%"))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     Slider(value: $overlayOpacity, in: 0...1)
@@ -2204,7 +2272,7 @@ private struct ScreenshotDiffSheet: View {
                         .controlSize(.mini)
                 }
             } else if viewMode == .curtain {
-                Text("左右拖动中线对比基准图与当前图")
+                Text(L10n.t("左右拖动中线对比基准图与当前图", "Drag the divider left or right to compare"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -2252,7 +2320,7 @@ private struct ScreenshotDiffSheet: View {
         case .sideBySide:
             HStack(spacing: 12) {
                 VStack(spacing: 6) {
-                    Text("基准图 · \(baseline.sourceName ?? "已存基准")")
+                    Text(L10n.t("基准图 · \(baseline.sourceName ?? "已存基准")", "Baseline · \(baseline.sourceName ?? "Saved Baseline")"))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Image(decorative: res.alignedBaselineImage, scale: 2)
@@ -2264,7 +2332,7 @@ private struct ScreenshotDiffSheet: View {
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 VStack(spacing: 6) {
-                    Text("当前图")
+                    Text(L10n.t("当前图", "Current"))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Image(decorative: res.alignedCurrentImage, scale: 2)
@@ -2284,14 +2352,14 @@ private struct ScreenshotDiffSheet: View {
             Image(systemName: "square.split.2x1")
                 .font(.system(size: 36))
                 .foregroundStyle(AirTheme.glacialBlue.opacity(0.85))
-            Text("拖入或选择一张基准图开始对比")
+            Text(L10n.t("拖入或选择一张基准图开始对比", "Drop or Choose a Baseline Image to Compare"))
                 .font(.headline)
-            Text("支持直接导入设计师的 .psd（需开启最大化兼容性）、PNG、JPG、WebP 或 HEIC，也可在另一张截图中点「设为对比基准」。")
+            Text(L10n.t("支持直接导入设计师的 .psd（需开启最大化兼容性）、PNG、JPG、WebP 或 HEIC，也可在另一张截图中点「设为对比基准」。", "Supports .psd (with Maximize Compatibility), PNG, JPG, WebP, or HEIC. You can also set any capture as the baseline."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 460)
-            AirPrimaryCTA(title: "选择基准图文件（PNG / PSD）…", icon: "folder.badge.plus", height: 32) {
+            AirPrimaryCTA(title: L10n.t("选择基准图文件（PNG / PSD）…", "Choose Baseline File (PNG / PSD)…"), icon: "folder.badge.plus", height: 32) {
                 model.importBaselineFromFile(openDiffAfter: true)
             }
             .padding(.top, 4)
@@ -2306,15 +2374,15 @@ private struct ScreenshotDiffSheet: View {
     private var footerBar: some View {
         HStack {
             if let img = model.diffResult?.highlightedImage {
-                Button("复制差异图") {
+                Button(L10n.t("复制差异图", "Copy Diff Image")) {
                     model.onCopyImage(img)
                 }
             }
-            Text("提示：可直接把 Finder 中的 PNG / PSD 拖入此窗口替换基准图")
+            Text(L10n.t("提示：可直接把 Finder 中的 PNG / PSD 拖入此窗口替换基准图", "Tip: Drag any PNG or PSD from Finder onto this window to replace the baseline"))
                 .font(AirType.caption)
                 .foregroundStyle(.secondary)
             Spacer()
-            Button("关闭") { model.showDiffSheet = false }
+            Button(L10n.t("关闭", "Close")) { model.showDiffSheet = false }
                 .buttonStyle(.borderedProminent)
                 .tint(AirTheme.glacialBlue)
         }
@@ -2391,14 +2459,14 @@ private struct DiffCurtainCompareView: View {
 
                     // Left / Right corner labels
                     HStack {
-                        Text("基准图")
+                        Text(L10n.t("基准图", "Baseline"))
                             .font(AirType.badge)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3.5)
                             .background(Color.black.opacity(0.62), in: Capsule())
                         Spacer()
-                        Text("当前图")
+                        Text(L10n.t("当前图", "Current"))
                             .font(AirType.badge)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 8)

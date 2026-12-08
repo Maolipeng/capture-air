@@ -11,9 +11,9 @@ enum ClipboardFilterKind: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .all: "全部"
-        case .text: "文本"
-        case .image: "图片"
+        case .all: L10n.t("全部", "All")
+        case .text: L10n.t("文本", "Text")
+        case .image: L10n.t("图片", "Image")
         }
     }
 }
@@ -118,10 +118,10 @@ final class ClipboardFloatingModel {
         selectedID = entry.id
         if entry.kind == .text, let text = entry.textContent {
             onCopyText?(text)
-            if !silent { flashStatus("已复制文本") }
+            if !silent { flashStatus(L10n.t("已复制文本", "Copied text")) }
         } else if let img = loadCGImage(for: entry) {
             onCopyImage?(img)
-            if !silent { flashStatus("已复制图片") }
+            if !silent { flashStatus(L10n.t("已复制图片", "Copied image")) }
         }
     }
 
@@ -129,11 +129,11 @@ final class ClipboardFloatingModel {
         copyEntry(entry, silent: true)
         if AXIsProcessTrusted() {
             needsAccessibilityPrompt = false
-            flashStatus("已粘贴到光标处")
+            flashStatus(L10n.t("已粘贴到光标处", "Pasted at cursor"))
             onAutoPaste?()
         } else {
             needsAccessibilityPrompt = true
-            flashStatus("已复制 · 授权辅助功能后双击即可直粘")
+            flashStatus(L10n.t("已复制 · 授权辅助功能后双击即可直粘", "Copied · Enable Accessibility to double-click paste"))
         }
     }
 
@@ -142,9 +142,9 @@ final class ClipboardFloatingModel {
             try store.setClipboardPinned(id: entry.id, pinned: !entry.isPinned)
             reload()
             onDataChanged?()
-            flashStatus(entry.isPinned ? "已取消置顶" : "已置顶为常用条目")
+            flashStatus(entry.isPinned ? L10n.t("已取消置顶", "Unpinned") : L10n.t("已置顶为常用条目", "Pinned item"))
         } catch {
-            flashStatus("更新失败：\(error.localizedDescription)")
+            flashStatus(L10n.t("更新失败：\(error.localizedDescription)", "Update failed: \(error.localizedDescription)"))
         }
     }
 
@@ -154,9 +154,9 @@ final class ClipboardFloatingModel {
             editingEntry = nil
             reload()
             onDataChanged?()
-            flashStatus("已保存修改")
+            flashStatus(L10n.t("已保存修改", "Changes saved"))
         } catch {
-            flashStatus("保存失败：\(error.localizedDescription)")
+            flashStatus(L10n.t("保存失败：\(error.localizedDescription)", "Save failed: \(error.localizedDescription)"))
         }
     }
 
@@ -165,26 +165,26 @@ final class ClipboardFloatingModel {
         try? store.deleteClipboardEntry(id: entry.id)
         reload()
         onDataChanged?()
-        flashStatus("已删除")
+        flashStatus(L10n.t("已删除", "Deleted"))
     }
 
     func copyCollapsedLine(_ text: String) {
         let joined = ClipboardTextTransform.collapseLineBreaks(text)
         onCopyText?(joined)
-        flashStatus("已合并断行并复制")
+        flashStatus(L10n.t("已合并断行并复制", "Joined lines & copied"))
     }
 
     func copyPrettyJSON(_ text: String) {
         guard let pretty = ClipboardTextTransform.prettyPrintedJSON(text) else { return }
         onCopyText?(pretty)
-        flashStatus("已格式化 JSON 并复制")
+        flashStatus(L10n.t("已格式化 JSON 并复制", "Formatted JSON & copied"))
     }
 
     func stashEntry(_ entry: ClipboardEntry) {
         guard entry.kind == .text, let text = entry.textContent else { return }
         let title = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24))
-        onStashNote?(title.isEmpty ? "剪贴板收藏" : title, text)
-        flashStatus("已收藏到晾衣架")
+        onStashNote?(title.isEmpty ? L10n.t("剪贴板收藏", "Clipboard Clip") : title, text)
+        flashStatus(L10n.t("已收藏到晾衣架", "Saved to Stash"))
     }
 
     func moveSelection(delta: Int) {
@@ -608,10 +608,10 @@ private struct ClipboardFloatingView: View {
                     ? .secondary
                     : model.monitor.isTemporarilyPaused ? AirTheme.adaptiveAmber : .green
                 AirLiveDot(color: dotColor, pulsing: false)
-                Text("剪贴板")
+                Text(L10n.t("剪贴板", "Clipboard"))
                     .font(AirType.panelTitle)
                 if model.monitor.isTemporarilyPaused {
-                    Text("已暂停记录")
+                    Text(L10n.t("已暂停记录", "Paused"))
                         .font(AirType.badge)
                         .foregroundStyle(AirTheme.adaptiveAmber)
                         .padding(.horizontal, 7)
@@ -623,40 +623,40 @@ private struct ClipboardFloatingView: View {
             .frame(height: 26)
             .contentShape(Rectangle())
             .overlay(AirWindowDragArea(onDoubleClick: { model.onToggleMinimize?() }))
-            .help("按住拖动移动悬浮窗 · 双击收起成图标")
+            .help(L10n.t("按住拖动移动悬浮窗 · 双击收起成图标", "Drag to move panel · Double-click to minimize to orb"))
 
             if model.preferences.clipboardHistoryEnabled {
                 AirIconButton(
                     icon: model.monitor.isTemporarilyPaused ? "play.circle.fill" : "pause.circle",
-                    title: model.monitor.isTemporarilyPaused ? "恢复自动记录" : "临时暂停记录（保护敏感内容）",
+                    title: model.monitor.isTemporarilyPaused ? L10n.t("恢复自动记录", "Resume Recording") : L10n.t("临时暂停记录（保护敏感内容）", "Pause Recording (Privacy)"),
                     isSelected: model.monitor.isTemporarilyPaused,
                     size: CGSize(width: 26, height: 26),
                     tint: AirTheme.adaptiveAmber
                 ) {
                     model.monitor.toggleTemporaryPause()
-                    model.flashStatus(model.monitor.isTemporarilyPaused ? "已临时暂停记录" : "已恢复自动记录")
+                    model.flashStatus(model.monitor.isTemporarilyPaused ? L10n.t("已临时暂停记录", "Recording paused") : L10n.t("已恢复自动记录", "Recording resumed"))
                 }
             }
 
             AirIconButton(
                 icon: model.isWindowPinned ? "pin.fill" : "pin",
-                title: model.isWindowPinned ? "取消悬浮窗置顶" : "钉住悬浮窗（不自动收起）",
+                title: model.isWindowPinned ? L10n.t("取消悬浮窗置顶", "Unpin Panel") : L10n.t("钉住悬浮窗（不自动收起）", "Pin Panel Open"),
                 isSelected: model.isWindowPinned,
                 size: CGSize(width: 26, height: 26)
             ) {
                 model.isWindowPinned.toggle()
-                model.flashStatus(model.isWindowPinned ? "悬浮窗已钉住置顶" : "已取消钉住")
+                model.flashStatus(model.isWindowPinned ? L10n.t("悬浮窗已钉住置顶", "Panel pinned open") : L10n.t("已取消钉住", "Panel unpinned"))
             }
 
             AirIconButton(
                 icon: "minus",
-                title: "收起为悬浮图标（不遮挡屏幕）",
+                title: L10n.t("收起为悬浮图标（不遮挡屏幕）", "Minimize to Floating Orb"),
                 size: CGSize(width: 26, height: 26)
             ) {
                 model.onToggleMinimize?()
             }
 
-            AirIconButton(icon: "xmark", title: "关闭 (Esc)", size: CGSize(width: 26, height: 26)) {
+            AirIconButton(icon: "xmark", title: L10n.t("关闭 (Esc)", "Close (Esc)"), size: CGSize(width: 26, height: 26)) {
                 model.onClose?()
             }
         }
@@ -668,7 +668,7 @@ private struct ClipboardFloatingView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                TextField("搜索复制过的文字…", text: $model.searchText)
+                TextField(L10n.t("搜索复制过的文字…", "Search clipboard…"), text: $model.searchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .onChange(of: model.searchText) { _, _ in model.reload() }
@@ -704,14 +704,14 @@ private struct ClipboardFloatingView: View {
         HStack(spacing: 8) {
             Image(systemName: "doc.on.clipboard")
                 .foregroundStyle(AirTheme.glacialBlue)
-            Text("剪贴板自动记录尚未开启")
+            Text(L10n.t("剪贴板自动记录尚未开启", "Clipboard history is off"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
-            Button("立即开启") {
+            Button(L10n.t("立即开启", "Enable")) {
                 model.preferences.clipboardHistoryEnabled = true
                 model.monitor.setEnabled(true)
-                model.flashStatus("已开启剪贴板历史")
+                model.flashStatus(L10n.t("已开启剪贴板历史", "Clipboard history enabled"))
             }
             .controlSize(.small)
             .buttonStyle(.borderedProminent)
@@ -728,10 +728,10 @@ private struct ClipboardFloatingView: View {
             Image(systemName: "doc.on.clipboard")
                 .font(.system(size: 28))
                 .foregroundStyle(.secondary.opacity(0.65))
-            Text(model.searchText.isEmpty ? "暂无剪贴板记录" : "未找到匹配内容")
+            Text(model.searchText.isEmpty ? L10n.t("暂无剪贴板记录", "No Clipboard History") : L10n.t("未找到匹配内容", "No Matches"))
                 .font(.callout.weight(.medium))
                 .foregroundStyle(.secondary)
-            Text("复制文字或图片后会自动出现在这里")
+            Text(L10n.t("复制文字或图片后会自动出现在这里", "Copied text and images appear here automatically"))
                 .font(.caption)
                 .foregroundStyle(.secondary.opacity(0.8))
             Spacer()
@@ -746,12 +746,12 @@ private struct ClipboardFloatingView: View {
                     Image(systemName: "hand.raised.fill")
                         .font(.system(size: 11.5))
                         .foregroundStyle(AirTheme.adaptiveAmber)
-                    Text("开启辅助功能权限后，双击可直接粘贴到光标处")
+                    Text(L10n.t("开启辅助功能权限后，双击可直接粘贴到光标处", "Grant Accessibility access to paste on double-click"))
                         .font(AirType.caption)
                         .foregroundStyle(AirTheme.adaptiveAmber)
                         .lineLimit(1)
                     Spacer()
-                    Button("去开启") {
+                    Button(L10n.t("去开启", "Open Settings")) {
                         model.requestAccessibilityPermission()
                     }
                     .controlSize(.small)
@@ -762,12 +762,12 @@ private struct ClipboardFloatingView: View {
             }
 
             HStack {
-                Text(model.statusMessage ?? "单击复制 · 双击直粘 · 右键更多操作")
+                Text(model.statusMessage ?? L10n.t("单击复制 · 双击直粘 · 右键更多操作", "Click to copy · Double-click to paste · Right-click for more"))
                     .font(AirType.caption)
                     .foregroundStyle(model.statusMessage != nil ? AirTheme.glacialBlue : .secondary)
                     .lineLimit(1)
                 Spacer()
-                Text("\(model.filteredEntries.count) 条")
+                Text(L10n.t("\(model.filteredEntries.count) 条", "\(model.filteredEntries.count) \(model.filteredEntries.count == 1 ? "item" : "items")"))
                     .font(AirType.captionMedium.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -820,7 +820,7 @@ private struct ClipboardFloatingRow: View {
                             .foregroundStyle(.primary)
                             .lineLimit(2)
                     } else {
-                        Text("图片 · \(ByteCountFormatter.string(fromByteCount: entry.byteSize, countStyle: .file))")
+                        Text(L10n.t("图片 · \(ByteCountFormatter.string(fromByteCount: entry.byteSize, countStyle: .file))", "Image · \(ByteCountFormatter.string(fromByteCount: entry.byteSize, countStyle: .file))"))
                             .font(AirType.rowTitle)
                             .foregroundStyle(.primary)
                     }
@@ -830,7 +830,7 @@ private struct ClipboardFloatingRow: View {
                         .font(AirType.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     if entry.kind == .text, let txt = entry.textContent {
-                        Text("\(txt.count) 字")
+                        Text(L10n.t("\(txt.count) 字", "\(txt.count) chars"))
                             .font(AirType.caption.monospacedDigit())
                             .foregroundStyle(.secondary.opacity(0.85))
                     }
@@ -865,12 +865,12 @@ private struct ClipboardFloatingRow: View {
             Button {
                 model.pasteEntry(entry)
             } label: {
-                Label("粘贴到光标处（双击）", systemImage: "doc.on.clipboard")
+                Label(L10n.t("粘贴到光标处（双击）", "Paste at Cursor (Double-Click)"), systemImage: "doc.on.clipboard")
             }
             Button {
                 model.copyEntry(entry)
             } label: {
-                Label("复制", systemImage: "doc.on.doc")
+                Label(L10n.t("复制", "Copy"), systemImage: "doc.on.doc")
             }
 
             Divider()
@@ -879,31 +879,31 @@ private struct ClipboardFloatingRow: View {
                 Button {
                     model.editingEntry = entry
                 } label: {
-                    Label("编辑文本…", systemImage: "pencil")
+                    Label(L10n.t("编辑文本…", "Edit Text…"), systemImage: "pencil")
                 }
                 Button {
                     model.copyCollapsedLine(text)
                 } label: {
-                    Label("合并断行成一行并复制", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    Label(L10n.t("合并断行成一行并复制", "Join Lines & Copy"), systemImage: "text.line.first.and.arrowtriangle.forward")
                 }
                 if ClipboardTextTransform.prettyPrintedJSON(text) != nil {
                     Button {
                         model.copyPrettyJSON(text)
                     } label: {
-                        Label("格式化 JSON 并复制", systemImage: "curlybraces")
+                        Label(L10n.t("格式化 JSON 并复制", "Format JSON & Copy"), systemImage: "curlybraces")
                     }
                 }
                 if let url = ClipboardTextTransform.detectedWebURL(text) {
                     Button {
                         NSWorkspace.shared.open(url)
                     } label: {
-                        Label("在浏览器打开链接", systemImage: "safari")
+                        Label(L10n.t("在浏览器打开链接", "Open Link in Browser"), systemImage: "safari")
                     }
                 }
                 Button {
                     model.stashEntry(entry)
                 } label: {
-                    Label("收藏到晾衣架", systemImage: "tray.and.arrow.down")
+                    Label(L10n.t("收藏到晾衣架", "Save to Stash"), systemImage: "tray.and.arrow.down")
                 }
             } else if entry.kind == .image {
                 Button {
@@ -911,21 +911,21 @@ private struct ClipboardFloatingRow: View {
                         model.onPinImage?(img, 2.0)
                     }
                 } label: {
-                    Label("置顶为贴图", systemImage: "pin")
+                    Label(L10n.t("置顶为贴图", "Pin to Screen"), systemImage: "pin")
                 }
                 Button {
                     if let img = model.loadCGImage(for: entry) {
-                        model.onOpenEditor?(img, 2.0, "剪贴板")
+                        model.onOpenEditor?(img, 2.0, L10n.t("剪贴板", "Clipboard"))
                     }
                 } label: {
-                    Label("在图片编辑器中打开", systemImage: "slider.horizontal.3")
+                    Label(L10n.t("在图片编辑器中打开", "Open in Editor"), systemImage: "slider.horizontal.3")
                 }
                 Button {
                     if let img = model.loadCGImage(for: entry) {
                         model.onRecognizeImage?(img)
                     }
                 } label: {
-                    Label("识别文字 / 二维码", systemImage: "text.viewfinder")
+                    Label(L10n.t("识别文字 / 二维码", "OCR / QR Code"), systemImage: "text.viewfinder")
                 }
             }
 
@@ -934,13 +934,13 @@ private struct ClipboardFloatingRow: View {
             Button {
                 model.togglePinEntry(entry)
             } label: {
-                Label(entry.isPinned ? "取消置顶" : "置顶常用条目（永不过期）", systemImage: entry.isPinned ? "pin.slash" : "pin.fill")
+                Label(entry.isPinned ? L10n.t("取消置顶", "Unpin") : L10n.t("置顶常用条目（永不过期）", "Pin Item (Never Expires)"), systemImage: entry.isPinned ? "pin.slash" : "pin.fill")
             }
 
             Button(role: .destructive) {
                 model.deleteEntry(entry)
             } label: {
-                Label("删除", systemImage: "trash")
+                Label(L10n.t("删除", "Delete"), systemImage: "trash")
             }
         }
     }
@@ -969,18 +969,18 @@ private struct ClipboardTextEditSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("编辑剪贴板文本").font(.headline)
+            Text(L10n.t("编辑剪贴板文本", "Edit Clipboard Text")).font(.headline)
             TextEditor(text: $text)
                 .font(.body)
                 .frame(minHeight: 160)
                 .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.14)))
             HStack {
-                Text("\(text.count) 字符")
+                Text(L10n.t("\(text.count) 字符", "\(text.count) chars"))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("取消", action: onCancel)
-                Button("保存修改") { onSave(text) }
+                Button(L10n.t("取消", "Cancel"), action: onCancel)
+                Button(L10n.t("保存修改", "Save")) { onSave(text) }
                     .buttonStyle(.borderedProminent)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -1039,7 +1039,7 @@ private struct ClipboardMinimizedOrbView: View {
                 onHoverChanged: { isHovered = $0 }
             )
         )
-        .help("点击展开剪贴板悬浮窗 · 拖动可移到任意角落 · 右键更多操作")
+        .help(L10n.t("点击展开剪贴板悬浮窗 · 拖动可移到任意角落 · 右键更多操作", "Click to expand Clipboard · Drag to move · Right-click for menu"))
     }
 }
 
@@ -1143,18 +1143,18 @@ private struct OrbInteractiveOverlay: NSViewRepresentable {
 
         override func menu(for event: NSEvent) -> NSMenu? {
             let menu = NSMenu()
-            let expand = NSMenuItem(title: "展开剪贴板 (⌥⇧V)", action: #selector(handleExpand), keyEquivalent: "")
+            let expand = NSMenuItem(title: L10n.t("展开剪贴板 (⌥⇧V)", "Expand Clipboard (⌥⇧V)"), action: #selector(handleExpand), keyEquivalent: "")
             expand.target = self
             menu.addItem(expand)
 
             if hasEntries {
-                let copy = NSMenuItem(title: "复制最近一条", action: #selector(handleCopyLatest), keyEquivalent: "")
+                let copy = NSMenuItem(title: L10n.t("复制最近一条", "Copy Latest Item"), action: #selector(handleCopyLatest), keyEquivalent: "")
                 copy.target = self
                 menu.addItem(copy)
             }
 
             if isHistoryEnabled {
-                let pauseTitle = isPaused ? "恢复自动记录" : "临时暂停记录"
+                let pauseTitle = isPaused ? L10n.t("恢复自动记录", "Resume Recording") : L10n.t("临时暂停记录", "Pause Recording")
                 let pause = NSMenuItem(title: pauseTitle, action: #selector(handleTogglePause), keyEquivalent: "")
                 pause.target = self
                 menu.addItem(pause)
@@ -1162,7 +1162,7 @@ private struct OrbInteractiveOverlay: NSViewRepresentable {
 
             menu.addItem(.separator())
 
-            let close = NSMenuItem(title: "关闭悬浮窗", action: #selector(handleClose), keyEquivalent: "")
+            let close = NSMenuItem(title: L10n.t("关闭悬浮窗", "Close Panel"), action: #selector(handleClose), keyEquivalent: "")
             close.target = self
             menu.addItem(close)
             return menu

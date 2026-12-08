@@ -115,7 +115,7 @@ final class SuperActionsViewModel {
     }
 
     func createNewWorkflow() {
-        let wf = SuperActionWorkflow(name: "自定义动作 \(workflows.count + 1)", inputType: .image, steps: [.copyImage])
+        let wf = SuperActionWorkflow(name: L10n.t("自定义动作 \(workflows.count + 1)", "Custom Action \(workflows.count + 1)"), inputType: .image, steps: [.copyImage])
         workflows.append(wf)
         selectedWorkflowID = wf.id
         expandedStepIndex = nil
@@ -125,7 +125,7 @@ final class SuperActionsViewModel {
     func duplicateSelectedWorkflow() {
         guard let wf = selectedWorkflow else { return }
         let copy = SuperActionWorkflow(
-            name: "\(wf.name) 副本",
+            name: L10n.t("\(wf.name) 副本", "\(wf.name) Copy"),
             inputType: wf.inputType,
             steps: wf.steps
         )
@@ -149,7 +149,7 @@ final class SuperActionsViewModel {
 
     func loadImageFromFile() {
         let panel = NSOpenPanel()
-        panel.title = "选择要处理的图片（支持 PNG / JPG / PSD）"
+        panel.title = L10n.t("选择要处理的图片（支持 PNG / JPG / PSD）", "Choose an Image (PNG / JPG / PSD)")
         var types: [UTType] = [.png, .jpeg, .tiff, .heic, .webP, .image]
         if let psd = UTType("com.adobe.photoshop-image") {
             types.insert(psd, at: 0)
@@ -173,14 +173,14 @@ final class SuperActionsViewModel {
         if let png = pb.data(forType: .png),
            let ns = NSImage(data: png),
            let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            activeDocument = ImageDocument(sourceImage: cg, sourceScale: 2.0, sourceAppName: "剪贴板")
+            activeDocument = ImageDocument(sourceImage: cg, sourceScale: 2.0, sourceAppName: L10n.t("剪贴板", "Clipboard"))
             stepResults = []
             return true
         }
         if let tiff = pb.data(forType: .tiff),
            let ns = NSImage(data: tiff),
            let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            activeDocument = ImageDocument(sourceImage: cg, sourceScale: 2.0, sourceAppName: "剪贴板")
+            activeDocument = ImageDocument(sourceImage: cg, sourceScale: 2.0, sourceAppName: L10n.t("剪贴板", "Clipboard"))
             stepResults = []
             return true
         }
@@ -213,7 +213,7 @@ final class SuperActionsWindowController {
         }
         if window == nil {
             let win = NSWindow(contentViewController: NSHostingController(rootView: SuperActionsView(vm: viewModel)))
-            win.title = "拾屏 · 超级动作"
+            win.title = "\(L10n.appName) · \(L10n.t("超级动作", "Super Actions"))"
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.isReleasedWhenClosed = false
             win.setContentSize(NSSize(width: 900, height: 600))
@@ -255,10 +255,10 @@ private struct SuperActionsView: View {
             List(vm.workflows, selection: $vm.selectedWorkflowID) { wf in
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(wf.name.isEmpty ? "未命名动作" : wf.name)
+                        Text(wf.name.isEmpty ? L10n.t("未命名动作", "Untitled Action") : wf.name)
                             .font(AirType.rowTitle)
                             .lineLimit(1)
-                        Text("\(wf.steps.count) 步 · v\(wf.version)")
+                        Text(L10n.t("\(wf.steps.count) 步 · v\(wf.version)", "\(wf.steps.count) \(wf.steps.count == 1 ? "step" : "steps") · v\(wf.version)"))
                             .font(AirType.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -273,12 +273,12 @@ private struct SuperActionsView: View {
                 .padding(.vertical, 2)
                 .tag(wf.id)
                 .contextMenu {
-                    Button("复制副本") {
+                    Button(L10n.t("复制副本", "Duplicate")) {
                         vm.selectedWorkflowID = wf.id
                         vm.duplicateSelectedWorkflow()
                     }
                     Divider()
-                    Button("删除", role: .destructive) {
+                    Button(L10n.t("删除", "Delete"), role: .destructive) {
                         vm.selectedWorkflowID = wf.id
                         vm.deleteSelectedWorkflow()
                     }
@@ -287,16 +287,16 @@ private struct SuperActionsView: View {
             }
             Divider()
             HStack(spacing: 6) {
-                Button("新建") { vm.createNewWorkflow() }
+                Button(L10n.t("新建", "New")) { vm.createNewWorkflow() }
                     .controlSize(.small)
-                Button("复制") { vm.duplicateSelectedWorkflow() }
+                Button(L10n.t("复制", "Copy")) { vm.duplicateSelectedWorkflow() }
                     .controlSize(.small)
                     .disabled(vm.selectedWorkflow == nil)
-                Button("删除") { vm.deleteSelectedWorkflow() }
+                Button(L10n.t("删除", "Delete")) { vm.deleteSelectedWorkflow() }
                     .controlSize(.small)
                     .disabled(vm.workflows.count <= 1)
                 Spacer()
-                Button("恢复默认") { vm.resetDefaults() }
+                Button(L10n.t("恢复默认", "Reset")) { vm.resetDefaults() }
                     .controlSize(.small)
             }
             .padding(8)
@@ -373,7 +373,7 @@ private struct SuperActionsView: View {
                 Divider()
                 footerBar(workflow: wf)
             } else {
-                ContentUnavailableView("请选择一个超级动作", systemImage: "wand.and.stars")
+                ContentUnavailableView(L10n.t("请选择一个超级动作", "Select a Super Action"), systemImage: "wand.and.stars")
             }
         }
         .padding(14)
@@ -383,7 +383,7 @@ private struct SuperActionsView: View {
                     .strokeBorder(AirTheme.glacialBlue, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                     .background(AirTheme.glacialBlue.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(
-                        Label("松手载入待处理图片（支持 PNG / JPG / PSD）", systemImage: "photo.badge.plus")
+                        Label(L10n.t("松手载入待处理图片（支持 PNG / JPG / PSD）", "Drop to load image (PNG / JPG / PSD)"), systemImage: "photo.badge.plus")
                             .font(.headline)
                             .foregroundStyle(AirTheme.glacialBlue)
                             .padding(.horizontal, 14)
@@ -399,7 +399,7 @@ private struct SuperActionsView: View {
     private func headerBar(workflow wf: SuperActionWorkflow) -> some View {
         HStack(spacing: 10) {
             TextField(
-                "输入超级动作名称",
+                L10n.t("输入超级动作名称", "Super Action Name"),
                 text: Binding(
                     get: { wf.name },
                     set: { vm.renameSelectedWorkflow($0) }
@@ -411,38 +411,40 @@ private struct SuperActionsView: View {
             .padding(.vertical, 4)
             .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75))
-            .help("点击修改超级动作名称")
+            .help(L10n.t("点击修改超级动作名称", "Click to rename Super Action"))
 
             Menu {
-                Section("图像加工（可自定义参数）") {
-                    Button("美化背景…") {
+                Section(L10n.t("图像加工（可自定义参数）", "Image Effects (Configurable)")) {
+                    Button(L10n.t("美化背景…", "Beautify Background…")) {
                         vm.appendStep(.beautify(BeautifyStyle(enabled: true, padding: 48, cornerRadius: 14, shadowRadius: 24, background: .ocean)))
                     }
-                    Button("添加文字水印…") {
-                        vm.appendStep(.watermark(WatermarkStyle(enabled: true, text: "拾屏 Capture Air", opacity: 0.36, tiled: false, colorMode: .auto)))
+                    Button(L10n.t("添加文字水印…", "Add Text Watermark…")) {
+                        vm.appendStep(.watermark(WatermarkStyle(enabled: true, text: L10n.t("拾屏 Capture Air", "Capture Air"), opacity: 0.36, tiled: false, colorMode: .auto)))
                     }
-                    Button("复古胶片质感…") {
+                    Button(L10n.t("复古胶片质感…", "Retro Film Look…")) {
                         vm.appendStep(.retro(RetroStyle(enabled: true, intensity: 0.55)))
                     }
                 }
-                Section("本机 OCR 识别") {
-                    Button("本机 OCR（标准阅读）") { vm.appendStep(.ocr(.standard)) }
-                    Button("本机 OCR（代码缩进）") { vm.appendStep(.ocr(.codeIndent)) }
-                    Button("本机 OCR（Markdown 表格）") { vm.appendStep(.ocr(.tableMarkdown)) }
-                    Button("本机 OCR（TSV 表格）") { vm.appendStep(.ocr(.tableTSV)) }
+                Section(L10n.t("本机 OCR 识别", "On-Device OCR")) {
+                    Button(L10n.t("本机 OCR（标准阅读）", "OCR (Standard)")) { vm.appendStep(.ocr(.standard)) }
+                    Button(L10n.t("本机 OCR（代码缩进）", "OCR (Code Indent)")) { vm.appendStep(.ocr(.codeIndent)) }
+                    Button(L10n.t("本机 OCR（Markdown 表格）", "OCR (Markdown Table)")) { vm.appendStep(.ocr(.tableMarkdown)) }
+                    Button(L10n.t("本机 OCR（TSV 表格）", "OCR (TSV Table)")) { vm.appendStep(.ocr(.tableTSV)) }
                 }
-                Section("输出与交付") {
-                    Button("复制图片") { vm.appendStep(.copyImage) }
-                    Button("复制文本") { vm.appendStep(.copyText) }
-                    Button("快速保存图片") { vm.appendStep(.saveImage) }
-                    Button("置顶贴图") { vm.appendStep(.pinImage) }
-                    Button("收纳到晾衣架") { vm.appendStep(.stashImage) }
+                Section(L10n.t("输出与交付", "Output & Delivery")) {
+                    Button(L10n.t("复制图片", "Copy Image")) { vm.appendStep(.copyImage) }
+                    Button(L10n.t("复制文本", "Copy Text")) { vm.appendStep(.copyText) }
+                    Button(L10n.t("快速保存图片", "Quick Save Image")) { vm.appendStep(.saveImage) }
+                    Button(L10n.t("置顶贴图", "Pin to Screen")) { vm.appendStep(.pinImage) }
+                    Button(L10n.t("收纳到晾衣架", "Save to Stash")) { vm.appendStep(.stashImage) }
                 }
-                Section("AI 协作") {
-                    Button("发给 AI 预览…") { vm.appendStep(.openInAI(presetTitle: "解释图片")) }
+                Section(L10n.t("AI 协作", "AI Assistant")) {
+                    Button(L10n.t("发给 AI 预览…", "Send to AI Preview…")) {
+                        vm.appendStep(.openInAI(presetTitle: L10n.t("解释图片", "Explain Screenshot")))
+                    }
                 }
             } label: {
-                Label("添加步骤", systemImage: "plus")
+                Label(L10n.t("添加步骤", "Add Step"), systemImage: "plus")
             }
             .fixedSize()
         }
@@ -454,9 +456,9 @@ private struct SuperActionsView: View {
             Image(systemName: "plus.square.dashed")
                 .font(.system(size: 32))
                 .foregroundStyle(.secondary)
-            Text("当前动作还没有步骤")
+            Text(L10n.t("当前动作还没有步骤", "No Steps Yet"))
                 .font(.callout.weight(.medium))
-            Text("点击右上角「添加步骤」自由组合美化、水印、OCR、保存或 AI 处理流程。")
+            Text(L10n.t("点击右上角「添加步骤」自由组合美化、水印、OCR、保存或 AI 处理流程。", "Click \"Add Step\" above to chain beautify, watermark, OCR, save, or AI actions."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -475,7 +477,7 @@ private struct SuperActionsView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(doc.sourceAppName ?? "待处理截图")
+                        Text(doc.sourceAppName ?? L10n.t("待处理截图", "Active Image"))
                             .font(.caption.weight(.medium))
                             .lineLimit(1)
                         Text("\(doc.sourceImage.width) × \(doc.sourceImage.height) px")
@@ -483,16 +485,16 @@ private struct SuperActionsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Button("更换图片…") { vm.loadImageFromFile() }
+                Button(L10n.t("更换图片…", "Replace…")) { vm.loadImageFromFile() }
                     .controlSize(.small)
-                Button("剪贴板") { _ = vm.loadImageFromClipboard() }
+                Button(L10n.t("剪贴板", "Clipboard")) { _ = vm.loadImageFromClipboard() }
                     .controlSize(.small)
             } else {
-                Button("载入图片…") { vm.loadImageFromFile() }
+                Button(L10n.t("载入图片…", "Load Image…")) { vm.loadImageFromFile() }
                     .controlSize(.small)
-                Button("从剪贴板载入") { _ = vm.loadImageFromClipboard() }
+                Button(L10n.t("从剪贴板载入", "From Clipboard")) { _ = vm.loadImageFromClipboard() }
                     .controlSize(.small)
-                Text("或直接拖入图片")
+                Text(L10n.t("或直接拖入图片", "or drop an image"))
                     .font(AirType.caption)
                     .foregroundStyle(.secondary)
             }
@@ -500,11 +502,11 @@ private struct SuperActionsView: View {
             Spacer()
 
             if vm.stepResults.contains(where: { if case .failed = $0.status { return true }; return false }) {
-                Button("幂等重试") { vm.runSelected(retrySameRun: true) }
+                Button(L10n.t("幂等重试", "Retry")) { vm.runSelected(retrySameRun: true) }
                     .controlSize(.small)
                     .disabled(vm.isRunning || vm.activeDocument == nil)
             }
-            AirPrimaryCTA(title: "立即运行", icon: "play.fill", height: 28, compact: true) {
+            AirPrimaryCTA(title: L10n.t("立即运行", "Run"), icon: "play.fill", height: 28, compact: true) {
                 vm.runSelected(retrySameRun: false)
             }
             .disabled(vm.isRunning || vm.activeDocument == nil || !wf.isValid)
@@ -561,7 +563,7 @@ private struct SuperActionStepCard: View {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary.opacity(isHovered ? 0.85 : 0.55))
-                    .help("按住拖动可调整步骤顺序")
+                    .help(L10n.t("按住拖动可调整步骤顺序", "Drag to reorder steps"))
 
                 Text("\(index + 1)")
                     .font(.system(size: 12.5, weight: .bold).monospacedDigit())
@@ -601,7 +603,7 @@ private struct SuperActionStepCard: View {
                 if step.isConfigurable {
                     AirIconButton(
                         icon: isExpanded ? "chevron.up" : "slider.horizontal.3",
-                        title: isExpanded ? "收起参数设置" : "编辑步骤参数",
+                        title: isExpanded ? L10n.t("收起参数设置", "Collapse Options") : L10n.t("编辑步骤参数", "Edit Options"),
                         isSelected: isExpanded,
                         size: CGSize(width: 26, height: 26)
                     ) {
@@ -611,7 +613,7 @@ private struct SuperActionStepCard: View {
 
                 AirIconButton(
                     icon: "arrow.up",
-                    title: "上移一步",
+                    title: L10n.t("上移一步", "Move Up"),
                     isDisabled: index == 0,
                     size: CGSize(width: 24, height: 24)
                 ) {
@@ -620,14 +622,14 @@ private struct SuperActionStepCard: View {
 
                 AirIconButton(
                     icon: "arrow.down",
-                    title: "下移一步",
+                    title: L10n.t("下移一步", "Move Down"),
                     isDisabled: index + 1 >= totalCount,
                     size: CGSize(width: 24, height: 24)
                 ) {
                     onMoveDown()
                 }
 
-                AirIconButton(icon: "minus.circle", title: "移除步骤", size: CGSize(width: 26, height: 26)) {
+                AirIconButton(icon: "minus.circle", title: L10n.t("移除步骤", "Remove Step"), size: CGSize(width: 26, height: 26)) {
                     onRemove()
                 }
             }
@@ -681,7 +683,7 @@ private struct SuperActionStepCard: View {
 
     private func beautifyEditor(_ style: BeautifyStyle) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("背景渐变风格").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(L10n.t("背景渐变风格", "Background Style")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(BackgroundPreset.allCases) { preset in
                     let active = style.background == preset
@@ -709,17 +711,17 @@ private struct SuperActionStepCard: View {
             }
 
             HStack(spacing: 14) {
-                compactSlider(label: "留白", valueText: "\(Int(style.padding)) pt", value: Binding(
+                compactSlider(label: L10n.t("留白", "Padding"), valueText: "\(Int(style.padding)) pt", value: Binding(
                     get: { Double(style.padding) },
                     set: { v in var n = style; n.enabled = true; n.padding = CGFloat(v); onUpdateStep(.beautify(n)) }
                 ), range: 16...120)
 
-                compactSlider(label: "圆角", valueText: "\(Int(style.cornerRadius)) pt", value: Binding(
+                compactSlider(label: L10n.t("圆角", "Radius"), valueText: "\(Int(style.cornerRadius)) pt", value: Binding(
                     get: { Double(style.cornerRadius) },
                     set: { v in var n = style; n.enabled = true; n.cornerRadius = CGFloat(v); onUpdateStep(.beautify(n)) }
                 ), range: 0...32)
 
-                compactSlider(label: "阴影", valueText: "\(Int(style.shadowRadius)) pt", value: Binding(
+                compactSlider(label: L10n.t("阴影", "Shadow"), valueText: "\(Int(style.shadowRadius)) pt", value: Binding(
                     get: { Double(style.shadowRadius) },
                     set: { v in var n = style; n.enabled = true; n.shadowRadius = CGFloat(v); onUpdateStep(.beautify(n)) }
                 ), range: 0...48)
@@ -730,11 +732,11 @@ private struct SuperActionStepCard: View {
     private func watermarkEditor(_ wm: WatermarkStyle) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
-                Text("水印文字")
+                Text(L10n.t("水印文字", "Text"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 56, alignment: .leading)
-                TextField("输入自定义水印内容", text: Binding(
+                TextField(L10n.t("输入自定义水印内容", "Enter custom watermark text"), text: Binding(
                     get: { wm.text },
                     set: { v in var n = wm; n.enabled = true; n.text = v; onUpdateStep(.watermark(n)) }
                 ))
@@ -742,11 +744,11 @@ private struct SuperActionStepCard: View {
             }
 
             HStack(spacing: 10) {
-                Text("配色")
+                Text(L10n.t("配色", "Style"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 56, alignment: .leading)
-                Picker("配色", selection: Binding(
+                Picker(L10n.t("配色", "Style"), selection: Binding(
                     get: { wm.colorMode },
                     set: { v in var n = wm; n.enabled = true; n.colorMode = v; onUpdateStep(.watermark(n)) }
                 )) {
@@ -758,7 +760,7 @@ private struct SuperActionStepCard: View {
 
                 Spacer()
 
-                Toggle("斜向平铺整张画面", isOn: Binding(
+                Toggle(L10n.t("斜向平铺整张画面", "Tile diagonally"), isOn: Binding(
                     get: { wm.tiled },
                     set: { v in var n = wm; n.enabled = true; n.tiled = v; onUpdateStep(.watermark(n)) }
                 ))
@@ -766,12 +768,12 @@ private struct SuperActionStepCard: View {
             }
 
             HStack(spacing: 16) {
-                compactSlider(label: "不透明度", valueText: "\(Int((wm.opacity * 100).rounded()))%", value: Binding(
+                compactSlider(label: L10n.t("不透明度", "Opacity"), valueText: "\(Int((wm.opacity * 100).rounded()))%", value: Binding(
                     get: { Double(wm.opacity) },
                     set: { v in var n = wm; n.enabled = true; n.opacity = CGFloat(v); onUpdateStep(.watermark(n)) }
                 ), range: 0.10...0.90)
 
-                compactSlider(label: "字号大小", valueText: "\(Int((wm.scale * 100).rounded()))%", value: Binding(
+                compactSlider(label: L10n.t("字号大小", "Size"), valueText: "\(Int((wm.scale * 100).rounded()))%", value: Binding(
                     get: { Double(wm.scale) },
                     set: { v in var n = wm; n.enabled = true; n.scale = CGFloat(v); onUpdateStep(.watermark(n)) }
                 ), range: 0.6...2.0)
@@ -780,7 +782,7 @@ private struct SuperActionStepCard: View {
     }
 
     private func retroEditor(_ retro: RetroStyle) -> some View {
-        compactSlider(label: "胶片颗粒与暗角强度", valueText: "\(Int((retro.intensity * 100).rounded()))%", value: Binding(
+        compactSlider(label: L10n.t("胶片颗粒与暗角强度", "Film Grain & Vignette"), valueText: "\(Int((retro.intensity * 100).rounded()))%", value: Binding(
             get: { Double(retro.intensity) },
             set: { v in onUpdateStep(.retro(RetroStyle(enabled: true, intensity: CGFloat(v)))) }
         ), range: 0.2...1.0)
@@ -788,10 +790,10 @@ private struct SuperActionStepCard: View {
 
     private func ocrEditor(_ mode: OCRReadingMode) -> some View {
         HStack(spacing: 10) {
-            Text("输出排版")
+            Text(L10n.t("输出排版", "Format"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            Picker("输出排版", selection: Binding(
+            Picker(L10n.t("输出排版", "Format"), selection: Binding(
                 get: { mode },
                 set: { onUpdateStep(.ocr($0)) }
             )) {
@@ -805,18 +807,23 @@ private struct SuperActionStepCard: View {
     private func aiEditor(_ presetTitle: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Text("预设 / 指令")
+                Text(L10n.t("预设 / 指令", "Preset"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 66, alignment: .leading)
-                TextField("输入 AI 模板名称或指令", text: Binding(
+                TextField(L10n.t("输入 AI 模板名称或指令", "Enter AI preset name or prompt"), text: Binding(
                     get: { presetTitle },
                     set: { onUpdateStep(.openInAI(presetTitle: $0)) }
                 ))
                 .textFieldStyle(.roundedBorder)
             }
             HStack(spacing: 6) {
-                ForEach(["解释图片", "总结重点", "提取代码并解释", "翻译成中文"], id: \.self) { chip in
+                ForEach([
+                    L10n.t("解释图片", "Explain Screenshot"),
+                    L10n.t("提取要点", "Key Takeaways"),
+                    L10n.t("代码解释与排查", "Explain & Debug Code"),
+                    L10n.t("概括会议", "Summarize Notes")
+                ], id: \.self) { chip in
                     Button(chip) {
                         onUpdateStep(.openInAI(presetTitle: chip))
                     }
@@ -842,7 +849,7 @@ private struct SuperActionStepCard: View {
     @ViewBuilder
     private func statusBadge(_ status: SuperActionStepResult.Status) -> some View {
         switch status {
-        case .pending: Text("等待").font(AirType.caption).foregroundStyle(.secondary)
+        case .pending: Text(L10n.t("等待", "Pending")).font(AirType.caption).foregroundStyle(.secondary)
         case .running: ProgressView().controlSize(.small)
         case .succeeded(let msg): Text(msg).font(AirType.captionMedium).foregroundStyle(.green)
         case .skipped(let msg): Text(msg).font(AirType.captionMedium).foregroundStyle(AirTheme.glacialBlue)

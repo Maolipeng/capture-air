@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CaptureAirCore
 import Observation
 import SwiftUI
 
@@ -59,11 +60,11 @@ final class WebcamPiPController {
     func prepareAndStart() async -> Bool {
         let granted = await AVCaptureDevice.requestAccess(for: .video)
         guard granted else {
-            state.statusMessage = "未授权摄像头"
+            state.statusMessage = L10n.t("未授权摄像头", "Camera access denied")
             return false
         }
         guard AVCaptureDevice.default(for: .video) != nil else {
-            state.statusMessage = "未检测到摄像头"
+            state.statusMessage = L10n.t("未检测到摄像头", "No camera detected")
             return false
         }
 
@@ -198,10 +199,10 @@ private struct WebcamPiPView: View {
                 VStack {
                     Spacer()
                     HStack(spacing: 6) {
-                        pillBtn(icon: isCircle ? "rectangle" : "circle", help: "切换圆形 / 方形", action: onToggleShape)
-                        pillBtn(icon: "arrow.up.left.and.arrow.down.right", help: "切换大小", action: onCycleSize)
-                        pillBtn(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", help: "镜像翻转", action: onToggleMirror)
-                        pillBtn(icon: "xmark", help: "关闭摄像头", action: onClose)
+                        pillBtn(icon: isCircle ? "rectangle" : "circle", help: L10n.t("切换圆形 / 方形", "Toggle Circle / Rounded Rect"), action: onToggleShape)
+                        pillBtn(icon: "arrow.up.left.and.arrow.down.right", help: L10n.t("切换大小", "Cycle Size"), action: onCycleSize)
+                        pillBtn(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", help: L10n.t("镜像翻转", "Flip Horizontally"), action: onToggleMirror)
+                        pillBtn(icon: "xmark", help: L10n.t("关闭摄像头", "Close Camera"), action: onClose)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)

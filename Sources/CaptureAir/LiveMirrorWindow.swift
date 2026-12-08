@@ -10,7 +10,7 @@ import SwiftUI
 final class LiveMirrorState {
     var latestFrame: CGImage?
     var isFrozen = false
-    var statusText = "实时镜像中（静音）"
+    var statusText = L10n.t("实时镜像中（静音）", "Live Mirror (Muted)")
     var sourceLost = false
     var isCollapsed = false
 }
@@ -44,7 +44,7 @@ private final class LiveMirrorSink: NSObject, SCStreamOutput, SCStreamDelegate, 
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        onStopped("镜像源已关闭或不可用 · 已冻结最后有效画面")
+        onStopped(L10n.t("镜像源已关闭或不可用 · 已冻结最后有效画面", "Source closed or unavailable · Last frame frozen"))
     }
 }
 
@@ -72,7 +72,7 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
         config.capturesAudio = false
         config.showsCursor = true
 
-        presentPanel(aspectSize: region.size, title: "拾屏 · 实时区域镜像")
+        presentPanel(aspectSize: region.size, title: L10n.t("\(L10n.appName) · 实时区域镜像", "\(L10n.appName) · Live Region Mirror"))
         let filter = try await ScreenCapture.freshDisplayFilter(for: displayID)
         try await startStream(filter: filter, config: config)
     }
@@ -89,14 +89,16 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
         config.capturesAudio = false
         config.showsCursor = true
 
-        presentPanel(aspectSize: target.window.frame.size, title: "拾屏 · 镜像「\(target.name)」")
+        presentPanel(aspectSize: target.window.frame.size, title: L10n.t("\(L10n.appName) · 镜像「\(target.name)」", "\(L10n.appName) · Mirror \"\(target.name)\""))
         try await startStream(filter: filter, config: config)
     }
 
     func toggleFreeze() {
         state.isFrozen.toggle()
         sink?.setFrozen(state.isFrozen)
-        state.statusText = state.isFrozen ? "已冻结画面" : "实时镜像中（静音）"
+        state.statusText = state.isFrozen
+            ? L10n.t("已冻结画面", "Frame Frozen")
+            : L10n.t("实时镜像中（静音）", "Live Mirror (Muted)")
     }
 
     func stop() {
@@ -138,7 +140,7 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
         p.isMovableByWindowBackground = true
         p.level = .floating
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        p.contentMinSize = CGSize(width: 240, height: 150)
+        p.contentMinSize = CGSize(width: 260, height: 150)
         p.delegate = self
 
         let root = LiveMirrorView(
@@ -165,11 +167,11 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
             expandedFrameSize = p.frame.size
             state.isCollapsed = true
             let barHeight = p.frameRect(forContentRect: CGRect(x: 0, y: 0, width: p.contentLayoutRect.width, height: 42)).height
-            p.contentMinSize = CGSize(width: 240, height: 42)
+            p.contentMinSize = CGSize(width: 260, height: 42)
             AirTheme.resizeFloatingPanel(p, to: CGSize(width: p.frame.width, height: barHeight))
         } else {
             state.isCollapsed = false
-            p.contentMinSize = CGSize(width: 240, height: 150)
+            p.contentMinSize = CGSize(width: 260, height: 150)
             let restored = expandedFrameSize ?? CGSize(width: max(320, p.frame.width), height: 240)
             AirTheme.resizeFloatingPanel(p, to: restored)
         }
@@ -179,7 +181,7 @@ final class LiveMirrorSession: NSObject, NSWindowDelegate {
         let st = state
         st.sourceLost = false
         st.isFrozen = false
-        st.statusText = "实时镜像中（静音）"
+        st.statusText = L10n.t("实时镜像中（静音）", "Live Mirror (Muted)")
 
         let sink = LiveMirrorSink(
             onFrame: { cg in
@@ -219,7 +221,7 @@ private struct LiveMirrorView: View {
                             .resizable()
                             .scaledToFit()
                     } else {
-                        ProgressView("正在连接镜像画面…")
+                        ProgressView(L10n.t("正在连接镜像画面…", "Connecting to mirror…"))
                             .tint(.white)
                     }
                 }
@@ -236,20 +238,20 @@ private struct LiveMirrorView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer()
-                Button(state.isFrozen ? "继续" : "冻结", action: toggleFreeze)
+                Button(state.isFrozen ? L10n.t("继续", "Resume") : L10n.t("冻结", "Freeze"), action: toggleFreeze)
                     .controlSize(.small)
                     .disabled(state.sourceLost)
-                AirPrimaryCTA(title: "抓帧", icon: "camera", height: 24, compact: true, action: grabFrame)
+                AirPrimaryCTA(title: L10n.t("抓帧", "Snap"), icon: "camera", height: 24, compact: true, action: grabFrame)
                     .disabled(state.latestFrame == nil)
                     .opacity(state.latestFrame == nil ? 0.45 : 1)
                 AirIconButton(
                     icon: state.isCollapsed ? "chevron.down" : "minus",
-                    title: state.isCollapsed ? "展开镜像画面" : "收起为细条",
+                    title: state.isCollapsed ? L10n.t("展开镜像画面", "Expand Mirror") : L10n.t("收起为细条", "Collapse to Bar"),
                     size: CGSize(width: 24, height: 24),
                     iconSize: 12,
                     action: toggleCollapse
                 )
-                AirIconButton(icon: "xmark", title: "关闭", size: CGSize(width: 24, height: 24), iconSize: 12, action: close)
+                AirIconButton(icon: "xmark", title: L10n.t("关闭", "Close"), size: CGSize(width: 24, height: 24), iconSize: 12, action: close)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

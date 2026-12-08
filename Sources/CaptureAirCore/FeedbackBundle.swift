@@ -47,53 +47,54 @@ public struct FeedbackDraft: Sendable, Equatable {
     public func renderMarkdown(imageFilename: String = "screenshot.png") -> String {
         var lines: [String] = []
         let heading = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        lines.append("# \(heading.isEmpty ? "问题反馈" : heading)")
+        lines.append("# \(heading.isEmpty ? L10n.t("问题反馈", "Bug Report") : heading)")
         lines.append("")
 
         var envLines: [String] = []
         if includeAppName, let appName, !appName.isEmpty {
-            envLines.append("- **来源应用**：\(appName)")
+            envLines.append(L10n.t("- **来源应用**：\(appName)", "- **Source App**: \(appName)"))
         }
         if includeAppVersion, let appVersion, !appVersion.isEmpty {
-            envLines.append("- **应用版本**：\(appVersion)")
+            envLines.append(L10n.t("- **应用版本**：\(appVersion)", "- **App Version**: \(appVersion)"))
         }
         if includeOSVersion, !osVersion.isEmpty {
-            envLines.append("- **系统版本**：\(osVersion)")
+            envLines.append(L10n.t("- **系统版本**：\(osVersion)", "- **macOS Version**: \(osVersion)"))
         }
         if includeTimestamp {
             let fmt = DateFormatter()
             fmt.locale = Locale(identifier: "en_US_POSIX")
             fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
-            envLines.append("- **记录时间**：\(fmt.string(from: timestamp))")
+            envLines.append(L10n.t("- **记录时间**：\(fmt.string(from: timestamp))", "- **Timestamp**: \(fmt.string(from: timestamp))"))
         }
         if !envLines.isEmpty {
-            lines.append("## 环境信息")
+            lines.append(L10n.t("## 环境信息", "## Environment"))
             lines.append("")
             lines.append(contentsOf: envLines)
             lines.append("")
         }
 
-        lines.append("## 现象")
+        let emptyPlaceholder = L10n.t("（未填写）", "(Not provided)")
+        lines.append(L10n.t("## 现象", "## Symptom"))
         lines.append("")
         let s = symptom.trimmingCharacters(in: .whitespacesAndNewlines)
-        lines.append(s.isEmpty ? "（未填写）" : s)
+        lines.append(s.isEmpty ? emptyPlaceholder : s)
         lines.append("")
 
-        lines.append("## 复现步骤")
+        lines.append(L10n.t("## 复现步骤", "## Steps to Reproduce"))
         lines.append("")
         let r = reproSteps.trimmingCharacters(in: .whitespacesAndNewlines)
-        lines.append(r.isEmpty ? "（未填写）" : r)
+        lines.append(r.isEmpty ? emptyPlaceholder : r)
         lines.append("")
 
-        lines.append("## 预期结果")
+        lines.append(L10n.t("## 预期结果", "## Expected Result"))
         lines.append("")
         let e = expectedResult.trimmingCharacters(in: .whitespacesAndNewlines)
-        lines.append(e.isEmpty ? "（未填写）" : e)
+        lines.append(e.isEmpty ? emptyPlaceholder : e)
         lines.append("")
 
-        lines.append("## 截图附件")
+        lines.append(L10n.t("## 截图附件", "## Screenshot"))
         lines.append("")
-        lines.append("![问题截图](./\(imageFilename))")
+        lines.append("![\(L10n.t("问题截图", "Screenshot"))](./\(imageFilename))")
         lines.append("")
         return lines.joined(separator: "\n")
     }

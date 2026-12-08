@@ -82,14 +82,14 @@ struct CaptureToolbar: View {
         )
         .fixedSize()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("截图标注")
+        .accessibilityLabel(L10n.t("截图标注", "Capture Annotations"))
     }
 
     private var toolsRow: some View {
         HStack(spacing: 3) {
             if let onDragDelta {
                 ToolbarDragGrip(onDragDelta: onDragDelta)
-                    .help("拖动移动标注工具条")
+                    .help(L10n.t("拖动移动标注工具条", "Drag to move annotation toolbar"))
             }
 
             toolGroup([.move])
@@ -130,24 +130,23 @@ struct CaptureToolbar: View {
                         Button {
                             perform(.redactionStyle(style))
                         } label: {
-                            Text(style.title)
-                                .font(.system(size: 12, weight: active ? .semibold : .medium))
+                            Image(systemName: style.symbol)
+                                .font(.system(size: 12.5, weight: active ? .semibold : .medium))
                                 .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
-                                .padding(.horizontal, 9)
-                                .frame(height: 24)
+                                .frame(width: 28, height: 24)
                                 .background(
                                     active ? AirTheme.selectedPillFill(scheme) : Color.clear,
                                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 )
                         }
                         .buttonStyle(.plain)
-                        .help("切换脱敏样式：\(style.title)")
+                        .help(L10n.t("切换脱敏样式：\(style.title)", "Redaction style: \(style.title)"))
                     }
                 }
                 .padding(2)
                 .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
 
-                AirIconButton(icon: "trash", title: "删除所选标注 (Delete)", size: CGSize(width: 28, height: 28), iconSize: 13) {
+                AirIconButton(icon: "trash", title: L10n.t("删除所选标注 (Delete)", "Delete Selected (Delete)"), size: CGSize(width: 28, height: 28), iconSize: 13) {
                     perform(.deleteSelectedLayer)
                 }
             } else if state.tool.supportsColor || state.hasSelectedLayer {
@@ -188,9 +187,9 @@ struct CaptureToolbar: View {
                             Button {
                                 perform(.stroke(preset))
                             } label: {
-                                Text(preset.title)
-                                    .font(.system(size: 12.5, weight: active ? .semibold : .medium))
-                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
+                                Circle()
+                                    .fill(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
+                                    .frame(width: preset.dotDiameter, height: preset.dotDiameter)
                                     .frame(width: 26, height: 24)
                                     .background(
                                         active ? AirTheme.selectedPillFill(scheme) : Color.clear,
@@ -198,7 +197,7 @@ struct CaptureToolbar: View {
                                     )
                             }
                             .buttonStyle(.plain)
-                            .help("线宽：\(preset.title)")
+                            .help(L10n.t("线宽：\(preset.title)", "Stroke: \(preset.title)"))
                         }
                     }
                     .padding(2)
@@ -210,8 +209,8 @@ struct CaptureToolbar: View {
                             Button {
                                 perform(.fontSize(preset))
                             } label: {
-                                Text(preset.title)
-                                    .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                                Text(preset.shortCode)
+                                    .font(.system(size: 12, weight: active ? .bold : .medium))
                                     .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
                                     .frame(width: 26, height: 24)
                                     .background(
@@ -220,7 +219,7 @@ struct CaptureToolbar: View {
                                     )
                             }
                             .buttonStyle(.plain)
-                            .help("字号：\(preset.title)")
+                            .help(L10n.t("字号：\(preset.title)", "Font size: \(preset.title)"))
                         }
                     }
                     .padding(2)
@@ -228,7 +227,7 @@ struct CaptureToolbar: View {
                 }
 
                 if state.hasSelectedLayer {
-                    AirIconButton(icon: "trash", title: "删除所选标注 (Delete)", size: CGSize(width: 28, height: 28), iconSize: 13) {
+                    AirIconButton(icon: "trash", title: L10n.t("删除所选标注 (Delete)", "Delete Selected (Delete)"), size: CGSize(width: 28, height: 28), iconSize: 13) {
                         perform(.deleteSelectedLayer)
                     }
                 }
@@ -249,25 +248,25 @@ struct CaptureToolbar: View {
 
             Spacer(minLength: 4)
 
-            AirIconButton(icon: "arrow.uturn.backward", title: "撤销 (⌘Z)", isDisabled: !state.canUndo, size: CGSize(width: 31, height: 31), iconSize: 14) {
+            AirIconButton(icon: "arrow.uturn.backward", title: L10n.t("撤销 (⌘Z)", "Undo (⌘Z)"), isDisabled: !state.canUndo, size: CGSize(width: 31, height: 31), iconSize: 14) {
                 perform(.undo)
             }
-            AirIconButton(icon: "arrow.uturn.forward", title: "重做 (⇧⌘Z)", isDisabled: !state.canRedo, size: CGSize(width: 31, height: 31), iconSize: 14) {
+            AirIconButton(icon: "arrow.uturn.forward", title: L10n.t("重做 (⇧⌘Z)", "Redo (⇧⌘Z)"), isDisabled: !state.canRedo, size: CGSize(width: 31, height: 31), iconSize: 14) {
                 perform(.redo)
             }
 
             separator
 
-            AirIconButton(icon: "text.viewfinder", title: "识别文字 / 二维码 (⌘O)", isDisabled: state.isAnalyzing, size: CGSize(width: 31, height: 31), iconSize: 14) {
+            AirIconButton(icon: "text.viewfinder", title: L10n.t("识别文字 / 二维码 (⌘O)", "OCR & QR Code (⌘O)"), isDisabled: state.isAnalyzing, size: CGSize(width: 31, height: 31), iconSize: 14) {
                 perform(.output(.recognizeText))
             }
-            AirIconButton(icon: "slider.horizontal.3", title: "图片编辑器 (⌘E)", size: CGSize(width: 31, height: 31), iconSize: 14) {
+            AirIconButton(icon: "slider.horizontal.3", title: L10n.t("图片编辑器 (⌘E)", "Image Editor (⌘E)"), size: CGSize(width: 31, height: 31), iconSize: 14) {
                 perform(.output(.openEditor))
             }
-            AirIconButton(icon: "pin", title: "置顶贴图", size: CGSize(width: 31, height: 31), iconSize: 14) {
+            AirIconButton(icon: "pin", title: L10n.t("置顶贴图", "Pin to Screen"), size: CGSize(width: 31, height: 31), iconSize: 14) {
                 perform(.output(.pin))
             }
-            AirIconButton(icon: "arrow.down.to.line", title: "快速保存 (⌘S)", size: CGSize(width: 31, height: 31), iconSize: 14) {
+            AirIconButton(icon: "arrow.down.to.line", title: L10n.t("快速保存 (⌘S)", "Quick Save (⌘S)"), size: CGSize(width: 31, height: 31), iconSize: 14) {
                 perform(.output(.quickSave))
             }
 
@@ -275,20 +274,20 @@ struct CaptureToolbar: View {
                 Button {
                     perform(.smartRedact)
                 } label: {
-                    Label("智能遮盖敏感信息", systemImage: "eye.slash")
+                    Label(L10n.t("智能遮盖敏感信息", "Smart Redact Secrets"), systemImage: "eye.slash")
                 }
                 Button {
                     perform(.output(.sendToAI))
                 } label: {
-                    Label("发给 AI 分析（发送前预览）", systemImage: "sparkles")
+                    Label(L10n.t("发给 AI 分析（发送前预览）", "Ask AI (Preview Before Send)"), systemImage: "sparkles")
                 }
                 Button {
                     perform(.output(.runSuperAction))
                 } label: {
-                    Label("运行超级动作…", systemImage: "wand.and.stars")
+                    Label(L10n.t("运行超级动作…", "Run Super Action…"), systemImage: "wand.and.stars")
                 }
                 Divider()
-                Section("导出缩放") {
+                Section(L10n.t("导出缩放", "Export Scale")) {
                     ForEach(ExportScale.allCases) { scale in
                         Button {
                             perform(.exportScale(scale))
@@ -304,17 +303,17 @@ struct CaptureToolbar: View {
                 Button {
                     perform(.output(.saveAs))
                 } label: {
-                    Label("另存为… (⇧⌘S)", systemImage: "square.and.arrow.down.on.square")
+                    Label(L10n.t("另存为… (⇧⌘S)", "Save As… (⇧⌘S)"), systemImage: "square.and.arrow.down.on.square")
                 }
                 Button {
                     perform(.output(.copyTempPath))
                 } label: {
-                    Label("存临时文件并复制路径", systemImage: "link")
+                    Label(L10n.t("存临时文件并复制路径", "Save Temp File & Copy Path"), systemImage: "link")
                 }
                 Button {
                     perform(.output(.copyMarkdown))
                 } label: {
-                    Label("保存并复制 Markdown 引用", systemImage: "doc.richtext")
+                    Label(L10n.t("保存并复制 Markdown 引用", "Save & Copy Markdown Link"), systemImage: "doc.richtext")
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -326,19 +325,19 @@ struct CaptureToolbar: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("智能遮盖、AI、超级动作与更多导出")
+            .help(L10n.t("智能遮盖、AI、超级动作与更多导出", "Smart Redact, AI, Super Actions & More"))
 
             AirPrimaryCTA(
-                title: state.exportScale == .standard1x ? "复制 1x" : "复制",
+                title: state.exportScale == .standard1x ? L10n.t("复制 1x", "Copy 1x") : L10n.t("复制", "Copy"),
                 icon: "doc.on.doc",
                 height: 31,
                 compact: true
             ) {
                 perform(.output(.copy))
             }
-            .help("复制截图 (Return / ⌘C)")
+            .help(L10n.t("复制截图 (Return / ⌘C)", "Copy Screenshot (Return / ⌘C)"))
 
-            AirIconButton(icon: "xmark", title: "取消 (Esc)", size: CGSize(width: 31, height: 31), iconSize: 13.5) {
+            AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 31, height: 31), iconSize: 13.5) {
                 perform(.cancel)
             }
         }

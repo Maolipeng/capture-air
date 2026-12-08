@@ -1,0 +1,4 @@
+"CFBundleName" = "Capture Air";
+"CFBundleDisplayName" = "Capture Air";
+"NSMicrophoneUsageDescription" = "Capture Air only accesses the microphone when you enable narration during screen recording.";
+"NSCameraUsageDescription" = "Capture Air only accesses the camera when you enable the webcam PiP overlay during screen recording. Video stays 100% local.";

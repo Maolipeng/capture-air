@@ -284,9 +284,9 @@ public enum MediaExportError: LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .emptyInput: "没有可导出的媒体片段。"
-        case .exportFailed(let reason): "媒体导出失败：\(reason)"
-        case .frameExtractionFailed: "无法从视频提取清晰帧。"
+        case .emptyInput: L10n.t("没有可导出的媒体片段。", "No media segments to export.")
+        case .exportFailed(let reason): L10n.t("媒体导出失败：\(reason)", "Media export failed: \(reason)")
+        case .frameExtractionFailed: L10n.t("无法从视频提取清晰帧。", "Unable to extract a sharp frame from video.")
         }
     }
 }
@@ -306,7 +306,7 @@ public enum MediaExporter {
         guard let dest = CGImageDestinationCreateWithData(
             data, UTType.gif.identifier as CFString, frames.count, nil
         ) else {
-            throw MediaExportError.exportFailed("无法创建 GIF 编码器")
+            throw MediaExportError.exportFailed(L10n.t("无法创建 GIF 编码器", "Unable to create GIF encoder"))
         }
 
         let fileProps: [CFString: Any] = [
@@ -334,7 +334,7 @@ public enum MediaExporter {
         }
 
         guard CGImageDestinationFinalize(dest) else {
-            throw MediaExportError.exportFailed("GIF 封装失败")
+            throw MediaExportError.exportFailed(L10n.t("GIF 封装失败", "Failed to finalize GIF"))
         }
         return data as Data
     }
@@ -400,7 +400,7 @@ public enum MediaExporter {
         guard let compVideo = composition.addMutableTrack(
             withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid
         ) else {
-            throw MediaExportError.exportFailed("无法创建视频轨道")
+            throw MediaExportError.exportFailed(L10n.t("无法创建视频轨道", "Unable to create video track"))
         }
         var compAudioTracks: [AVMutableCompositionTrack] = []
         var cursor = CMTime.zero
@@ -503,11 +503,11 @@ public enum MediaExporter {
         guard let compVideo = composition.addMutableTrack(
             withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid
         ) else {
-            throw MediaExportError.exportFailed("无法创建视频轨道")
+            throw MediaExportError.exportFailed(L10n.t("无法创建视频轨道", "Unable to create video track"))
         }
         let sourceVideoTracks = try await asset.loadTracks(withMediaType: .video)
         guard let srcVideo = sourceVideoTracks.first else {
-            throw MediaExportError.exportFailed("未找到视频轨道")
+            throw MediaExportError.exportFailed(L10n.t("未找到视频轨道", "No video track found"))
         }
         let sourceAudioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
         let compAudio = sourceAudioTracks.isEmpty ? nil : composition.addMutableTrack(
@@ -682,7 +682,7 @@ public enum MediaExporter {
         let primaryPreset = (preferPassthrough && videoComposition == nil) ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality
         guard let session = AVAssetExportSession(asset: asset, presetName: primaryPreset)
                 ?? AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
-            throw MediaExportError.exportFailed("无法初始化导出会话")
+            throw MediaExportError.exportFailed(L10n.t("无法初始化导出会话", "Unable to initialize export session"))
         }
         session.outputURL = outputURL
         session.outputFileType = .mp4
@@ -703,11 +703,11 @@ public enum MediaExporter {
                 case .completed:
                     continuation.resume(returning: outputURL)
                 case .failed:
-                    continuation.resume(throwing: MediaExportError.exportFailed(box.session.error?.localizedDescription ?? "未知错误"))
+                    continuation.resume(throwing: MediaExportError.exportFailed(box.session.error?.localizedDescription ?? L10n.t("未知错误", "Unknown error")))
                 case .cancelled:
                     continuation.resume(throwing: CancellationError())
                 default:
-                    continuation.resume(throwing: MediaExportError.exportFailed("导出状态异常"))
+                    continuation.resume(throwing: MediaExportError.exportFailed(L10n.t("导出状态异常", "Unexpected export status")))
                 }
             }
         }
@@ -784,7 +784,7 @@ public enum MediaExporter {
         }
 
         let heading = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        var md: [String] = ["# \(heading.isEmpty ? "操作步骤稿" : heading)", ""]
+        var md: [String] = ["# \(heading.isEmpty ? L10n.t("操作步骤稿", "Step-by-Step Guide") : heading)", ""]
 
         for (index, item) in steps.enumerated() {
             let num = index + 1
@@ -795,14 +795,15 @@ public enum MediaExporter {
 
             let stepTitle = item.marker.title.trimmingCharacters(in: .whitespacesAndNewlines)
             let timeStr = formatShortTime(item.marker.effectiveTimeSeconds)
-            md.append("## \(num). \(stepTitle.isEmpty ? "步骤 \(num)" : stepTitle)（\(timeStr)）")
+            let fallbackStep = L10n.t("步骤 \(num)", "Step \(num)")
+            md.append(L10n.t("## \(num). \(stepTitle.isEmpty ? fallbackStep : stepTitle)（\(timeStr)）", "## \(num). \(stepTitle.isEmpty ? fallbackStep : stepTitle) (\(timeStr))"))
             md.append("")
             let note = item.marker.note.trimmingCharacters(in: .whitespacesAndNewlines)
             if !note.isEmpty {
                 md.append(note)
                 md.append("")
             }
-            md.append("![步骤 \(num)](./\(imgName))")
+            md.append("![\(fallbackStep)](./\(imgName))")
             md.append("")
         }
 

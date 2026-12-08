@@ -15,7 +15,14 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh-Hans</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+        <string>en</string>
+    </array>
+    <key>LSHasLocalizedDisplayName</key>
+    <true/>
     <key>CFBundleShortVersionString</key>
     <string>0.2.1</string>
     <key>CFBundleVersion</key>

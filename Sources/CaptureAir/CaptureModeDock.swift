@@ -13,11 +13,11 @@ enum QuickCaptureTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .region: "截图"
-        case .scrolling: "长截图"
-        case .recordMP4: "录屏"
+        case .region: L10n.t("截图", "Area")
+        case .scrolling: L10n.t("长图", "Scroll")
+        case .recordMP4: L10n.t("录屏", "Video")
         case .recordGIF: "GIF"
-        case .ocr: "提取文字"
+        case .ocr: L10n.t("OCR", "OCR")
         }
     }
 
@@ -84,7 +84,7 @@ struct CaptureModeDock: View {
         HStack(spacing: 5) {
             // Tactile 6-dot drag grip so the user can reposition the dock anywhere on screen.
             DragGripHandle(onDragDelta: onDragDelta)
-                .help("拖动移动模式切换条")
+                .help(L10n.t("拖动移动模式切换条", "Drag to reposition mode bar"))
 
             ForEach(state.visibleTabs) { tab in
                 tabButton(tab)
@@ -102,7 +102,7 @@ struct CaptureModeDock: View {
                 .frame(height: 28)
                 .background(Color.green.opacity(scheme == .dark ? 0.22 : 0.14), in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.green.opacity(0.45), lineWidth: 0.9))
-                .help("当前正在自动归集到该项目物料集")
+                .help(L10n.t("当前正在自动归集到该项目物料集", "Auto-collecting captures into this Project Kit"))
             }
 
             Rectangle()
@@ -113,7 +113,7 @@ struct CaptureModeDock: View {
             Menu {
                 let hiddenPrimary = QuickCaptureTab.allCases.filter { !state.visibleTabs.contains($0) }
                 if !hiddenPrimary.isEmpty {
-                    Section("已折叠的常用模式") {
+                    Section(L10n.t("已折叠的常用模式", "Hidden Modes")) {
                         ForEach(hiddenPrimary) { tab in
                             Button { onAction(.tab(tab)) } label: {
                                 Label("\(tab.title) (\(tab.shortcutDigit))", systemImage: tab.icon)
@@ -122,81 +122,89 @@ struct CaptureModeDock: View {
                     }
                     Divider()
                 }
-                Section("更多捕捉模式") {
+                Section(L10n.t("更多捕捉模式", "More Capture Modes")) {
                     Button { onAction(.window) } label: {
-                        Label("窗口截图", systemImage: "macwindow")
+                        Label(L10n.t("窗口截图", "Capture Window"), systemImage: "macwindow")
                     }
                     Button { onAction(.fullScreen) } label: {
-                        Label("全屏截图", systemImage: "rectangle.dashed")
+                        Label(L10n.t("全屏截图", "Capture Full Screen"), systemImage: "rectangle.dashed")
                     }
                     Button { onAction(.recordFullScreen) } label: {
-                        Label("全屏录屏", systemImage: "record.circle.fill")
+                        Label(L10n.t("全屏录屏", "Record Full Screen"), systemImage: "record.circle.fill")
                     }
                     Button { onAction(.recordWindow) } label: {
-                        Label("录制指定窗口 (MP4)", systemImage: "macwindow.badge.plus")
+                        Label(L10n.t("录制指定窗口 (MP4)", "Record Window (MP4)"), systemImage: "macwindow.badge.plus")
                     }
                     Button { onAction(.recordWindowGIF) } label: {
-                        Label("录制指定窗口 (GIF)", systemImage: "photo.on.rectangle.angled")
+                        Label(L10n.t("录制指定窗口 (GIF)", "Record Window (GIF)"), systemImage: "photo.on.rectangle.angled")
                     }
                     Button { onAction(.delayRegion3s) } label: {
-                        Label("延时 3 秒 · 区域截图", systemImage: "timer")
+                        Label(L10n.t("延时 3 秒 · 区域截图", "3s Delayed Area Capture"), systemImage: "timer")
                     }
                 }
                 Divider()
-                Section("测量与工具") {
+                Section(L10n.t("测量与工具", "Inspect & Measure")) {
                     Button { onAction(.colorPicker) } label: {
-                        Label("屏幕取色", systemImage: "eyedropper")
+                        Label(L10n.t("屏幕取色", "Color Picker"), systemImage: "eyedropper")
                     }
                     Button { onAction(.measure) } label: {
-                        Label("像素测量", systemImage: "ruler")
+                        Label(L10n.t("像素测量", "Pixel Ruler & Spacing"), systemImage: "ruler")
                     }
                 }
                 Divider()
-                Section("演示与实时镜像") {
+                Section(L10n.t("演示与实时镜像", "Present & Mirror")) {
                     Button { onAction(.whiteboard) } label: {
-                        Label("开启演示画板", systemImage: "scribble.variable")
+                        Label(L10n.t("开启演示画板", "Screen Whiteboard"), systemImage: "scribble.variable")
                     }
                     Button { onAction(.mirrorRegion) } label: {
-                        Label("区域实时镜像", systemImage: "rectangle.on.rectangle")
+                        Label(L10n.t("区域实时镜像", "Live Area Mirror"), systemImage: "rectangle.on.rectangle")
                     }
                     Button { onAction(.mirrorWindow) } label: {
-                        Label("窗口实时镜像", systemImage: "macwindow.on.rectangle")
+                        Label(L10n.t("窗口实时镜像", "Live Window Mirror"), systemImage: "macwindow.on.rectangle")
                     }
                 }
                 Divider()
-                Section("窗口与设置") {
+                Section(L10n.t("窗口与设置", "Workspace & Settings")) {
                     Button { onAction(.openLibrary) } label: {
-                        Label("资料库与历史 (⌘L)", systemImage: "tray.full")
+                        Label(L10n.t("资料库与历史 (⌘L)", "Library & History (⌘L)"), systemImage: "tray.full")
                     }
                     Button { onAction(.openSettings) } label: {
-                        Label("切换条与偏好设置…", systemImage: "gearshape")
+                        Label(L10n.t("切换条与偏好设置…", "Preferences…"), systemImage: "gearshape")
                     }
                 }
             } label: {
-                let hasSecondary = state.secondaryLabel != nil
-                HStack(spacing: 5) {
-                    Image(systemName: hasSecondary ? "sparkles" : "ellipsis.circle")
-                        .font(.system(size: 14, weight: hasSecondary ? .semibold : .medium))
-                    Text(state.secondaryLabel ?? "更多")
-                        .font(.system(size: 14, weight: hasSecondary ? .semibold : .medium))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(hasSecondary ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.90))
-                .frame(width: 94, height: 36)
-                .background {
-                    if hasSecondary {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(AirTheme.selectedPillFill(scheme))
-                            .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
+                Group {
+                    if let label = state.secondaryLabel {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(label)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 11)
+                        .frame(height: 36)
+                        .foregroundStyle(AirTheme.selectedPillInk(scheme))
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(AirTheme.selectedPillFill(scheme))
+                                .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
+                        )
+                    } else {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 15.5, weight: .medium))
+                            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.90))
+                            .frame(width: 36, height: 36)
                     }
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
             .fixedSize()
-            .help("切换到窗口截图、取色、测量或实时镜像")
+            .help(L10n.t("更多模式：窗口截图、取色、像素测量、演示画板与设置", "More modes: Window, Color Picker, Ruler, Whiteboard & Settings"))
 
-            AirIconButton(icon: "xmark", title: "取消 (Esc)", size: CGSize(width: 34, height: 34), iconSize: 14) {
+            AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 34, height: 34), iconSize: 14) {
                 onAction(.cancel)
             }
         }
@@ -210,7 +218,7 @@ struct CaptureModeDock: View {
         .opacity(state.isDimmed ? 0.22 : 1.0)
         .animation(AirTheme.gentleEase, value: state.isDimmed)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("捕捉模式切换")
+        .accessibilityLabel(L10n.t("捕捉模式切换", "Capture Mode Switcher"))
     }
 
     private func tabButton(_ tab: QuickCaptureTab) -> some View {
@@ -249,7 +257,7 @@ struct CaptureModeDock: View {
                 hoveredTab = hovering ? tab : (hoveredTab == tab ? nil : hoveredTab)
             }
         }
-        .help("\(tab.title)（快捷键 \(tab.shortcutDigit)）")
+        .help(L10n.t("\(tab.title)（快捷键 \(tab.shortcutDigit)）", "\(tab.title) (Shortcut \(tab.shortcutDigit))"))
     }
 }
 

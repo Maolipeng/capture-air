@@ -53,7 +53,7 @@ final class PinManager: NSObject, NSWindowDelegate {
             backing: .buffered, defer: false
         )
         panel.setFrame(rect, display: true)
-        panel.title = "置顶贴图"
+        panel.title = L10n.t("置顶贴图", "Pinned Image")
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
@@ -101,7 +101,7 @@ final class PinManager: NSObject, NSWindowDelegate {
             if entry.panel.alphaValue < 0.99 {
                 entry.panel.alphaValue = 1.0
             }
-            entry.panel.title = "置顶贴图"
+            entry.panel.title = L10n.t("置顶贴图", "Pinned Image")
         }
         syncCounts()
     }
@@ -155,10 +155,10 @@ final class PinManager: NSObject, NSWindowDelegate {
         entry.panel.ignoresMouseEvents = entry.isGhost
         if entry.isGhost {
             if entry.panel.alphaValue > 0.8 { entry.panel.alphaValue = 0.55 }
-            entry.panel.title = "置顶贴图（穿透中）"
+            entry.panel.title = L10n.t("置顶贴图（穿透中）", "Pinned Image (Click-Through)")
         } else {
             entry.panel.alphaValue = 1.0
-            entry.panel.title = "置顶贴图"
+            entry.panel.title = L10n.t("置顶贴图", "Pinned Image")
         }
         syncCounts()
     }
@@ -219,7 +219,7 @@ private final class PinImageView: NSImageView {
         super.init(frame: CGRect(origin: .zero, size: logicalSize))
         self.image = NSImage(cgImage: image, size: logicalSize)
         self.imageScaling = .scaleProportionallyUpOrDown
-        setAccessibilityLabel("置顶截图")
+        setAccessibilityLabel(L10n.t("置顶截图", "Pinned Screenshot"))
         setupHoverBar()
     }
 
@@ -283,10 +283,10 @@ private final class PinImageView: NSImageView {
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         let specs: [(String, String, Selector)] = [
-            ("doc.on.doc", "复制图片", #selector(handleCopy)),
-            ("circle.lefthalf.filled", "切换透明度 (100% / 72% / 45%)", #selector(handleCycleOpacity)),
-            ("hand.raised.slash", "开启鼠标穿透（走查模式）", #selector(handleGhost)),
-            ("xmark", "关闭贴图", #selector(handleClose))
+            ("doc.on.doc", L10n.t("复制图片", "Copy Image"), #selector(handleCopy)),
+            ("circle.lefthalf.filled", L10n.t("切换透明度 (100% / 72% / 45%)", "Cycle Opacity (100% / 72% / 45%)"), #selector(handleCycleOpacity)),
+            ("hand.raised.slash", L10n.t("开启鼠标穿透（走查模式）", "Enable Click-Through (Ghost Mode)"), #selector(handleGhost)),
+            ("xmark", L10n.t("关闭贴图", "Close Pin"), #selector(handleClose))
         ]
         for (symbol, tip, action) in specs {
             let btn = NSButton()
@@ -335,9 +335,9 @@ private final class PinImageView: NSImageView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        menu.addItem(withTitle: "复制图片", action: #selector(handleCopy), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "在图片编辑器中打开", action: #selector(handleEdit), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "识别文字 / 二维码", action: #selector(handleRecognize), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("复制图片", "Copy Image"), action: #selector(handleCopy), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("在图片编辑器中打开", "Open in Image Editor"), action: #selector(handleEdit), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("识别文字 / 二维码", "Recognize Text / QR Code"), action: #selector(handleRecognize), keyEquivalent: "").target = self
         menu.addItem(.separator())
 
         let opacityMenu = NSMenu()
@@ -347,14 +347,14 @@ private final class PinImageView: NSImageView {
             item.target = self
             opacityMenu.addItem(item)
         }
-        let opacityItem = NSMenuItem(title: "透明度", action: nil, keyEquivalent: "")
+        let opacityItem = NSMenuItem(title: L10n.t("透明度", "Opacity"), action: nil, keyEquivalent: "")
         opacityItem.submenu = opacityMenu
         menu.addItem(opacityItem)
 
-        menu.addItem(withTitle: "开启鼠标穿透（走查模式）", action: #selector(handleGhost), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "折叠 / 展开", action: #selector(handleCollapse), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("开启鼠标穿透（走查模式）", "Enable Click-Through (Ghost Mode)"), action: #selector(handleGhost), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("折叠 / 展开", "Collapse / Expand"), action: #selector(handleCollapse), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "关闭贴图", action: #selector(handleClose), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.t("关闭贴图", "Close Pin"), action: #selector(handleClose), keyEquivalent: "").target = self
         return menu
     }
 

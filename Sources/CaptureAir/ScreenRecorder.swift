@@ -13,7 +13,7 @@ enum RecordingFormat: String, CaseIterable, Identifiable {
     case gif
 
     var id: String { rawValue }
-    var title: String { self == .mp4 ? "MP4 视频" : "GIF 动图" }
+    var title: String { self == .mp4 ? L10n.t("MP4 视频", "MP4 Video") : L10n.t("GIF 动图", "GIF Animation") }
 }
 
 enum RecordingQuality: String, CaseIterable, Identifiable {
@@ -21,7 +21,7 @@ enum RecordingQuality: String, CaseIterable, Identifiable {
     case original
 
     var id: String { rawValue }
-    var title: String { self == .hd1080p ? "1080p · 30fps" : "原始分辨率 · 30fps" }
+    var title: String { self == .hd1080p ? "1080p · 30fps" : L10n.t("原始分辨率 · 30fps", "Original · 30fps") }
 }
 
 struct AudioInputDevice: Identifiable, Hashable {
@@ -66,7 +66,7 @@ struct RecordedMedia {
 @MainActor
 @Observable
 final class RecordingHUDState {
-    var phase: String = "准备中…"
+    var phase: String = L10n.t("准备中…", "Preparing…")
     var elapsedSeconds: Double = 0
     var isPaused = false
     var isFinalizing = false
@@ -300,7 +300,7 @@ private final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDeleg
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
         queue.async { [self] in
             accepting = false
-            onError?("采集流已中断：\(error.localizedDescription)")
+            onError?(L10n.t("采集流已中断：\(error.localizedDescription)", "Capture stream interrupted: \(error.localizedDescription)"))
         }
     }
 
@@ -321,7 +321,7 @@ private final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDeleg
         ]
         let vInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         vInput.expectsMediaDataInRealTime = true
-        guard aw.canAdd(vInput) else { throw MediaExportError.exportFailed("无法添加视频编码输入") }
+        guard aw.canAdd(vInput) else { throw MediaExportError.exportFailed(L10n.t("无法添加视频编码输入", "Unable to add video encoder input")) }
         aw.add(vInput)
 
         let audioSettings = MediaExporter.stereoAACAudioSettings(bitrate: 128_000)
@@ -347,7 +347,7 @@ private final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDeleg
         }
 
         guard aw.startWriting() else {
-            throw MediaExportError.exportFailed(aw.error?.localizedDescription ?? "无法启动视频写入器")
+            throw MediaExportError.exportFailed(aw.error?.localizedDescription ?? L10n.t("无法启动视频写入器", "Unable to start video writer"))
         }
 
         self.writer = aw
@@ -867,9 +867,9 @@ final class ScreenRecorder {
         AirTheme.resizeFloatingPanel(controls, to: size)
     }
 
-    private static let collapsedHUDSize = CGSize(width: 204, height: 46)
+    private static let collapsedHUDSize = CGSize(width: 214, height: 46)
     private static func expandedHUDSize(isMP4: Bool) -> CGSize {
-        CGSize(width: isMP4 ? 684 : 588, height: 56)
+        CGSize(width: isMP4 ? 720 : 624, height: 56)
     }
 
     func start() async throws {
@@ -882,7 +882,7 @@ final class ScreenRecorder {
                 streamConfig.captureMicrophone = false
                 hudState.isMicrophoneEnabled = false
                 sink.setMicrophoneMuted(true)
-                flashStatusNote("麦克风未授权，已跳过麦克风")
+                flashStatusNote(L10n.t("麦克风未授权，已跳过麦克风", "Microphone access denied, skipped"))
             }
         }
 
@@ -897,7 +897,7 @@ final class ScreenRecorder {
                 let ok = await webcamPiP.prepareAndStart()
                 hudState.isWebcamEnabled = ok
                 if !ok {
-                    flashStatusNote("摄像头未授权或不可用，已跳过画中画")
+                    flashStatusNote(L10n.t("摄像头未授权或不可用，已跳过画中画", "Camera unavailable or denied, skipped PiP"))
                 }
             }
         }
@@ -936,7 +936,9 @@ final class ScreenRecorder {
         }
 
         segmentResumeDate = Date()
-        hudState.phase = options.format == .gif ? "录制 GIF 中（上限 20s）" : "录制中"
+        hudState.phase = options.format == .gif
+            ? L10n.t("录制 GIF 中（上限 20s）", "Recording GIF (20s max)")
+            : L10n.t("录制中", "Recording")
         mouseEffects.start(showTrail: hudState.isMouseTrailEnabled, showRipple: options.showClickRipple)
         if targetWindowID == nil {
             keystrokeOverlay.start(enabled: hudState.isKeystrokesEnabled)
@@ -953,7 +955,7 @@ final class ScreenRecorder {
         let next = !hudState.isMouseTrailEnabled
         hudState.isMouseTrailEnabled = next
         mouseEffects.showTrail = next
-        flashStatusNote(next ? "鼠标轨迹：已开启" : "鼠标轨迹：已关闭")
+        flashStatusNote(next ? L10n.t("鼠标轨迹：已开启", "Mouse Trail: On") : L10n.t("鼠标轨迹：已关闭", "Mouse Trail: Off"))
         onAudioStateChanged?()
     }
 
@@ -962,7 +964,7 @@ final class ScreenRecorder {
         let next = !hudState.isKeystrokesEnabled
         hudState.isKeystrokesEnabled = next
         keystrokeOverlay.isEnabled = next
-        flashStatusNote(next ? "快捷键提示：已开启" : "快捷键提示：已关闭")
+        flashStatusNote(next ? L10n.t("快捷键提示：已开启", "Keystrokes: On") : L10n.t("快捷键提示：已关闭", "Keystrokes: Off"))
     }
 
     func toggleWebcam() {
@@ -970,7 +972,7 @@ final class ScreenRecorder {
         if webcamPiP.isRunning {
             webcamPiP.stop()
             hudState.isWebcamEnabled = false
-            flashStatusNote("摄像头画中画：已关闭")
+            flashStatusNote(L10n.t("摄像头画中画：已关闭", "Webcam PiP: Off"))
         } else {
             Task { @MainActor [weak self] in
                 guard let self, !self.isStopped else { return }
@@ -982,9 +984,9 @@ final class ScreenRecorder {
                     if let updated = try? await ScreenCapture.freshDisplayFilter(for: self.displayID, exceptingWindowIDs: passthrough) {
                         try? await stream.updateContentFilter(updated)
                     }
-                    self.flashStatusNote("摄像头画中画：已开启")
+                    self.flashStatusNote(L10n.t("摄像头画中画：已开启", "Webcam PiP: On"))
                 } else {
-                    self.flashStatusNote("无法打开摄像头，请检查权限")
+                    self.flashStatusNote(L10n.t("无法打开摄像头，请检查权限", "Unable to open camera; check permissions"))
                 }
             }
         }
@@ -1011,14 +1013,14 @@ final class ScreenRecorder {
         let next = !hudState.isSystemAudioEnabled
         hudState.isSystemAudioEnabled = next
         sink.setSystemAudioMuted(!next)
-        flashStatusNote(next ? "系统声音：已开启" : "系统声音：已静音")
+        flashStatusNote(next ? L10n.t("系统声音：已开启", "System Audio: On") : L10n.t("系统声音：已静音", "System Audio: Muted"))
         onAudioStateChanged?()
     }
 
     func toggleMicrophone() {
         guard options.format == .mp4, !hudState.isFinalizing, !hudState.isAudioToggling, !isStopped else { return }
         guard #available(macOS 15.0, *) else {
-            flashStatusNote("麦克风录制需 macOS 15+")
+            flashStatusNote(L10n.t("麦克风录制需 macOS 15+", "Microphone requires macOS 15+"))
             return
         }
 
@@ -1027,7 +1029,7 @@ final class ScreenRecorder {
             let next = !hudState.isMicrophoneEnabled
             hudState.isMicrophoneEnabled = next
             sink.setMicrophoneMuted(!next)
-            flashStatusNote(next ? "麦克风：已开启" : "麦克风：已静音")
+            flashStatusNote(next ? L10n.t("麦克风：已开启", "Microphone: On") : L10n.t("麦克风：已静音", "Microphone: Muted"))
             onAudioStateChanged?()
             return
         }
@@ -1039,7 +1041,7 @@ final class ScreenRecorder {
             defer { self.hudState.isAudioToggling = false }
             let granted = await AVCaptureDevice.requestAccess(for: .audio)
             guard granted else {
-                self.flashStatusNote("麦克风未授权，请在系统设置开启")
+                self.flashStatusNote(L10n.t("麦克风未授权，请在系统设置开启", "Microphone denied; enable in System Settings"))
                 return
             }
             guard !self.isStopped, let activeStream = self.stream else { return }
@@ -1060,10 +1062,10 @@ final class ScreenRecorder {
                     try await self.sink.beginSegment(baseElapsed: self.currentElapsedSeconds())
                 }
                 self.hudState.isMicrophoneEnabled = true
-                self.flashStatusNote("麦克风：已开启")
+                self.flashStatusNote(L10n.t("麦克风：已开启", "Microphone: On"))
                 self.onAudioStateChanged?()
             } catch {
-                self.flashStatusNote("开启麦克风失败：\(error.localizedDescription)")
+                self.flashStatusNote(L10n.t("开启麦克风失败：\(error.localizedDescription)", "Failed to enable mic: \(error.localizedDescription)"))
             }
         }
     }
@@ -1076,9 +1078,11 @@ final class ScreenRecorder {
                     try await sink.beginSegment(baseElapsed: accumulatedDuration)
                     segmentResumeDate = Date()
                     hudState.isPaused = false
-                    hudState.phase = options.format == .gif ? "录制 GIF 中" : "录制中"
+                    hudState.phase = options.format == .gif
+                        ? L10n.t("录制 GIF 中", "Recording GIF")
+                        : L10n.t("录制中", "Recording")
                 } catch {
-                    flashStatusNote("恢复录制失败：\(error.localizedDescription)")
+                    flashStatusNote(L10n.t("恢复录制失败：\(error.localizedDescription)", "Resume failed: \(error.localizedDescription)"))
                 }
             }
         } else {
@@ -1087,7 +1091,7 @@ final class ScreenRecorder {
                 segmentResumeDate = nil
             }
             hudState.isPaused = true
-            hudState.phase = "已暂停"
+            hudState.phase = L10n.t("已暂停", "Paused")
             Task { @MainActor in
                 await sink.finishCurrentSegment()
             }
@@ -1097,17 +1101,17 @@ final class ScreenRecorder {
     func addStepMarker() {
         guard options.format == .mp4, !hudState.isFinalizing, !isStopped else { return }
         let t = currentElapsedSeconds()
-        let marker = StepMarker(timelineSeconds: t, title: "步骤 \(markers.count + 1)")
+        let marker = StepMarker(timelineSeconds: t, title: L10n.t("步骤 \(markers.count + 1)", "Step \(markers.count + 1)"))
         markers.append(marker)
         hudState.markerCount = markers.count
-        flashStatusNote("已标记步骤 \(markers.count)（\(MediaExporter.formatShortTime(t))）")
+        flashStatusNote(L10n.t("已标记步骤 \(markers.count)（\(MediaExporter.formatShortTime(t))）", "Marked Step \(markers.count) (\(MediaExporter.formatShortTime(t)))"))
     }
 
     func captureQuickSnapshot() {
         Task { @MainActor in
             if let img = await sink.grabLatestSnapshot() {
                 onSnapshot?(img)
-                flashStatusNote("已截取当前录制帧")
+                flashStatusNote(L10n.t("已截取当前录制帧", "Captured current frame"))
             }
         }
     }
@@ -1127,7 +1131,7 @@ final class ScreenRecorder {
         isStopped = true
         hudState.isFinalizing = true
         hudState.statusNote = nil
-        hudState.phase = "正在封装成品…"
+        hudState.phase = L10n.t("正在封装成品…", "Finalizing…")
         if let start = segmentResumeDate {
             accumulatedDuration += Date().timeIntervalSince(start)
             segmentResumeDate = nil
@@ -1310,14 +1314,14 @@ private struct RecordingHUDView: View {
 
                     AirIconButton(
                         icon: "chevron.down.circle",
-                        title: "展开录屏控制条",
+                        title: L10n.t("展开录屏控制条", "Expand Recording Controls"),
                         size: CGSize(width: 28, height: 28),
                         iconSize: 14,
                         action: toggleCollapse
                     )
 
                     Button(action: stop) {
-                        Text("完成")
+                        Text(L10n.t("完成", "Done"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
@@ -1326,10 +1330,10 @@ private struct RecordingHUDView: View {
                     }
                     .buttonStyle(AirPressButtonStyle())
                     .disabled(state.isFinalizing)
-                    .help("结束录屏")
+                    .help(L10n.t("结束录屏", "Stop Recording"))
                 }
             }
-            .frame(width: 190, height: 32)
+            .frame(width: 200, height: 32)
         }
         .fixedSize()
     }
@@ -1359,7 +1363,9 @@ private struct RecordingHUDView: View {
                     if state.format == .mp4 {
                         AirIconButton(
                             icon: state.isSystemAudioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                            title: state.isSystemAudioEnabled ? "系统声音：录制中（点击静音）" : "系统声音：已关闭（点击开启）",
+                            title: state.isSystemAudioEnabled
+                                ? L10n.t("系统声音：录制中（点击静音）", "System Audio: On (Click to Mute)")
+                                : L10n.t("系统声音：已关闭（点击开启）", "System Audio: Off (Click to Enable)"),
                             isSelected: state.isSystemAudioEnabled,
                             size: CGSize(width: 30, height: 30),
                             action: toggleSystemAudio
@@ -1367,7 +1373,9 @@ private struct RecordingHUDView: View {
 
                         AirIconButton(
                             icon: state.isMicrophoneEnabled ? "mic.fill" : "mic.slash.fill",
-                            title: state.isMicrophoneEnabled ? "麦克风：录制中（点击静音）" : "麦克风：已关闭（点击开启）",
+                            title: state.isMicrophoneEnabled
+                                ? L10n.t("麦克风：录制中（点击静音）", "Microphone: On (Click to Mute)")
+                                : L10n.t("麦克风：已关闭（点击开启）", "Microphone: Off (Click to Enable)"),
                             isSelected: state.isMicrophoneEnabled,
                             isDisabled: state.isAudioToggling,
                             size: CGSize(width: 30, height: 30),
@@ -1377,7 +1385,9 @@ private struct RecordingHUDView: View {
 
                     AirIconButton(
                         icon: "cursorarrow.motionlines",
-                        title: state.isMouseTrailEnabled ? "鼠标轨迹：已开启（点击关闭）" : "鼠标轨迹：已关闭（点击开启）",
+                        title: state.isMouseTrailEnabled
+                            ? L10n.t("鼠标轨迹：已开启（点击关闭）", "Mouse Trail: On (Click to Disable)")
+                            : L10n.t("鼠标轨迹：已关闭（点击开启）", "Mouse Trail: Off (Click to Enable)"),
                         isSelected: state.isMouseTrailEnabled,
                         size: CGSize(width: 30, height: 30),
                         action: toggleMouseTrail
@@ -1385,7 +1395,9 @@ private struct RecordingHUDView: View {
 
                     AirIconButton(
                         icon: "command",
-                        title: state.isKeystrokesEnabled ? "快捷键按键提示：已开启（点击关闭）" : "快捷键按键提示：已关闭（点击开启）",
+                        title: state.isKeystrokesEnabled
+                            ? L10n.t("快捷键按键提示：已开启（点击关闭）", "Keystrokes HUD: On (Click to Disable)")
+                            : L10n.t("快捷键按键提示：已关闭（点击开启）", "Keystrokes HUD: Off (Click to Enable)"),
                         isSelected: state.isKeystrokesEnabled,
                         size: CGSize(width: 30, height: 30),
                         action: toggleKeystrokes
@@ -1393,7 +1405,9 @@ private struct RecordingHUDView: View {
 
                     AirIconButton(
                         icon: state.isWebcamEnabled ? "video.fill" : "video.slash.fill",
-                        title: state.isWebcamEnabled ? "摄像头画中画：已开启（点击关闭）" : "摄像头画中画：已关闭（点击开启）",
+                        title: state.isWebcamEnabled
+                            ? L10n.t("摄像头画中画：已开启（点击关闭）", "Webcam PiP: On (Click to Disable)")
+                            : L10n.t("摄像头画中画：已关闭（点击开启）", "Webcam PiP: Off (Click to Enable)"),
                         isSelected: state.isWebcamEnabled,
                         size: CGSize(width: 30, height: 30),
                         action: toggleWebcam
@@ -1401,7 +1415,7 @@ private struct RecordingHUDView: View {
 
                     AirIconButton(
                         icon: state.isPaused ? "play.fill" : "pause.fill",
-                        title: state.isPaused ? "恢复录制" : "暂停录制",
+                        title: state.isPaused ? L10n.t("恢复录制", "Resume Recording") : L10n.t("暂停录制", "Pause Recording"),
                         size: CGSize(width: 30, height: 30),
                         action: togglePause
                     )
@@ -1420,21 +1434,21 @@ private struct RecordingHUDView: View {
                             .background(Color.primary.opacity(scheme == .dark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                         }
                         .buttonStyle(AirPressButtonStyle())
-                        .help("添加步骤标记 (⌥⇧M)")
+                        .help(L10n.t("添加步骤标记 (⌥⇧M)", "Add Step Marker (⌥⇧M)"))
                     }
 
-                    AirIconButton(icon: "camera", title: "抓取当前帧截图", size: CGSize(width: 30, height: 30), action: takeSnapshot)
+                    AirIconButton(icon: "camera", title: L10n.t("抓取当前帧截图", "Capture Frame Snapshot"), size: CGSize(width: 30, height: 30), action: takeSnapshot)
 
                     AirIconButton(
                         icon: "minus",
-                        title: "收起为迷你胶囊（可拖动）",
+                        title: L10n.t("收起为迷你胶囊（可拖动）", "Collapse to Mini Pill (Draggable)"),
                         size: CGSize(width: 28, height: 30),
                         iconSize: 13,
                         action: toggleCollapse
                     )
 
                     Button(action: cancel) {
-                        Text("取消")
+                        Text(L10n.t("取消", "Cancel"))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(AirTheme.floatingInk(scheme))
                             .padding(.horizontal, 10)
@@ -1444,7 +1458,7 @@ private struct RecordingHUDView: View {
                     .buttonStyle(AirPressButtonStyle())
 
                     Button(action: stop) {
-                        Text("完成")
+                        Text(L10n.t("完成", "Done"))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12)
@@ -1455,7 +1469,7 @@ private struct RecordingHUDView: View {
                 }
             }
             .disabled(state.isFinalizing)
-            .frame(width: state.format == .mp4 ? 664 : 568, height: 36)
+            .frame(width: state.format == .mp4 ? 700 : 604, height: 36)
         }
         .fixedSize()
     }
@@ -1485,7 +1499,9 @@ struct RecordingSetupView: View {
                         .font(.system(size: 20, weight: .semibold))
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(options.format == .gif ? "准备录制 GIF 动图" : "屏幕录制控制台")
+                    Text(options.format == .gif
+                         ? L10n.t("准备录制 GIF 动图", "GIF Recording Setup")
+                         : L10n.t("屏幕录制控制台", "Screen Recording Setup"))
                         .font(AirType.windowTitle)
                     Text(targetSummary)
                         .font(AirType.captionMedium.monospacedDigit())
@@ -1498,11 +1514,11 @@ struct RecordingSetupView: View {
             }
 
             if options.format == .mp4 {
-                AirInspectorSection(title: "声音与麦克风（可选，录制中也可随时开关）", icon: "waveform") {
+                AirInspectorSection(title: L10n.t("声音与麦克风（可选，录制中也可随时开关）", "Audio & Microphone (toggleable anytime)"), icon: "waveform") {
                     Toggle(isOn: $options.captureSystemAudio) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("录制系统声音")
-                            Text("捕获电脑播放的音视频与会议声音（自动排除拾屏提示音）")
+                            Text(L10n.t("录制系统声音", "System Audio"))
+                            Text(L10n.t("捕获电脑播放的音视频与会议声音（自动排除\(L10n.appName)提示音）", "Capture system media & meetings (excludes \(L10n.appName) sounds)"))
                                 .font(AirType.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -1512,8 +1528,8 @@ struct RecordingSetupView: View {
                         Divider()
                         Toggle(isOn: $options.captureMicrophone) {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("录制麦克风旁白")
-                                Text("与系统声音自动混音输出单轨立体声，微信/飞书/QuickTime 均可正常播放")
+                                Text(L10n.t("录制麦克风旁白", "Microphone Narration"))
+                                Text(L10n.t("与系统声音自动混音输出单轨立体声，微信/飞书/QuickTime 均可正常播放", "Auto-mixed into a single stereo track for universal playback"))
                                     .font(AirType.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -1521,12 +1537,12 @@ struct RecordingSetupView: View {
 
                         if options.captureMicrophone {
                             HStack {
-                                Text("输入设备")
+                                Text(L10n.t("输入设备", "Input Device"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                Picker("麦克风设备", selection: $options.microphoneDeviceID) {
-                                    Text("跟随系统默认").tag("")
+                                Picker(L10n.t("麦克风设备", "Microphone"), selection: $options.microphoneDeviceID) {
+                                    Text(L10n.t("跟随系统默认", "System Default")).tag("")
                                     ForEach(microphones) { mic in
                                         Text(mic.name).tag(mic.id)
                                     }
@@ -1537,11 +1553,11 @@ struct RecordingSetupView: View {
 
                             if micAuthStatus == .denied || micAuthStatus == .restricted {
                                 HStack(spacing: 8) {
-                                    Label("麦克风权限未开启", systemImage: "exclamationmark.triangle.fill")
+                                    Label(L10n.t("麦克风权限未开启", "Microphone permission denied"), systemImage: "exclamationmark.triangle.fill")
                                         .font(.caption)
                                         .foregroundStyle(.orange)
                                     Spacer()
-                                    Button("前往系统设置") {
+                                    Button(L10n.t("前往系统设置", "Open System Settings")) {
                                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
                                             NSWorkspace.shared.open(url)
                                         }
@@ -1551,42 +1567,42 @@ struct RecordingSetupView: View {
                             }
                         }
                     } else {
-                        Text("麦克风录制需要 macOS 15 或更高版本，当前系统支持录制系统声音。")
+                        Text(L10n.t("麦克风录制需要 macOS 15 或更高版本，当前系统支持录制系统声音。", "Microphone recording requires macOS 15+. System audio is supported."))
                             .font(AirType.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
             } else {
-                AirInspectorSection(title: "GIF 录制说明", icon: "photo.stack") {
-                    Text("GIF 默认无声、10 fps、长边上限 960 px、最长 20 秒，录制完成后可裁切区间并一键复制。")
+                AirInspectorSection(title: L10n.t("GIF 录制说明", "GIF Recording Notes"), icon: "photo.stack") {
+                    Text(L10n.t("GIF 默认无声、10 fps、长边上限 960 px、最长 20 秒，录制完成后可裁切区间并一键复制。", "GIF records muted at 10 fps, up to 960 px max edge and 20s duration. Trim and copy right after."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            AirInspectorSection(title: "画质与辅助", icon: "slider.horizontal.3") {
+            AirInspectorSection(title: L10n.t("画质与辅助", "Quality & Overlays"), icon: "slider.horizontal.3") {
                 if options.format == .mp4 {
                     HStack {
-                        Text("输出画质")
+                        Text(L10n.t("输出画质", "Output Quality"))
                         Spacer()
-                        Picker("输出画质", selection: $options.quality) {
+                        Picker(L10n.t("输出画质", "Output Quality"), selection: $options.quality) {
                             ForEach(RecordingQuality.allCases) { Text($0.title).tag($0) }
                         }
                         .labelsHidden()
-                        .frame(width: 190)
+                        .frame(width: 200)
                     }
                 }
-                Toggle("显示鼠标移动轨迹（渐隐拖尾，直接录进画面）", isOn: $options.showMouseTrail)
-                Toggle("显示鼠标点击波纹高亮（左键蓝色 / 右键橙色）", isOn: $options.showClickRipple)
-                Toggle("显示快捷键按键提示（仅组合键与功能键，不记录打字）", isOn: $options.showKeystrokes)
-                Toggle("开启摄像头圆形画中画（可拖拽角落与切圆/方）", isOn: $options.showWebcam)
-                Toggle("录制期间自动隐藏桌面图标（停录自动恢复）", isOn: $options.hideDesktopIcons)
+                Toggle(L10n.t("显示鼠标移动轨迹（渐隐拖尾，直接录进画面）", "Show mouse trail (fading ribbon baked into video)"), isOn: $options.showMouseTrail)
+                Toggle(L10n.t("显示鼠标点击波纹高亮（左键蓝色 / 右键橙色）", "Show click ripples (blue left-click / amber right-click)"), isOn: $options.showClickRipple)
+                Toggle(L10n.t("显示快捷键按键提示（仅组合键与功能键，不记录打字）", "Show shortcut keystrokes (modifiers & function keys only)"), isOn: $options.showKeystrokes)
+                Toggle(L10n.t("开启摄像头圆形画中画（可拖拽角落与切圆/方）", "Show webcam PiP bubble (draggable, circle/rect)"), isOn: $options.showWebcam)
+                Toggle(L10n.t("录制期间自动隐藏桌面图标（停录自动恢复）", "Hide desktop icons while recording (auto-restored)"), isOn: $options.hideDesktopIcons)
                 HStack {
-                    Text("开始前倒计时")
+                    Text(L10n.t("开始前倒计时", "Countdown"))
                     Spacer()
-                    Picker("开始前倒计时", selection: $options.countdownSeconds) {
-                        Text("立即开始").tag(0)
-                        Text("3 秒").tag(3)
+                    Picker(L10n.t("开始前倒计时", "Countdown"), selection: $options.countdownSeconds) {
+                        Text(L10n.t("立即开始", "Instant")).tag(0)
+                        Text(L10n.t("3 秒", "3s")).tag(3)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -1596,19 +1612,19 @@ struct RecordingSetupView: View {
 
             HStack {
                 if options.format == .mp4 {
-                    Text("录屏中可点悬浮条喇叭 / 麦克风按钮实时开关")
+                    Text(L10n.t("录屏中可点悬浮条喇叭 / 麦克风按钮实时开关", "Toggle audio & mic live from the floating HUD"))
                         .font(AirType.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("取消", action: onCancel)
-                Button("开始录制") { onStart(options) }
+                Button(L10n.t("取消", "Cancel"), action: onCancel)
+                Button(L10n.t("开始录制", "Start Recording")) { onStart(options) }
                     .buttonStyle(.borderedProminent)
                     .tint(options.format == .gif ? AirTheme.glacialBlue : .red)
             }
         }
         .padding(18)
-        .frame(width: 450)
+        .frame(width: 470)
         .onAppear {
             microphones = AudioInputDevice.availableMicrophones()
             micAuthStatus = AVCaptureDevice.authorizationStatus(for: .audio)

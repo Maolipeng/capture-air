@@ -179,7 +179,10 @@ public struct CrosshairSpacing: Equatable, Sendable {
     public var verticalSpan: Int { top + bottom }
 
     public var formattedCopyString: String {
-        "宽 \(horizontalSpan) px（左 \(left) + 右 \(right)）· 高 \(verticalSpan) px（上 \(top) + 下 \(bottom)）"
+        L10n.t(
+            "宽 \(horizontalSpan) px（左 \(left) + 右 \(right)）· 高 \(verticalSpan) px（上 \(top) + 下 \(bottom)）",
+            "W \(horizontalSpan) px (L \(left) + R \(right)) · H \(verticalSpan) px (T \(top) + B \(bottom))"
+        )
     }
 }
 

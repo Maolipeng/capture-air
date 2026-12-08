@@ -10,13 +10,18 @@ extension Notification.Name {
 enum IntentOCRMode: String, AppEnum {
     case standard, codeIndent, tableMarkdown, tableTSV
 
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "识别模式"
-    static let caseDisplayRepresentations: [IntentOCRMode: DisplayRepresentation] = [
-        .standard: "标准阅读",
-        .codeIndent: "代码缩进",
-        .tableMarkdown: "Markdown 表格",
-        .tableTSV: "TSV 表格"
-    ]
+    static var typeDisplayRepresentation: TypeDisplayRepresentation {
+        TypeDisplayRepresentation(name: LocalizedStringResource(stringLiteral: L10n.t("识别模式", "Reading Mode")))
+    }
+
+    static var caseDisplayRepresentations: [IntentOCRMode: DisplayRepresentation] {
+        [
+            .standard: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("标准阅读", "Standard"))),
+            .codeIndent: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("代码缩进", "Code Indentation"))),
+            .tableMarkdown: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("Markdown 表格", "Markdown Table"))),
+            .tableTSV: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("TSV 表格", "TSV Table")))
+        ]
+    }
 
     var coreMode: OCRReadingMode {
         switch self {
@@ -31,16 +36,21 @@ enum IntentOCRMode: String, AppEnum {
 enum IntentBeautifyPreset: String, AppEnum {
     case ocean, twilight, mint, sunset, slate, solidWhite, solidDark
 
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "美化背景模板"
-    static let caseDisplayRepresentations: [IntentBeautifyPreset: DisplayRepresentation] = [
-        .ocean: "深海蓝",
-        .twilight: "暮色紫",
-        .mint: "薄荷青",
-        .sunset: "落日橙",
-        .slate: "极简灰",
-        .solidWhite: "纯白",
-        .solidDark: "纯黑"
-    ]
+    static var typeDisplayRepresentation: TypeDisplayRepresentation {
+        TypeDisplayRepresentation(name: LocalizedStringResource(stringLiteral: L10n.t("美化背景模板", "Beautify Background")))
+    }
+
+    static var caseDisplayRepresentations: [IntentBeautifyPreset: DisplayRepresentation] {
+        [
+            .ocean: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("深海蓝", "Ocean"))),
+            .twilight: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("暮色紫", "Twilight"))),
+            .mint: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("薄荷青", "Mint"))),
+            .sunset: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("落日橙", "Sunset"))),
+            .slate: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("极简灰", "Slate"))),
+            .solidWhite: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("纯白", "Solid White"))),
+            .solidDark: DisplayRepresentation(title: LocalizedStringResource(stringLiteral: L10n.t("纯黑", "Solid Dark")))
+        ]
+    }
 
     var corePreset: BackgroundPreset {
         BackgroundPreset(rawValue: rawValue) ?? .ocean
@@ -48,8 +58,12 @@ enum IntentBeautifyPreset: String, AppEnum {
 }
 
 struct StartRegionCaptureIntent: AppIntent {
-    static let title: LocalizedStringResource = "开始区域截图"
-    static let description = IntentDescription("唤起拾屏区域框选截图流程。")
+    static var title: LocalizedStringResource {
+        LocalizedStringResource(stringLiteral: L10n.t("开始区域截图", "Start Area Capture"))
+    }
+    static var description: IntentDescription {
+        IntentDescription(LocalizedStringResource(stringLiteral: L10n.t("唤起拾屏区域框选截图流程。", "Start Capture Air's interactive area screenshot flow.")))
+    }
     static let openAppWhenRun: Bool = true
 
     @MainActor
@@ -60,14 +74,18 @@ struct StartRegionCaptureIntent: AppIntent {
 }
 
 struct RecognizeImageTextIntent: AppIntent {
-    static let title: LocalizedStringResource = "识别图片文字"
-    static let description = IntentDescription("使用拾屏本机 Vision OCR 识别传入图片中的文字。")
+    static var title: LocalizedStringResource {
+        LocalizedStringResource(stringLiteral: L10n.t("识别图片文字", "Recognize Text in Image"))
+    }
+    static var description: IntentDescription {
+        IntentDescription(LocalizedStringResource(stringLiteral: L10n.t("使用拾屏本机 Vision OCR 识别传入图片中的文字。", "Extract text from an image using Capture Air's on-device Vision OCR.")))
+    }
     static let openAppWhenRun: Bool = false
 
-    @Parameter(title: "图片文件", supportedTypeIdentifiers: ["public.image"])
+    @Parameter(title: LocalizedStringResource(stringLiteral: L10n.t("图片文件", "Image File")), supportedTypeIdentifiers: ["public.image"])
     var imageFile: IntentFile
 
-    @Parameter(title: "读取模式", default: .standard)
+    @Parameter(title: LocalizedStringResource(stringLiteral: L10n.t("读取模式", "Reading Mode")), default: .standard)
     var mode: IntentOCRMode
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
@@ -83,14 +101,18 @@ struct RecognizeImageTextIntent: AppIntent {
 }
 
 struct ExportBeautifiedImageIntent: AppIntent {
-    static let title: LocalizedStringResource = "用指定模板导出图片"
-    static let description = IntentDescription("为传入图片套用美化圆角与阴影背景并导出 PNG。")
+    static var title: LocalizedStringResource {
+        LocalizedStringResource(stringLiteral: L10n.t("用指定模板导出图片", "Export Beautified Image"))
+    }
+    static var description: IntentDescription {
+        IntentDescription(LocalizedStringResource(stringLiteral: L10n.t("为传入图片套用美化圆角与阴影背景并导出 PNG。", "Apply rounded corners, shadow, and a background preset and export as PNG.")))
+    }
     static let openAppWhenRun: Bool = false
 
-    @Parameter(title: "图片文件", supportedTypeIdentifiers: ["public.image"])
+    @Parameter(title: LocalizedStringResource(stringLiteral: L10n.t("图片文件", "Image File")), supportedTypeIdentifiers: ["public.image"])
     var imageFile: IntentFile
 
-    @Parameter(title: "背景模板", default: .ocean)
+    @Parameter(title: LocalizedStringResource(stringLiteral: L10n.t("背景模板", "Background Preset")), default: .ocean)
     var background: IntentBeautifyPreset
 
     @MainActor
@@ -107,29 +129,47 @@ struct ExportBeautifiedImageIntent: AppIntent {
         }
         let rendered = try doc.renderComposite(scale: .original2x)
         let png = try ImageDocument.pngData(rendered)
-        let outFile = IntentFile(data: png, filename: "拾屏美化导出.png", type: .png)
+        let outFile = IntentFile(data: png, filename: L10n.t("拾屏美化导出.png", "CaptureAir-Beautified.png"), type: .png)
         return .result(value: outFile)
     }
+}
+
+private func makeShortcutPhrase<Intent: AppIntent>(prefix: String, suffix: String) -> AppShortcutPhrase<Intent> {
+    var interpolation = AppShortcutPhrase<Intent>.StringInterpolation(
+        literalCapacity: prefix.count + suffix.count,
+        interpolationCount: 1
+    )
+    interpolation.appendLiteral(prefix)
+    interpolation.appendInterpolation(.applicationName)
+    interpolation.appendLiteral(suffix)
+    return AppShortcutPhrase(stringInterpolation: interpolation)
 }
 
 struct CaptureAirShortcutsProvider: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: StartRegionCaptureIntent(),
-            phrases: ["用 \(.applicationName) 区域截图", "打开 \(.applicationName) 截图"],
-            shortTitle: "区域截图",
+            phrases: [
+                makeShortcutPhrase(prefix: L10n.t("用 ", "Capture area with "), suffix: L10n.t(" 区域截图", "")),
+                makeShortcutPhrase(prefix: L10n.t("打开 ", "Open "), suffix: L10n.t(" 截图", " capture"))
+            ],
+            shortTitle: LocalizedStringResource(stringLiteral: L10n.t("区域截图", "Capture Area")),
             systemImageName: "viewfinder"
         )
         AppShortcut(
             intent: RecognizeImageTextIntent(),
-            phrases: ["用 \(.applicationName) 识别图片文字"],
-            shortTitle: "识别图片文字",
+            phrases: [
+                makeShortcutPhrase(prefix: L10n.t("用 ", "Recognize text with "), suffix: L10n.t(" 识别图片文字", ""))
+            ],
+            shortTitle: LocalizedStringResource(stringLiteral: L10n.t("识别图片文字", "Recognize Text")),
             systemImageName: "text.viewfinder"
         )
         AppShortcut(
             intent: ExportBeautifiedImageIntent(),
-            phrases: ["用 \(.applicationName) 美化导出图片"],
-            shortTitle: "模板美化导出",
+            phrases: [
+                makeShortcutPhrase(prefix: L10n.t("用 ", "Beautify image with "), suffix: L10n.t(" 美化导出图片", ""))
+            ],
+            shortTitle: LocalizedStringResource(stringLiteral: L10n.t("模板美化导出", "Beautify Export")),
             systemImageName: "sparkles.rectangle.stack"
         )
     }

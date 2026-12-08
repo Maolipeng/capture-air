@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CaptureAirCore
 import ScreenCaptureKit
 import SwiftUI
 
@@ -90,8 +91,8 @@ final class ScrollingCapture {
         controls.contentView = view
     }
 
-    private static let expandedControlsSize = CGSize(width: 422, height: 210)
-    private static let collapsedControlsSize = CGSize(width: 262, height: 46)
+    private static let expandedControlsSize = CGSize(width: 446, height: 214)
+    private static let collapsedControlsSize = CGSize(width: 280, height: 46)
 
     func toggleCollapsed() {
         let next = !state.isCollapsed
@@ -121,7 +122,7 @@ final class ScrollingCapture {
 
     func toggleAutoScroll() {
         if state.isAutoScrolling {
-            stopAutoScroll(notice: "已停止自动滚动，可继续手动滚动或点「完成」")
+            stopAutoScroll(notice: L10n.t("已停止自动滚动，可继续手动滚动或点「完成」", "Auto-scroll stopped. Scroll manually or click Done."))
         } else {
             startAutoScroll()
         }
@@ -131,13 +132,13 @@ final class ScrollingCapture {
         guard !cancelled, !state.isFinishing else { return }
         guard AXIsProcessTrusted() else {
             state.needsAccessibilityPrompt = true
-            state.autoScrollNotice = "开启「辅助功能」权限后即可自动滚动，当前仍可手动滚轮拼接"
+            state.autoScrollNotice = L10n.t("开启「辅助功能」权限后即可自动滚动，当前仍可手动滚轮拼接", "Enable Accessibility for auto-scroll; manual scrolling still works.")
             return
         }
 
         state.needsAccessibilityPrompt = false
         state.isAutoScrolling = true
-        state.autoScrollNotice = "自动滚动中 · 随时点「停止」或按 Esc 暂停"
+        state.autoScrollNotice = L10n.t("自动滚动中 · 随时点「停止」或按 Esc 暂停", "Auto-scrolling · Click Stop or press Esc to pause")
 
         installAutoScrollInterruptMonitor()
 
@@ -187,7 +188,7 @@ final class ScrollingCapture {
                 } else {
                     stagnantRounds += 1
                     if stagnantRounds >= 2 {
-                        self.stopAutoScroll(notice: "已自动滚至页面底部，点击「完成」即可合成")
+                        self.stopAutoScroll(notice: L10n.t("已自动滚至页面底部，点击「完成」即可合成", "Reached page bottom. Click Done to stitch."))
                         break
                     }
                 }
@@ -210,7 +211,7 @@ final class ScrollingCapture {
         autoScrollInterruptMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.state.isAutoScrolling else { return }
-                self.stopAutoScroll(notice: "检测到手动操作，已自动暂停滚动")
+                self.stopAutoScroll(notice: L10n.t("检测到手动操作，已自动暂停滚动", "Manual input detected. Auto-scroll paused."))
             }
         }
     }
@@ -253,7 +254,7 @@ final class ScrollingCapture {
             return image
         } catch {
             state.isFinishing = false
-            state.progress.status = "暂时无法合成，可重试或撤回最近一段。"
+            state.progress.status = L10n.t("暂时无法合成，可重试或撤回最近一段。", "Unable to stitch right now. Retry or undo the last segment.")
             throw error
         }
     }
@@ -344,7 +345,9 @@ private struct ScrollControls: View {
                         pulsing: !state.isFinishing
                     )
                     .allowsHitTesting(false)
-                    Text(state.progress.frames > 0 ? "\(state.progress.frames) 段 · \(state.progress.height) px" : "滚动长截图")
+                    Text(state.progress.frames > 0
+                         ? L10n.t("\(state.progress.frames) 段 · \(state.progress.height) px", "\(state.progress.frames) segs · \(state.progress.height) px")
+                         : L10n.t("滚动长截图", "Scrolling Capture"))
                         .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(AirTheme.floatingInk(scheme))
                         .lineLimit(1)
@@ -352,17 +355,17 @@ private struct ScrollControls: View {
                     Spacer(minLength: 2)
                     AirIconButton(
                         icon: "chevron.down.circle",
-                        title: "展开长截图面板",
+                        title: L10n.t("展开长截图面板", "Expand Scrolling Panel"),
                         size: CGSize(width: 28, height: 28),
                         iconSize: 14,
                         action: toggleCollapse
                     )
-                    AirPrimaryCTA(title: "完成", height: 28, compact: true, action: finish)
+                    AirPrimaryCTA(title: L10n.t("完成", "Done"), height: 28, compact: true, action: finish)
                         .disabled(state.progress.frames == 0 || state.isFinishing)
                         .opacity(state.progress.frames == 0 ? 0.45 : 1)
                 }
             }
-            .frame(width: 248, height: 32)
+            .frame(width: 266, height: 32)
         }
         .fixedSize()
     }
@@ -379,13 +382,13 @@ private struct ScrollControls: View {
                             pulsing: !state.isFinishing
                         )
                         .allowsHitTesting(false)
-                        Text("滚动长截图")
+                        Text(L10n.t("滚动长截图", "Scrolling Capture"))
                             .font(AirType.panelTitle)
                             .foregroundStyle(AirTheme.floatingInk(scheme))
                             .allowsHitTesting(false)
                         Spacer()
                         if state.progress.frames > 0 {
-                            Text("\(state.progress.frames) 段 · \(state.progress.height) px")
+                            Text(L10n.t("\(state.progress.frames) 段 · \(state.progress.height) px", "\(state.progress.frames) segs · \(state.progress.height) px"))
                                 .font(AirType.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 7)
@@ -395,7 +398,7 @@ private struct ScrollControls: View {
                         }
                         Button(action: toggleAutoScroll) {
                             Label(
-                                state.isAutoScrolling ? "停止自动" : "自动滚动",
+                                state.isAutoScrolling ? L10n.t("停止自动", "Stop Auto") : L10n.t("自动滚动", "Auto-Scroll"),
                                 systemImage: state.isAutoScrolling ? "stop.circle.fill" : "play.circle.fill"
                             )
                             .font(.system(size: 12, weight: .semibold))
@@ -410,11 +413,13 @@ private struct ScrollControls: View {
                         }
                         .buttonStyle(AirPressButtonStyle())
                         .disabled(state.isFinishing)
-                        .help(state.isAutoScrolling ? "停止自动滚动" : "自动向下滚动并拼接，滚到底部自动停止")
+                        .help(state.isAutoScrolling
+                              ? L10n.t("停止自动滚动", "Stop auto-scrolling")
+                              : L10n.t("自动向下滚动并拼接，滚到底部自动停止", "Auto-scroll downward and stitch; stops at page bottom"))
 
                         AirIconButton(
                             icon: "minus",
-                            title: "收起为迷你胶囊（可拖动）",
+                            title: L10n.t("收起为迷你胶囊（可拖动）", "Collapse to Mini Pill (Draggable)"),
                             size: CGSize(width: 24, height: 24),
                             iconSize: 12,
                             action: toggleCollapse
@@ -425,7 +430,7 @@ private struct ScrollControls: View {
 
                 HStack(spacing: 6) {
                     let statusText = state.isFinishing
-                        ? "正在合成长图…"
+                        ? L10n.t("正在合成长图…", "Stitching long image…")
                         : (state.autoScrollNotice ?? state.progress.status)
                     Text(statusText)
                         .font(AirType.caption)
@@ -434,7 +439,7 @@ private struct ScrollControls: View {
                         .foregroundStyle(state.needsAccessibilityPrompt ? AirTheme.adaptiveAmber : .secondary)
                     Spacer(minLength: 4)
                     if state.needsAccessibilityPrompt {
-                        Button("去授权") {
+                        Button(L10n.t("去授权", "Authorize")) {
                             requestAccessibility()
                         }
                         .controlSize(.mini)
@@ -452,7 +457,7 @@ private struct ScrollControls: View {
                             .frame(maxWidth: .infinity, maxHeight: 58)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     } else {
-                        Text("滚动拼接 2 段后在此显示实时接缝预览")
+                        Text(L10n.t("滚动拼接 2 段后在此显示实时接缝预览", "Live seam preview appears after 2 stitched segments"))
                             .font(AirType.caption)
                             .foregroundStyle(.secondary.opacity(0.80))
                     }
@@ -468,25 +473,25 @@ private struct ScrollControls: View {
                 )
 
                 HStack(spacing: 6) {
-                    AirIconButton(icon: "arrow.up", title: "上移最近接缝 4 px", isDisabled: !canMoveSeam(-4), size: CGSize(width: 26, height: 26)) {
+                    AirIconButton(icon: "arrow.up", title: L10n.t("上移最近接缝 4 px", "Nudge Latest Seam Up 4 px"), isDisabled: !canMoveSeam(-4), size: CGSize(width: 26, height: 26)) {
                         moveSeam(-4)
                     }
-                    AirIconButton(icon: "arrow.down", title: "下移最近接缝 4 px", isDisabled: !canMoveSeam(4), size: CGSize(width: 26, height: 26)) {
+                    AirIconButton(icon: "arrow.down", title: L10n.t("下移最近接缝 4 px", "Nudge Latest Seam Down 4 px"), isDisabled: !canMoveSeam(4), size: CGSize(width: 26, height: 26)) {
                         moveSeam(4)
                     }
-                    Button("撤回一段", action: undo)
+                    Button(L10n.t("撤回一段", "Undo Last"), action: undo)
                         .controlSize(.small)
                         .disabled(!state.progress.canUndo)
                     Spacer()
-                    Button("取消", action: cancel)
+                    Button(L10n.t("取消", "Cancel"), action: cancel)
                         .controlSize(.small)
-                    AirPrimaryCTA(title: "完成", height: 28, compact: true, action: finish)
+                    AirPrimaryCTA(title: L10n.t("完成", "Done"), height: 28, compact: true, action: finish)
                         .disabled(state.progress.frames == 0)
                         .opacity(state.progress.frames == 0 ? 0.45 : 1)
                 }
                 .disabled(state.isFinishing)
             }
-            .frame(width: 396)
+            .frame(width: 420)
         }
         .fixedSize()
     }

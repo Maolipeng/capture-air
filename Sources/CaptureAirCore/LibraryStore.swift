@@ -16,11 +16,11 @@ public enum AssetKind: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .screenshot: "截图"
-        case .scrolling: "长截图"
-        case .recording: "录屏"
-        case .collage: "拼图"
-        case .imported: "导入"
+        case .screenshot: L10n.t("截图", "Screenshot")
+        case .scrolling: L10n.t("长截图", "Scroll")
+        case .recording: L10n.t("录屏", "Recording")
+        case .collage: L10n.t("拼图", "Collage")
+        case .imported: L10n.t("导入", "Imported")
         }
     }
 }
@@ -146,9 +146,9 @@ public enum StashItemKind: String, Codable, Sendable {
 
     public var title: String {
         switch self {
-        case .assetRef: "图片素材"
-        case .note: "便签"
-        case .fileBookmark: "文件引用"
+        case .assetRef: L10n.t("图片素材", "Image Asset")
+        case .note: L10n.t("便签", "Note")
+        case .fileBookmark: L10n.t("文件引用", "File Bookmark")
         }
     }
 }
@@ -232,9 +232,9 @@ public enum LibraryStoreError: LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .openFailed(let msg): "无法打开本地资料库：\(msg)"
-        case .sqlFailed(let msg): "资料库操作失败：\(msg)"
-        case .fileWriteFailed(let msg): "无法写入素材文件：\(msg)"
+        case .openFailed(let msg): L10n.t("无法打开本地资料库：\(msg)", "Unable to open local library: \(msg)")
+        case .sqlFailed(let msg): L10n.t("资料库操作失败：\(msg)", "Library operation failed: \(msg)")
+        case .fileWriteFailed(let msg): L10n.t("无法写入素材文件：\(msg)", "Unable to write asset file: \(msg)")
         }
     }
 }
@@ -922,7 +922,7 @@ public final class LibraryStore: @unchecked Sendable {
         try withLock {
             let entry = StashEntry(
                 kind: .note,
-                title: title.isEmpty ? "便签" : title,
+                title: title.isEmpty ? L10n.t("便签", "Note") : title,
                 noteText: text,
                 sortOrder: nextStashOrderLocked()
             )
@@ -1039,7 +1039,7 @@ public final class LibraryStore: @unchecked Sendable {
         let asset = LibraryAsset(
             id: id,
             kind: isVideo ? .recording : .imported,
-            title: resolvedTitle.isEmpty ? "外部素材" : resolvedTitle,
+            title: resolvedTitle.isEmpty ? L10n.t("外部素材", "External File") : resolvedTitle,
             fileName: fileName,
             width: width,
             height: height,
@@ -1086,7 +1086,7 @@ public final class LibraryStore: @unchecked Sendable {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let now = Date()
         let kit = ProjectKit(
-            name: trimmed.isEmpty ? "未命名物料集" : trimmed,
+            name: trimmed.isEmpty ? L10n.t("未命名物料集", "Untitled Kit") : trimmed,
             namingPreset: namingPreset,
             customTemplate: customTemplate,
             isArchived: false,

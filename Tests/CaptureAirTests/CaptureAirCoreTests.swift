@@ -1393,6 +1393,25 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertEqual(margin.right, 30)
     }
 
+    func testLocalizationSwitchesBetweenChineseAndEnglish() {
+        let original = L10n.currentOverride
+        defer { L10n.setOverride(original, syncAppleLanguages: false) }
+
+        L10n.setOverride(.zhHans, syncAppleLanguages: false)
+        XCTAssertFalse(L10n.isEnglish)
+        XCTAssertEqual(L10n.appName, "拾屏")
+        XCTAssertEqual(AnnotationTool.arrow.title, "箭头")
+        XCTAssertEqual(AssetKind.screenshot.title, "截图")
+
+        L10n.setOverride(.en, syncAppleLanguages: false)
+        XCTAssertTrue(L10n.isEnglish)
+        XCTAssertEqual(L10n.appName, "Capture Air")
+        XCTAssertEqual(AnnotationTool.arrow.title, "Arrow")
+        XCTAssertEqual(AssetKind.screenshot.title, "Screenshot")
+        XCTAssertEqual(FontSizePreset.medium.shortCode, "M")
+        XCTAssertGreaterThan(StrokePreset.thick.dotDiameter, StrokePreset.thin.dotDiameter)
+    }
+
     private func sampleRGB(in image: CGImage, x: Int, y: Int) throws -> (r: UInt8, g: UInt8, b: UInt8) {
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         var pixel = [UInt8](repeating: 0, count: 4)

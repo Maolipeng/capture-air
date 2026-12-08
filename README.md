@@ -1,254 +1,119 @@
-# 拾屏 · Capture Air
+# Capture Air (拾屏)
 
-运行在 macOS 菜单栏的**原生、零第三方依赖、本地优先**全能截图与屏幕效率工具。  
-基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「标注美化、OCR/脱敏、长截图、资料库管理、录屏步骤稿、实时镜像与 AI 交付」的完整桌面工作流。
+<p align="left">
+  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-> **官网下载页（可选 M 系列专用 / 通用版）**：https://maolipeng.github.io/capture-air/  
-> **Apple Silicon（M 系列专用 · v0.2.1）**：[下载 DMG（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.dmg) ｜ [下载 ZIP（1.8 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.zip)  
-> **Universal（Apple Silicon + Intel 通用版 · v0.2.1）**：[下载通用 DMG（3.7 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.dmg) ｜ [下载通用 ZIP（3.5 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
+A **native, zero-dependency, local-first** macOS menu-bar visual productivity suite built with Swift 6, SwiftUI, AppKit, ScreenCaptureKit, Vision, AVFoundation, and SQLite3.  
+From instant area/cross-display capture to 16 non-destructive annotation tools, auto-scroll stitching, on-device OCR & translation, dual-audio demo recording with webcam PiP & click auto-zoom, floating clipboard, and Project Material Kits — all inside a **~2 MB** native macOS app.
 
----
-
-## 典型适用场景
-
-* **研发与测试工程师**：前端还原走查用「截图对比（Diff）」和「像素测量」快速排查偏移；复现交互问题开启双音轨录屏与 60fps 鼠标轨迹，停录按 `⌘C` 直接粘贴发群；用「问题反馈包」打包复现步骤，用「子串级智能遮盖」防止 API Key / Token 泄漏。
-* **产品经理与设计师**：把设计稿置顶并开启「鼠标穿透（Ghost Mode）」隔着半透明贴图核对实现；多方案评审在资料库勾选 2–4 张图一键对比拼图，配 2× 圆形局部放大镜与 8 套渐变美化背景直出评审图。
-* **技术布道、讲师与运营**：共享屏幕时开启「演示画板」用激光点和箭头圈重点并随时切回桌面；录制教程时按 `⌥⇧M` 实时打标，停录自动提取最清晰帧生成 Markdown 图文步骤稿。
-* **高频信息整理与跨语种阅读**：遇到外文文档或不可复制文字的页面，框选即完成本机离线 OCR 与离线翻译（完全不上云）；本地 SQLite 资料库按图片内文字全文检索历史截图，右下角缩略浮窗直拖发送。
+> **Official Website (EN / 中文 · Apple Silicon & Universal)**: https://maolipeng.github.io/capture-air/  
+> **Apple Silicon (M-series · v0.2.1)**: [Download DMG (2.0 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.dmg) ｜ [Download ZIP (1.8 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-arm64.zip)  
+> **Universal (Apple Silicon + Intel · v0.2.1)**: [Download Universal DMG (3.7 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.dmg) ｜ [Download Universal ZIP (3.5 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.2.1/CaptureAir-v0.2.1-universal.zip) ｜ [All Releases](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
-## 核心特性一览
+## Built For
 
-| 维度 | 核心能力 |
+* **Engineers & QA**: Verify UI alignment with **Visual Diff (PNG/JPG/PSD)** and **Auto-Spacing Crosshair Pixel Measurement**; record bug repros with isolated single-window capture, keystroke overlay, 60fps cursor trail, and press `⌘C` to paste MP4 directly into Slack/Linear; export privacy-safe **Bug Feedback Bundles** and auto-redact API keys/tokens before sharing.
+* **Product Managers & Designers**: Pin reference mockups at 1:1 Retina scale with **Ghost Mode (click-through)**; compare 2–4 screenshots side-by-side with **Multi-Image Collage**, 2× circular Loupe magnification, and 8 gradient beautify presets; reopen past screenshots from History with **non-destructive annotation re-editing**.
+* **Educators, DevRel & Content Creators**: Record polished product demos with a **circular Webcam PiP bubble**, **click-driven Auto-Zoom (with live GPU preview & per-click editing)**, **gradient video canvas**, **mid-clip cuts**, and live `⌥⇧M` step markers that auto-generate Markdown visual guides.
+* **Everyday Knowledge Workers**: Freeze any screen for instant **silent OCR (`⌥⇧O`)**, **on-device offline translation (macOS 15+)**, **floating clipboard (`⌥⇧V`)** with password-manager exclusion, and **Project Material Kits** that auto-collect, rename, and ZIP deliverables.
+
+---
+
+## Feature Overview
+
+| Area | Highlights |
 | --- | --- |
-| **一屏直达与跨屏捕捉** | 按 `⌥⇧A` **并行冻结全部已连接显示器**，支持在任意副屏直接起手截选或**跨屏自由拖选无缝拼接（自动统一 2× Retina 与 1× 外接屏 DPI）**；空格键 `Space` 秒切区域/窗口、方向键 `1px / 10px` 微调选区与 `⌥+方向键` 微调尺寸、`Return` 回车即复制、`⌥⇧R` 全局重用上次选区；配备**加大高对比度可拖动模式切换条**与 5 级窗口置顶优先级 |
-| **16 种标注与 Studio 预览** | **16 种源像素级标注工具**在预览栏直接双行平铺、切换零抖动（移动、箭头、直线、矩形、椭圆、画笔、荧光高亮、文字、圆角批注标签、自动序号、评审印章 `✓/✕/★/?`、**2× 圆形局部放大镜**、聚光灯、**高斯模糊打码**、马赛克、实色遮盖）；支持**双击文字/标签原地改字**、**按住 `⌥` 不切工具直接拖动任意标注**、内联 8 色板与工具独立配色记忆、GPU 模糊/马赛克像素缓存、8 种渐变美化背景、自动亮暗对比水印与 Display P3 色域保留 |
-| **滚动长截图** | 支持**一键自动滚动截屏**（平滑翻页拼接、触底自动停止、手动操作随时接管）与自然手动滚动；自动探测并剔除 Safari 导航栏/固定底栏等粘性元素、局部动效防卡死、浮窗内置**实时接缝预览条**与 ±4px 微调、完成后直入智能适宽 Studio 编辑器 |
-| **本机 OCR / 脱敏 / 翻译** | 单遍 Vision 同时识别文字与二维码；支持 **`⌥⇧O` 静默框选 OCR 直拷**、**代码缩进保留**与 **Markdown / TSV 表格导出**；**子串级智能遮盖**邮箱/手机号/API Key/JWT；macOS 15+ 本机离线 `TranslationSession` 翻译（支持源语言自动检测/手动指定与逐行排版保留） |
-| **研发与验收利器** | 屏幕取色（11×11 像素放大镜 + 方向键微调）、**自动边缘十字激光像素测量**（悬停即刻探测上下左右距最近 UI 边缘间距 + 拖动对角测距 + `⌘C` 复制）、**截图差异对比**（**直导 PNG / JPG / PSD 基准图与拖放对比**、按基准图尺寸缩放对齐、**差异高亮 / 叠加透明 / 卷帘滑块 / 并排四模式**）、**问题反馈包**（隐私精简 Markdown + PNG 文件夹 / ZIP）、复制临时路径与 Markdown 引用 |
-| **轻演示录屏与步骤稿** | 支持区域 / 全屏 / **单窗口纯净隔离录屏（MP4 & GIF，弹窗通知不入镜）**、**摄像头圆形/圆角画中画悬浮球（录中可随时开关与拖拽缩放）**、**快捷键按帽浮窗（仅组合键与功能键，密码零泄露）**、录屏期间自动隐藏桌面图标（崩溃安全自动恢复）、系统声音 + 麦克风双音轨混音、60fps 鼠标轨迹与点击波纹；**MP4 轻量后期支持「点击自动推拉放大（Auto-Zoom）」「渐变画布圆角美化」「中段挖剪（多段卡壳删除）」与首尾无损裁剪**、`⌘C` 一键复制视频、以及 `⌥⇧M` 生成 **Markdown 图文步骤稿** |
-| **非破坏性资料库与物料集** | **非破坏性历史复改标注**（历史截图保留原始底图与矢量标注/美化状态，随时重新打开微调、改色、切打码样式或删除标注）；**右下角多卡堆叠快捷浮窗（最多 4 张实时截图独立拖拽发送 + 批量收纳晾衣架 + 物料集行内备注）**；**项目物料集（Material Kit）**一键开启全链路自动归集与规范打包导出；多张 Retina 1:1 置顶贴图（`⌥⇧P`、`Ghost Mode`）、**`⌥⇧V` 剪贴板悬浮窗**、SQLite 全文检索资料库、晾衣架与 **2–4 图对比拼图** |
-| **演示与自动化** | **`⌥⇧D` 全局一键呼出/切换**全屏透明**演示画板**（自由笔/箭头/高亮/自动淡出激光点 + 一键桌面穿透）、**实时区域/窗口画中画镜像**、钥匙串加密与发送前预览确认的 **AI 助手面板**、幂等防重的**超级动作编排**、macOS **快捷指令（App Intents）** |
+| **Instant & Cross-Display Capture** | `⌥⇧A` freezes **all connected displays in parallel** — capture directly on any secondary screen or **drag seamlessly across displays with automatic mixed-DPI stitching** (2× Retina + 1× external). `Space` toggles Area/Window, arrow keys nudge 1pt/10pt (`⌥+arrows` resize), `Return` copies immediately, `⌥⇧R` reuses last selection; draggable top Mode Bar with customizable tabs. |
+| **16 Non-Destructive Annotations & Studio Editor** | All **16 source-pixel tools** laid out in a zero-jitter fixed 2-row toolbar (Move, Arrow, Line, Rectangle, Ellipse, Freehand, Highlighter, Text, Callout, Counter, Review Stamps `✓/✕/★/?`, **2× Circular Loupe**, Spotlight, **Gaussian Blur**, Pixelate, Solid Redact). Unified drag-resize handles, **1-click redaction style switching** (`Blur ↔ Pixelate ↔ Solid`), double-click inline text re-editing, `⌥`-drag any layer without switching tools, per-tool color memory, GPU pixel-effect caching, 8 gradient beautify backgrounds, auto-contrast watermarks, and Display P3 color preservation. |
+| **Non-Destructive History & Stacked Quick Overlay** | **Re-open historical screenshots with original clean pixels & live vector annotations intact**; **stacked bottom-right Quick Overlay (up to 4 cards)** with drag-to-send auto-dismiss, pin-lock, batch stash, and inline Project Kit labeling; **Project Material Kits** auto-collect & export sequentially numbered folders, ZIPs, and Markdown manifests. |
+| **Auto-Scroll Long Screenshots** | One-click **Auto-Scroll Capture** (smooth scrolling, auto-stop at bottom, instant manual takeover) + manual scroll stitching; automatic sticky header/footer stripping, localized animation tolerance, live seam preview strip with ±4px nudge, up to 16,000 px height. |
+| **Light-Demo Screen Recorder & GIF** | Area, Full-Screen, and **Single-Window isolated recording (MP4 & GIF — notifications stay out of frame)**; **Circular/Rounded Webcam PiP bubble** (zero export overhead); **privacy-safe Keystroke Overlay** (shortcuts & action keys only, never plain typing/passwords); crash-safe **Auto-Hide Desktop Icons**; System Audio + Microphone (macOS 15+) auto-mixed into a single universal stereo AAC track; 60fps cursor trail & click ripples; **MP4 Studio with live GPU preview for Click Auto-Zoom (per-click toggle/focus/scale editing), Gradient Beautify, Mid-Clip Cuts, lossless trim, `⌘C` copy, and `⌥⇧M` Markdown Step Guides**. |
+| **On-Device OCR, Smart Redaction & Offline Translate** | Single-pass Apple Vision OCR + QR/Barcode detection; **`⌥⇧O` Silent OCR straight to clipboard**, **Code Indentation**, **Markdown & TSV tables**; substring-level **Smart Redaction** for emails, phones, API keys, and JWTs; macOS 15+ **on-device `TranslationSession`** with auto-detection and multi-line layout preservation. |
+| **Precision Dev & QA Utilities** | 11×11 Loupe Color Picker (HEX/RGB + arrow nudge), **Shottr-style Auto-Spacing Crosshair Pixel Measurement** (hover to measure 4-way distance to nearest UI edges + drag diagonal ruler + `⌘C` copy), **Visual Diff (import PNG/JPG/PSD baselines, 4 compare modes, 1x/2x scale alignment)**, and **Bug Feedback Bundles**. |
+| **Whiteboard, Live Mirror, AI & Automation** | **`⌥⇧D` Full-Screen Transparent Whiteboard** (pen/arrow/highlighter/fading laser + click-through toggle), **Live Area/Window PiP Mirror**, Keychain-backed **AI Assistant** with mandatory pre-send privacy preview, idempotent **Super Actions** workflow builder, **macOS Shortcuts (App Intents)**, and full **English / Simplified Chinese** localization. |
 
 ---
 
-## 系统要求与权限
+## Requirements & Privacy
 
-* **最低系统版本**：macOS 14.0（Apple Silicon & Intel 均支持）
-* **按系统版本渐进增强**：
-  * **macOS 14+**：全部截图、标注、编辑器、长截图、OCR、二维码、智能遮盖、资料库、MP4/GIF 录屏、系统音频、演示画板、实时镜像、AI 面板与超级动作
-  * **macOS 15+**：本机离线翻译（`TranslationSession`）、ScreenCaptureKit 原生麦克风音轨
-  * **macOS 15.4+**：剪贴板系统访问策略检测（`NSPasteboard.accessBehavior`）
-* **权限说明（全部按需申请，本地处理）**：
-  * **屏幕录制**：首次截图/录屏/镜像时触发系统授权；可从菜单栏「屏幕录制权限…」快速跳转系统设置。
-  * **麦克风与摄像头**：仅在录屏设置中手动打开「麦克风旁白」或「摄像头画中画」时才按需请求授权，停录即刻关闭硬件采集。
-  * **辅助功能（可选）**：仅在使用剪贴板悬浮窗「双击直接粘贴到光标处」时按需授权；未授权时自动降级为复制，不影响其它全部功能。
-  * **网络访问**：默认零联网；仅在你于 AI 面板核对域名与内容并主动点击「确认发送」后发起 HTTPS 请求。
-
----
-
-## 功能详解
-
-### 1. 快速捕捉与顶部模式切换条
-* **统一入口**：按下 `⌥⇧A` 定格鼠标所在显示器，屏幕顶部浮现可拖动的毛玻璃**模式切换条**（左侧抓手可拖至任意位置，框选或标注时自动淡化不挡视线）：
-  * **`1` 截图**：拖动框选区域（支持四角 + 四边中点共 8 控点微调、方向键 1pt / `⇧` 10pt 微移、实时像素放大镜、双击选区直接复制）。
-  * **`2` 长截图**：框选可滚动区域直接启动滚动长截图。
-  * **`3` 录屏**：框选区域弹出 MP4 录屏配置（画质/系统声/麦克风/点击波纹/倒计时）。
-  * **`4` GIF**：框选区域直接录制低帧率静音动图。
-  * **`5` 提取文字**：框选松手立即弹出本机 OCR / 二维码 / 翻译窗口，无需二次点击。
-  * **`更多 ▾`**：在同一定格画面内零延迟切到「窗口截图」「全屏截图」「全屏录屏」「延时 3 秒 · 区域截图」「屏幕取色」「像素测量」「开启演示画板」「区域/窗口实时镜像」「资料库与历史」与「切换条与偏好设置…」。
-* **自定义切换条布局**：在设置 → **捕捉与录屏**中可自定义默认停靠位置（顶部居中 / 左上 / 右上 / 底部居中）、是否记忆拖动位置、是否显示切换条以及每个常用模式按钮的显隐（隐藏的按钮自动收纳进 `更多 ▾`）。
-* **先框选再切模式**：已框好选区后，直接点击顶部「长截图 / 录屏 / GIF / 提取文字 / 区域镜像」，自动沿用当前选区立即生效。
-* **延时截图 & 重用上次选区**：菜单栏支持 3 秒 / 5 秒倒计时延时截图（方便捕获悬停提示与右键菜单），并按显示器记忆上次选区一键复用。
-
-### 2. 滚动长截图
-* 选定区域后解除屏幕冻结，浮窗保留细蓝边框与控制条，支持**手动自然滚动**或点击**「自动滚动」一键自动平滑翻页拼接**（按需使用辅助功能权限，滚到底部自动停止；期间任意鼠标/键盘交互都会立即安全暂停并交还控制权）。
-* **智能拼接与防错**：
-  * 自动检测并剔除顶部/底部静止的导航栏、Tab 栏与固定底栏（Sticky Chrome）；
-  * 内置局部小动效（光标/加载圈）容忍与 1.1 秒防卡死兜底；
-  * 检测到反向滚动或重复列表歧义时安全拒绝并提示微调，支持「撤回一段」；
-  * 浮窗内嵌**实时接缝预览条**，点击 `↑ / ↓` 微调 ±4px 接缝位置所见即所得；
-  * 单图上限 16,000 px 高 / 6,400 万像素 / 200 段，完成后直接交由**可滚动图片编辑器**查看与标注。
-
-### 3. 标注工具与 Studio 图片编辑器
-* **16 种源像素级标注工具**：移动/选择、箭头、直线（`Shift` 吸附 0°/45°/90°）、矩形、椭圆/正圆（`Shift` 锁定正圆）、画笔、荧光高亮、文字、圆角批注标签、自动序号、评审印章（`✓ / ✕ / ★ / ?`）、**2× 圆形局部放大镜（Loupe）**、聚光灯、**平滑高斯模糊打码**、马赛克与实色遮盖；预览与编辑器均支持**双击文字/标签原地重编辑**与 **按住 `⌥` 跨工具直接拖动标注**。
-* **一键内联选色与工具级配色记忆**：选区标注工具栏、Studio 编辑器顶栏与演示画板均内置直接可点的多色圆点条，选中支持颜色的工具即刻显示色板 + 细/中/粗线宽 + 小/中/大字号；箭头、矩形、画笔、文字、荧光高亮、自动序号与实色遮盖**各自独立记忆上次配色**（默认高亮为黄色、画笔为蓝色、实色遮盖为黑色），在编辑器中选中已有标注点击色点或线宽可实时修改，完整支持撤销（`⌘Z`）与重做（`⇧⌘Z`）。
-* **完整 Studio 图片编辑器（`⌘E` 或从 Finder「打开图片编辑…」支持 PNG / JPG / PSD）**：
-  * **智能最佳缩放与丝滑导航**：常规截图自动「适应窗口 (`⌘0`)」居中呈现且不拉伸小图，超长滚动截图自动「适应宽度 (`⌘9`)」并滚到顶部无横向裁切；支持 `1:1 (⌘1)`、**触控板双指捏合 / `⌘+滚轮` 锚定光标缩放（10%–400%）**、**空格键+拖动 / 中键抓手平移**、**一键对比未标注原图**与 **`⌥⌘I` 折叠右侧栏**；
-  * 可在画布上重新选中、拖动或按 `Delete` 删除任意已有标注（拖动局部放大镜会实时放大新位置下方内容）；
-  * **美化画布**：4×2 可视化渐变背景色块网格（深海蓝、暮色紫、薄荷青、落日橙、极简灰、纯白、纯黑、透明），配合留白、圆角与柔和阴影滑块；
-  * **智能对比水印与胶片质感**：支持**自动亮暗对比**（浅底深字+白光晕 / 深底白字+暗影）、手动深/浅色切换、不透明度与字号比例滑块、角标或斜向平铺，以及 Core Image 复古胶片颗粒与暗角；
-  * **多格式与开发者交付**：PNG / JPEG（可调质量）/ PDF（超长图自动按 A4 比例分页）、**Retina `1x / 2x` 缩放切换**、`⌘S` 免弹窗快速保存至预设目录与命名模板（`{date}` / `{time}` / `{app}`）、`⇧⌘S` 另存为、**存临时文件并复制路径**、**保存并复制 Markdown 图片引用**。
-
-### 4. 本机 OCR、二维码、智能遮盖与离线翻译
-* **单遍 Vision 识别与静默框选直拷**：高精度识别中/英/日/韩等语言，超长截图自动分块重叠去重，同步检测全部二维码与条码；按下 **`⌥⇧O`** 可直接框选区域完成静默 OCR 并把文本拷贝进剪贴板（不弹窗口、仅轻提示）。
-* **多模式输出**：支持切换「标准阅读」「代码缩进（保留层级缩进）」「Markdown 表格」「TSV 表格（可直接粘入 Excel/Numbers）」，支持编辑修正、复制与导出 TXT。
-* **二维码安全打开**：高亮全部码内容，一键复制；网页链接弹出完整 URL 预览确认后打开，非 `http/https` 协议显式告警。
-* **智能遮盖敏感信息**：结合 `NSDataDetector` 与密钥正则（邮箱、手机号、身份证、OpenAI `sk-`、GitHub Token、AWS Key、JWT 等），通过子串级 `boundingBox(for:)` 精准标框，勾选确认后转为实色遮盖图层（遮盖内容绝不进入导出图、OCR 与 AI 发送）。
-* **本机离线翻译**：macOS 15+ 内置 `TranslationSession` 支持简中、英、日、韩、法、德互译，提供「源语言（自动检测 / 手动指定）→ 目标语言」选择、中英混排自动识别与逐行分批翻译（完整保留多行排版），并可在菜单栏打开「快捷翻译…」直接翻译剪贴板文本。
-
-### 5. 取色、测量、截图对比与问题反馈包
-* **屏幕取色**：11×11 实时像素放大镜，`Tab` 切换 HEX / RGB，方向键逐像素微调，点击或回车复制并记忆默认格式。
-* **像素测量**：任意两点拖拽实时显示 `ΔX`、`ΔY` 与欧氏距离，`⌘C` 复制测量数值。
-* **截图对比（视觉验收 · 支持导入 PSD）**：既可在编辑器内将当前图「设为对比基准」，也可直接点击 **「从文件导入基准图对比（PNG / PSD）…」** 或将 Finder 中的 **`.psd` / PNG / JPG** 拖入对比窗口；支持 **差异高亮（可调容差 0–16）**、**叠加透明滑块**、**交互式卷帘对比**与**并排视图**，并提供「按基准图尺寸缩放对齐」一键适配 1x 设计稿与 2x Retina 截图。
-* **问题反馈包**：填写现象、复现步骤与预期结果，按需勾选是否附带来源应用名、版本、macOS 版本与时间戳（默认全部不勾选，隐私精简），一键导出「PNG + 相对引用 Markdown」文件夹、ZIP 压缩包或复制报告文本。
-
-### 6. 多贴图浮窗、剪贴板快捷悬浮窗与 SQLite 本地资料库
-* **多贴图管理与悬停微工具栏**：支持同时置顶多张贴图，按屏幕缩放系数以 1:1 逻辑尺寸呈现（完整适配副屏坐标系），并支持 **`⌥⇧P` 将剪贴板图片一键贴图到桌面**；鼠标移至贴图底部浮现深色磨砂微工具栏（复制 / 100%-72%-45% 透明度循环 / 鼠标穿透 Ghost Mode / 关闭），同时支持滚轮等比缩放、双击折叠与右键编辑/OCR。
-* **剪贴板快捷悬浮窗（`⌥⇧V`）**：
-  * **可拖动、可缩放 & 一键收起成图标**：非抢焦点磨砂浮窗，按住顶部标题栏或底部状态栏即可自由跨屏拖动，**支持上下左右四边与四角自由调整窗口大小并记忆尺寸**；右上角图钉切换「钉住常驻最前」与「点击外部或粘贴后自动收起」；点击「`−`」按钮或**双击标题栏**可折叠为 `48×48` 悬浮小图标贴边常驻（单击或按 `⌥⇧V` 展开、拖动移位、右键可快捷复制最近一条或暂停记录）。
-  * **高效交互**：**单击**复制、**双击 / 回车**自动模拟 `⌘V` 粘贴到光标处（未授权辅助功能时自动降级复制并引导一键授权），完整支持 `↑ / ↓ / Enter / ⌘C / Esc` 键盘操作。
-  * **右键编辑与智能文本处理**：支持**原地编辑文本**并持久化回 SQLite、**单条置顶（置顶排序且永不过期/清空时受保护）**、**合并断行成一行**、**JSON 格式化**、**在浏览器打开检测到的链接**、收藏到晾衣架以及图片直贴/编辑/OCR。
-  * **隐私可控与极致省电**：顶栏提供一键「临时暂停记录」按钮；在设置中可自由开关「自动跳过 1Password 等敏感/临时剪贴板标记」（默认开启保护隐私）；全量采用零定时器静态时间戳与缩略图缓存，常驻桌面不读秒不耗电。
-* **角落快捷拖拽浮窗**：复制或保存后在屏幕右下角弹出 5.5 秒缩略卡（悬停自动暂停计时），可直接将缩略图**拖入浏览器、飞书、Slack、Finder 或终端**，并带一键编辑、置顶、收纳与识别按钮。
-* **SQLite 本地资料库（`⌘L`）**：macOS 原生毛玻璃侧边栏 + 悬停浮现操作条画廊：
-  * **截图与录屏历史**：支持按标题、应用名和已保存 OCR 文本全文检索；默认保留 30 天 / 1 GB，按引用计数淘汰（已收纳到晾衣架的素材不受历史到期或清空影响）。
-  * **剪贴板历史**：默认关闭，按需开启；SHA-256 去重，默认保留 7 天 / 200 条 / 128 MB（已置顶条目不参与过期淘汰），支持可配置的敏感剪贴板跳过与锁屏自动暂停。
-  * **晾衣架（Stash）**：支持拖入 Finder 文件（保存书签，原文件移动后可一键「重新定位」）、收藏截图与新建文字便签。
-  * **多图对比拼图**：在历史中勾选 2–4 张图片，一键生成横向对比、纵向拼接或 2×2 网格图（支持自定义间距、圆角、背景风格与单图角标）。
-
-### 7. 屏幕录制、GIF、图文步骤稿与「拾音」协作
-* **MP4 录屏与双音轨混音**：区域或全屏录制（默认 1080p · 30fps，可选原始分辨率），支持**系统声音**（自动排除拾屏自身提示音）与**麦克风旁白**（macOS 15+，支持选择具体麦克风输入设备与单声道兼容）；同时开启时自动混音输出单轨通用立体声 AAC，发到微信、飞书、QuickTime 或浏览器均可同时听到两种声音。所有音频开关在**录屏前控制台**、**录屏中悬浮控制条**、**菜单栏**和**偏好设置**均可随时自由开关并自动记忆。
-* **鼠标轨迹与点击波纹（直接录进画面）**：可选开启 **60fps 冰川蓝渐隐鼠标轨迹**与**点击波纹高亮**（左键蓝色 / 右键橙色），通过 `SCContentFilter` 精准透传至视频画面而隐藏红框与控制条；录制中可在悬浮控制条随时一键开关轨迹。
-* **暂停拼接与一键复制**：暂停/恢复时每段独立封装、停录自动无感拼接并略过暂停段；支持录制中一键抓取当前帧截图；后期交付台与资料库均支持 **`⌘C` 一键复制 MP4 / GIF**（若调了首尾裁剪则先无损裁剪再复制），直接粘贴到聊天软件无需额外导出。
-* **后期交付台**：原生 AppKit `AVPlayerView` 预览与**首尾无损裁剪（`AVAssetExportSession` Passthrough）**，支持导出文件、复制或存入本地资料库。
-* **GIF 动图录制**：无声 10fps、长边上限 960px、最长 20 秒，停录后可裁切起止帧、调节最大尺寸与循环开关并由 ImageIO 编码导出或一键复制。
-* **图文步骤稿**：录制期间动态注册 `⌥⇧M` 打标热键（停录立即注销不占全局键），停录后围绕每个标记自动提取最清晰帧，支持 ±2.0 秒微调帧、在任意播放点补加步骤、编辑标题说明并导出含相对图片链接的 Markdown 步骤文件夹。
-* **字幕格式与「拾音」联动**：支持 SRT / TXT / JSON 时间轴字幕格式化，交付台提供「在拾音中打开」一键移交 MP4 到姊妹应用「拾音」做深度音频转写。
-
-### 8. 演示画板、实时镜像、AI 面板、超级动作与快捷指令
-* **演示画板（`⌥⇧D`）**：全屏透明叠层（绘制态四周冰川蓝细边框提示，鼠标穿透态切换淡橙虚线边框），底部提供高对比度可拖动工具栏（支持深浅双模式与圆点调色板），包含自由笔、箭头、荧光高亮与 0.75 秒自动淡出的连续发光激光束；全局热键 `⌥⇧D` 未开时直接启动、已开时一键在「绘制模式」与「操作桌面（鼠标穿透）」间切换，并支持 `1–4` 快切工具、`Tab` 穿透、`⌘Z` 撤销、`Esc` 退出与一键合成截图。
-* **实时区域 / 窗口镜像**：静音 `SCStream` 悬浮画中画小窗（自动排除自身防止递归），适合盯构建日志、会议局部共享与跨屏对照；支持冻结画面、抓取当前帧，源关闭时自动冻结最后一帧并提示。
-* **AI 助手面板**：支持任意 OpenAI 兼容 HTTPS / localhost 接口与自定义提示词模板，API Key 存于 **macOS 系统钥匙串**；发送前强制展示目标域名、模型、Token 上限与已缩放去元数据的图片缩略图（可一键切换为仅发送本机 OCR 文本），经确认后流式输出，支持取消与存入晾衣架。
-* **超级动作编排**：可视化步骤流程图编辑器，支持**工作流改名、复制副本、步骤拖拽或上下按钮自由换序、原地展开编辑每步参数**（美化色板/留白圆角阴影、自定义水印文案与配色、复古胶片强度、4 种 OCR 排版、AI 指令模板）并严格按步骤顺序流水线渲染；支持拖入或从剪贴板载入图片运行，逐步骤实时类型流校验与报错高亮，并基于 `runID` 实现失败重试幂等防重保存。
-* **macOS 快捷指令（App Intents）**：内置「开始区域截图」「识别图片文字（无头）」「用指定模板导出图片（无头）」动作定义。
+* **Minimum OS**: macOS 14.0 Sonoma (Apple Silicon & Intel supported).
+* **Progressive Enhancements**:
+  * **macOS 14+**: Full capture, annotations, Studio Editor, scrolling capture, Vision OCR, QR, smart redaction, SQLite library, MP4/GIF recording, system audio, webcam PiP, auto-zoom studio, whiteboard, live mirror, AI panel, and Super Actions.
+  * **macOS 15+**: On-device offline translation (`TranslationSession`) and native ScreenCaptureKit microphone track.
+  * **macOS 15.4+**: System clipboard access behavior detection (`NSPasteboard.accessBehavior`).
+* **On-Demand Permissions (100% Local-First)**:
+  * **Screen Recording**: Requested on first capture/recording/mirror; quick link in menu bar.
+  * **Microphone & Camera**: Requested only when you explicitly turn on narration or webcam PiP; hardware capture stops immediately when recording ends.
+  * **Accessibility (Optional)**: Only needed for double-click auto-paste in the Floating Clipboard or Auto-Scroll; gracefully falls back to copy/manual scroll without it.
+  * **Network**: Zero background network requests. External HTTPS calls only occur when you explicitly inspect and confirm sending in the AI panel.
 
 ---
 
-## 快捷键速查
+## Keyboard Shortcuts
 
-| 场景 | 操作 | 快捷键 |
+| Context | Action | Shortcut |
 | --- | --- | --- |
-| **全局热键**（设置可改） | 区域截图（唤起模式切换条） | `⌥⇧A` |
-| | 窗口截图 | `⌥⇧W` |
-| | 滚动长截图 | `⌥⇧L` |
-| | 静默框选 OCR（识别后直接复制） | `⌥⇧O` |
-| | 剪贴板快捷悬浮窗（Pin / 单击复制 / 双击直粘） | `⌥⇧V` |
-| | 剪贴板图片一键贴图 | `⌥⇧P` |
-| | 演示画板启动 / 切换操作桌面 | `⌥⇧D` |
-| **捕捉模式切换条** | 切换 截图 / 长截图 / 录屏 / GIF / 提取文字 | `1` / `2` / `3` / `4` / `5` |
-| **剪贴板悬浮窗** | 上下选择 / 粘贴到光标 / 复制 / 关闭 | `↑ ↓` / `Enter` / `⌘C` / `Esc` |
-| **选区与画布** | 复制截图 | `⌘C`（或移动工具下双击选区） |
-| | 免弹窗快速保存 / 另存为 | `⌘S` / `⇧⌘S` |
-| | 撤销 / 重做标注 | `⌘Z` / `⇧⌘Z` |
-| | 在完整图片编辑器中打开 | `⌘E` |
-| | 识别文字与二维码 | `⌘O` |
-| | 微移选区 / 取色逐像素移动 | `↑ ↓ ← →`（按住 `⇧` 步进 10pt） |
-| | 取色切换 HEX / RGB | `Tab` |
-| | 取消当前操作 / 退出截图 | `Esc` |
-| **演示画板** | 切换 自由笔 / 箭头 / 高亮 / 激光点 | `1` / `2` / `3` / `4` |
-| | 切换 绘制模式 / 操作桌面（穿透） | `Tab` |
-| | 撤销笔迹 / 退出画板 | `⌘Z` / `Esc` |
-| **Studio 编辑器** | 适应窗口 / 适应宽度 / 实际大小 100% | `⌘0` / `⌘9` / `⌘1` |
-| | 缩放 / 折叠右侧栏 / 空格平移 | `⌘+` `⌘-` / `⌥⌘I` / `Space + 拖动` |
-| **录屏进行中** | 添加图文步骤标记（停录自动释放） | `⌥⇧M` |
-| **菜单栏窗口** | 打开资料库 / 设置 / 退出 | `⌘L` / `⌘,` / `⌘Q` |
+| **Global Hotkeys** (customizable) | Area / Cross-Display Capture (opens Mode Bar) | `⌥⇧A` |
+| | Capture Window | `⌥⇧W` |
+| | Scrolling Long Capture | `⌥⇧L` |
+| | Reuse Last Selection | `⌥⇧R` |
+| | Silent OCR to Clipboard | `⌥⇧O` |
+| | Floating Clipboard Panel | `⌥⇧V` |
+| | Pin Clipboard Image to Screen | `⌥⇧P` |
+| | Screen Whiteboard (Start / Toggle Click-Through) | `⌥⇧D` |
+| **Capture Mode Bar** | Switch Area / Scroll / Video / GIF / OCR | `1` / `2` / `3` / `4` / `5` |
+| **Selection & Canvas** | Toggle Area ↔ Window | `Space` |
+| | Copy Screenshot | `Return` or `⌘C` |
+| | Quick Save / Save As | `⌘S` / `⇧⌘S` |
+| | Undo / Redo Annotation | `⌘Z` / `⇧⌘Z` |
+| | Open in Studio Image Editor | `⌘E` |
+| | OCR & QR Detection | `⌘O` |
+| | Move Layer Without Switching Tool | `⌥ + Drag` |
+| | Nudge Selection / Resize Selection | `↑ ↓ ← →` (`⇧` 10pt, `⌥` resize) |
+| **Studio Editor** | Fit Window / Fit Width / Actual Size (100%) | `⌘0` / `⌘9` / `⌘1` |
+| | Zoom / Toggle Inspector / Pan | `⌘+` `⌘-` / `⌥⌘I` / `Space + Drag` |
+| **While Recording** | Add Visual Step Marker (released on stop) | `⌥⇧M` |
+| **App Windows** | Open Library / Settings / Quit | `⌘L` / `⌘,` / `⌘Q` |
 
 ---
 
-## 项目结构
+## Build, Sign & Test
 
-```text
-capture-air/
-├── Package.swift                        # Swift 6 Package（CaptureAirCore + CaptureAir + CaptureAirTests）
-├── Resources/
-│   ├── Info.plist                       # Bundle 元数据、LSUIElement 与权限描述
-│   └── CaptureAir.icns                  # 应用图标
-├── scripts/
-│   ├── build-app.sh                     # 自动开发证书签名 + 原子替换打包 dist/拾屏.app
-│   └── build-dmg.sh                     # 构建带 Applications 拖放快捷方式的 DMG 与 ZIP 安装包
-├── Sources/
-│   ├── CaptureAirCore/                  # 零 UI 依赖的核心算法与数据引擎（可独立单测）
-│   │   ├── ImageDocument.swift          # 源像素图层模型、渲染、P3 色域、美化、水印、编码
-│   │   ├── ScrollAlignment.swift        # 粘性栏探测、1px 稀疏粗精匹配、接缝计算与动效容忍
-│   │   ├── VisionService.swift          # 单遍 OCR/二维码、代码缩进/表格格式化、子串级智能遮盖
-│   │   ├── ImageDiff.swift              # 像素差异对比与容差高亮
-│   │   ├── FeedbackBundle.swift         # 隐私精简问题反馈包（文件夹 / ZIP / Markdown）
-│   │   ├── LibraryStore.swift           # 原生 SQLite3 历史/剪贴板/晾衣架/项目物料集存储与引用保护
-│   │   ├── ProjectKitExporter.swift     # 项目物料集智能命名、平铺/分目录导出、ZIP 与 Markdown 清单
-│   │   ├── ImageCollage.swift           # 2–4 图横向/纵向/2×2 对比拼图渲染
-│   │   ├── MediaExporter.swift          # GIF 编码、分段拼接、无损首尾裁剪、步骤稿与字幕导出
-│   │   ├── AIService.swift              # Keychain 密钥、图片脱敏缩放与 SSE 流式客户端
-│   │   └── SuperAction.swift            # 类型链校验与 runID 幂等防重工作流引擎
-│   └── CaptureAir/                      # macOS 原生 SwiftUI + AppKit 应用层
-│       ├── AirTheme.swift               # 冰川深蓝 × 深浅自适应 macOS 毛玻璃设计系统与拖拽组件
-│       ├── CaptureAirApp.swift          # 菜单栏入口、隐藏 Edit 菜单与 5 标签原生偏好设置
-│       ├── CaptureController.swift      # 全局会话编排、延时倒计时、Toast 与互斥调度
-│       ├── CaptureModeDock.swift        # 可拖动、可定制布局的捕捉模式切换条
-│       ├── CaptureCanvas.swift          # 全屏选区、取色放大镜、像素测量、静默 OCR 与就地标注
-│       ├── CaptureToolbar.swift         # 选区悬浮标注工具栏与样式浮窗
-│       ├── ScreenCapture.swift          # ScreenCaptureKit 截图与窗口 Z-order 排序
-│       ├── ScrollFrameCollector.swift   # 滚动采帧队列、防卡死与实时接缝预览条
-│       ├── ScrollingCapture.swift       # 长截图边框与控制浮窗
-│       ├── ImageEditorWindow.swift      # 可滚动 Studio 图片编辑器、对比与反馈包面板
-│       ├── OCRAndTranslatePanel.swift   # OCR、二维码安全确认与 macOS 15+ 本机离线翻译
-│       ├── PinManager.swift             # Retina 1:1 多贴图、悬停微工具栏与鼠标穿透（Ghost Mode）
-│       ├── QuickOverlayPanel.swift      # 角落快捷缩略浮窗（NSDraggingSource 直拖发送）
-│       ├── ClipboardMonitor.swift       # 可配置敏感过滤、一键暂停与锁屏适配剪贴板监测
-│       ├── ClipboardFloatingPanel.swift # 可拖动剪贴板快捷悬浮窗（Pin / 单击复制 / 双击直粘 / 编辑）
-│       ├── LibraryWindow.swift          # 毛玻璃侧边栏资料库、项目物料集入口、晾衣架与多图拼图
-│       ├── ProjectKitWorkbenchView.swift # 项目物料集工作台（自动采集、拖拽重排、命名预览与打包导出）
-│       ├── ScreenRecorder.swift         # MP4/GIF 录屏、暂停分段、音频、点击波纹与动态打标
-│       ├── RecordingStudioWindow.swift  # 录屏预览、首尾无损裁剪、图文步骤稿与拾音联动
-│       ├── PresentationOverlay.swift    # 全屏演示画板（激光点、底部工具栏与桌面穿透切换）
-│       ├── LiveMirrorWindow.swift       # 静音防递归实时区域/窗口画中画镜像
-│       ├── AIPanelWindow.swift          # 发送前隐私预览确认的 AI 面板
-│       ├── SuperActionsWindow.swift     # 可视化步骤流程图超级动作管理器
-│       ├── AppIntentsSupport.swift      # macOS 快捷指令 App Intents 定义
-│       ├── AppPreferences.swift         # 偏好设置、切换条布局、登录自启与每屏选区记忆
-│       └── Shortcuts.swift              # Carbon 全局热键原子注册与冲突检测
-└── Tests/
-    └── CaptureAirTests/
-        └── CaptureAirCoreTests.swift    # 29 项核心单元测试覆盖全部算法、项目物料集、工具默认色、水印、预览缩放、超级动作与剪贴板契约
-```
+Requires Xcode or Swift 6 toolchain on macOS 14+.
 
----
-
-## 构建、签名与测试
-
-需要支持 Swift 6 的 Xcode 或 Swift 工具链（macOS 14+）。
-
-### 运行单元测试
+### Run Unit Tests (40 Core Tests)
 
 ```sh
 swift test
 ```
 
-### 构建并打包 macOS 应用（`.app`）
+### Build Signed `.app` Bundle
 
 ```sh
 ./scripts/build-app.sh
 ```
 
-* 默认构建当前架构并输出到 `dist/拾屏.app`。
-* 脚本会自动检测本机有效的 `Apple Development` 开发证书进行签名，确保 macOS TCC 屏幕录制与钥匙串权限在反复重编译后**不会失效**；若本机无开发证书则自动回退为 ad-hoc 签名。
-* 如需指定签名证书或构建 Apple Silicon + Intel 通用二进制：
+* Builds optimized Release binary with bilingual `.lproj` resources into `dist/拾屏.app` (displayed as **Capture Air** on English macOS and **拾屏** on Chinese macOS).
+* Automatically signs with your local `Apple Development` certificate (preserving macOS TCC Screen Recording & Keychain permissions across rebuilds), falling back to ad-hoc signing if none is found.
+* Build a Universal (Apple Silicon + Intel) binary:
 
 ```sh
-CAPTURE_AIR_SIGN_IDENTITY="Apple Development: Your Name (TEAMID)" ./scripts/build-app.sh
 CAPTURE_AIR_UNIVERSAL=1 ./scripts/build-app.sh
 ```
 
-### 构建安装包（`.dmg` 与 `.zip`）
+### Build `.dmg` & `.zip` Installers
 
 ```sh
 ./scripts/build-dmg.sh
 ```
 
-* 默认**同时构建两套安装包**并输出到 `dist/`（适合直接分发或上传 GitHub Releases）：
-  * **Apple Silicon（M 系列专用）**：`CaptureAir-v<版本>-arm64.dmg` 与 `CaptureAir-v<版本>-arm64.zip`
-  * **Universal（M 系列 + Intel 通用版）**：`CaptureAir-v<版本>-universal.dmg` 与 `CaptureAir-v<版本>-universal.zip`
-* 如只需单独构建其中一种，可指定目标：`CAPTURE_AIR_PACKAGE_TARGETS=arm64 ./scripts/build-dmg.sh` 或 `CAPTURE_AIR_PACKAGE_TARGETS=universal ./scripts/build-dmg.sh`。
+Outputs both Apple Silicon (`arm64`) and Universal (`universal`) `.dmg` + `.zip` installers into `dist/`.
 
-> **权限重置提示**：若从旧版 ad-hoc 签名包切换到正式开发证书签名包后系统仍提示无录屏权限，退出拾屏并执行一次 `tccutil reset ScreenCapture com.captureair.mac`（或在系统设置中点 `-` 删除旧记录）后重新打开授权一次即可永久稳定生效。
+---
+
+## License
+
+MIT License — see [LICENSE](./LICENSE).
