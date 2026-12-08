@@ -29,7 +29,7 @@ final class CaptureController: NSObject {
         store: libraryStore, preferences: preferences, feedback: feedback,
         currentKit: { [weak self] in self?.activeProjectKit },
         onKitChanged: { [weak self] in self?.refreshProjectKitState() },
-        onArchiveChanged: { [weak self] in self?.libraryWindow?.reloadIfVisible() }
+        onArchiveChanged: { [weak self] in self?.libraryPanels?.reloadLibraryIfVisible() }
     )
     @ObservationIgnored private lazy var editor = CaptureEditorDelivery(
         preferences: preferences, archive: archive, pasteboard: pasteboard, pins: pins,
@@ -41,20 +41,18 @@ final class CaptureController: NSObject {
     )
     @ObservationIgnored let libraryStore: LibraryStore?
     @ObservationIgnored let clipboardMonitor: ClipboardMonitor?
-    @ObservationIgnored private var libraryWindow: LibraryWindowController?
-    @ObservationIgnored private var clipboardFloating: ClipboardFloatingController?
+    @ObservationIgnored private var libraryPanels: CaptureLibraryPanels?
 
-    private(set) var isCapturing = false
+    var isCapturing: Bool { captureLifecycle.isActive }
     private(set) var isWhiteboardActive = false
     private(set) var isMirrorActive = false
     var isScrolling: Bool { scrolling.isActive }
     private(set) var activeProjectKit: ProjectKit?
     private(set) var recentProjectKits: [ProjectKit] = []
 
-    @ObservationIgnored private var session: CaptureSession?
-    @ObservationIgnored private var request: Task<Void, Never>?
+    @ObservationIgnored private lazy var captureLifecycle = CaptureSessionLifecycle(preferences: preferences, feedback: feedback)
+    private var session: CaptureSession? { captureLifecycle.session }
     @ObservationIgnored private var settingsWindow: NSWindow?
-    @ObservationIgnored private var requestedPermission = false
 
     override init() {
         let store = try? LibraryStore(reconcileOnInit: false)
@@ -62,7 +60,7 @@ final class CaptureController: NSObject {
         self.clipboardMonitor = store.map { ClipboardMonitor(store: $0) }
         super.init()
         recording.canStart = { [weak self] in self?.isCapturing == false }
-        recording.onError = { [weak self] title, message in self?.showAlert(title, message) }
+        recording.onError = CaptureFeedback.showAlert
         recording.onFinished = { [weak self] media in self?.delivery.presentRecording(media) }
         recording.onSnapshot = { [weak self] image, sourceApp in
             guard let self else { return }
@@ -79,73 +77,13 @@ final class CaptureController: NSObject {
         }
 
         if let store, let monitor = clipboardMonitor {
-            monitor.skipSensitiveTypes = preferences.skipSensitiveClipboard
-            let vm = LibraryViewModel(store: store, preferences: preferences, clipboardMonitor: monitor)
-            vm.onCopyImage = { [weak self] img in try? self?.pasteboard.copyImageToClipboard(img) }
-            vm.onCopyText = { [weak self] text in self?.pasteboard.copyTextToClipboard(text) }
-            vm.onOpenEditor = { [weak self] img, scale, app in
-                self?.editor.openEditor(document: ImageDocument(sourceImage: img, sourceScale: scale, sourceAppName: app))
-            }
-            vm.onOpenEditableDocument = { [weak self] doc, assetID in
-                self?.editor.openEditor(document: doc, title: L10n.t("拾屏 · 复改标注", "Capture Air · Re-edit Annotations"), sourceAssetID: assetID)
-            }
-            vm.onPinImage = { [weak self] img, scale in
-                self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
-            }
-            vm.onRecognizeImage = { [weak self] img, assetID in
-                self?.ocrPanel.presentForImage(img) { text in
-                    if let assetID {
-                        try? store.updateAssetOCR(id: assetID, text: text)
-                        self?.libraryWindow?.reloadIfVisible()
-                    }
-                }
-            }
-            vm.onSaveCollage = { [weak self] img in
-                guard let self else { return }
-                _ = try? store.recordImageAsset(image: img, kind: .collage, title: L10n.t("多图对比拼图", "Comparison Collage"), sourceApp: L10n.appName)
-                self.libraryWindow?.reloadIfVisible()
-                self.showToast(L10n.t("已生成并复制多图拼图", "Collage created and copied"))
-            }
-            vm.onOpenFloatingClipboard = { [weak self] in
-                self?.toggleClipboardFloatingPanel()
-            }
-            vm.onActiveProjectKitChanged = { [weak self] kitID in
-                self?.activateProjectKit(kitID, silent: true)
-            }
-            vm.onProjectKitsMutated = { [weak self] in
-                self?.refreshProjectKitState()
-            }
-            libraryWindow = LibraryWindowController(viewModel: vm)
+            libraryPanels = CaptureLibraryPanels(
+                store: store, monitor: monitor, preferences: preferences, pasteboard: pasteboard,
+                editor: editor, pins: pins, ocrPanel: ocrPanel, feedback: feedback,
+                onActiveProjectKitChanged: { [weak self] in self?.activateProjectKit($0, silent: true) },
+                onProjectKitsMutated: { [weak self] in self?.refreshProjectKitState() }
+            )
             refreshProjectKitState()
-
-            let floating = ClipboardFloatingController(store: store, preferences: preferences, monitor: monitor)
-            floating.model.onCopyImage = { [weak self] img in try? self?.pasteboard.copyImageToClipboard(img) }
-            floating.model.onCopyText = { [weak self] text in self?.pasteboard.copyTextToClipboard(text) }
-            floating.model.onOpenEditor = { [weak self] img, scale, app in
-                self?.editor.openEditor(document: ImageDocument(sourceImage: img, sourceScale: scale, sourceAppName: app))
-            }
-            floating.model.onPinImage = { [weak self] img, scale in
-                self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
-            }
-            floating.model.onRecognizeImage = { [weak self] img in
-                self?.ocrPanel.presentForImage(img)
-            }
-            floating.model.onStashNote = { [weak self] title, text in
-                _ = try? store.stashNote(title: title, text: text)
-                self?.libraryWindow?.reloadIfVisible()
-            }
-            floating.model.onDataChanged = { [weak self] in
-                self?.libraryWindow?.reloadIfVisible()
-            }
-            clipboardFloating = floating
-
-            monitor.onUpdated = { [weak self] in
-                self?.libraryWindow?.reloadIfVisible()
-                self?.clipboardFloating?.reloadIfVisible()
-            }
-            if preferences.clipboardHistoryEnabled {
-                monitor.start()
-            }
         }
 
         pins.onOpenEditor = { [weak self] image, scale in
@@ -180,7 +118,7 @@ final class CaptureController: NSObject {
         aiPanel.model.onStashNote = { [weak self] title, text in
             guard let self, let store = self.libraryStore else { return }
             _ = try? store.stashNote(title: title, text: text)
-            self.libraryWindow?.reloadIfVisible()
+            self.libraryPanels?.reloadLibraryIfVisible()
         }
 
         superActions.viewModel.callbacks = SuperActionCallbacks(
@@ -203,7 +141,7 @@ final class CaptureController: NSObject {
                     sourceApp: app
                 )
                 _ = try store.stashAsset(asset)
-                self.libraryWindow?.reloadIfVisible()
+                self.libraryPanels?.reloadLibraryIfVisible()
             },
             openInAI: { [weak self] img, text, preset in
                 self?.aiPanel.present(image: img, text: text, presetTitle: preset)
@@ -216,78 +154,13 @@ final class CaptureController: NSObject {
     }
 
     func start(_ mode: CaptureMode, initialSelection: CGRect? = nil) {
-        let isContinuousMode = mode == .scrolling || mode == .recordRegion || mode == .recordFullScreen || mode == .recordGIF || mode == .recordWindow || mode == .recordWindowGIF || mode == .mirrorRegion || mode == .mirrorWindow
-        guard !isCapturing && !(isContinuousMode && (recording.isActive || isMirrorActive)) else { return }
-        if recording.isActive && !isContinuousMode { return }
+        guard !isCapturing, !recording.isActive, !(mode.usesLiveArea && isMirrorActive) else { return }
         cancelDelay()
-        guard let screen = NSScreen.captureMouseScreen else { return }
-        let previous = NSWorkspace.shared.frontmostApplication
-        let previousApp = previous?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : previous
-        isCapturing = true
-
-        request = Task { @MainActor [weak self] in
-            await Task.yield()
-            guard let self, !Task.isCancelled else { return }
-            guard checkPermission() else {
-                isCapturing = false
-                request = nil
-                return
-            }
-
-            let reusedRecording = initialSelection != nil && (mode == .recordRegion || mode == .recordGIF)
-            if mode == .recordFullScreen || reusedRecording {
-                do {
-                    let snapshot = try await ScreenCapture.snapshot(on: screen, includeWindows: false)
-                    try Task.checkCancellation()
-                    let screenBounds = CGRect(origin: .zero, size: snapshot.screenFrame.size)
-                    let region = initialSelection?.intersection(screenBounds) ?? screenBounds
-                    isCapturing = false
-                    request = nil
-                    guard region.width >= 64, region.height >= 64 else {
-                        showToast(L10n.t("上次选区已超出显示范围或小于 64 × 64 点，请重新框选。", "The last area is outside the display or smaller than 64 × 64 pt. Select a new area."))
-                        return
-                    }
-                    recording.presentRegionSetup(snapshot: snapshot, region: region, format: mode == .recordGIF ? .gif : .mp4, previousApp: previousApp)
-                } catch is CancellationError {
-                    return
-                } catch {
-                    isCapturing = false
-                    showAlert(L10n.t("无法准备录屏", "Couldn't Prepare Recording"), error.localizedDescription)
-                }
-                request = nil
-                return
-            }
-
-            do {
-                // Freeze all connected displays concurrently so the user can drag on any screen
-                // or drag seamlessly across screen boundaries in one continuous gesture.
-                let snapshots = try await ScreenCapture.snapshotAllDisplays(preferredScreen: screen, includeWindows: true)
-                try Task.checkCancellation()
-                let next = CaptureSession(
-                    snapshots: snapshots,
-                    mode: mode,
-                    previousApp: previousApp,
-                    defaultScale: preferences.copyScale,
-                    colorFormat: preferences.colorFormat,
-                    initialSelection: initialSelection,
-                    showModeDock: preferences.showCaptureModeDock,
-                    modeDockPosition: preferences.captureModeDockPosition,
-                    visibleModeDockTabs: preferences.visibleCaptureModeTabs,
-                    initialModeDockOriginRatio: preferences.captureModeDockRememberDrag ? preferences.captureModeDockCustomOriginRatio : nil,
-                    activeProjectKitBadge: activeProjectKit.map { "\($0.name) · \($0.itemCount)" }
-                )
-                connect(next)
-                session = next
-                next.present()
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled else { return }
-                isCapturing = false
-                showAlert(L10n.t("无法截图", "Couldn't Capture Screen"), error.localizedDescription)
-            }
-            request = nil
-        }
+        captureLifecycle.start(
+            mode, initialSelection: initialSelection, recording: recording,
+            kitBadge: { [weak self] in self?.activeProjectKit.map { "\($0.name) · \($0.itemCount)" } },
+            onSessionReady: { [weak self] in self?.connect($0) }
+        )
     }
 
     func startDelayed(_ mode: CaptureMode, seconds: Int) {
@@ -345,7 +218,7 @@ final class CaptureController: NSObject {
                 let hint = url.pathExtension.lowercased() == "psd"
                     ? L10n.t("无法解析该 PSD（请在 Photoshop 保存时开启「最大化兼容性」，或导出为 PNG 后重试）。", "Couldn't read this PSD. Save with \"Maximize Compatibility\" in Photoshop or export as PNG.")
                     : error.localizedDescription
-                self.showAlert(L10n.t("无法打开图片", "Couldn't Open Image"), hint)
+                CaptureFeedback.showAlert(L10n.t("无法打开图片", "Couldn't Open Image"), hint)
             }
         }
     }
@@ -357,7 +230,7 @@ final class CaptureController: NSObject {
 
     func openLibrary(tab: LibraryTab? = nil) {
         refreshProjectKitState()
-        libraryWindow?.present(tab: tab)
+        libraryPanels?.open(tab: tab)
     }
 
     // MARK: - Project Material Kits (项目物料集)
@@ -385,7 +258,7 @@ final class CaptureController: NSObject {
     func activateProjectKit(_ id: UUID?, silent: Bool = false) {
         preferences.activeProjectKitID = id
         refreshProjectKitState()
-        libraryWindow?.reloadIfVisible()
+        libraryPanels?.reloadLibraryIfVisible()
         guard !silent else { return }
         if let kit = activeProjectKit {
             showToast(L10n.t("已开启物料集「\(kit.name)」，截图与录屏将自动归集", "Collecting into \"\(kit.name)\" — captures & recordings auto-saved"))
@@ -415,19 +288,17 @@ final class CaptureController: NSObject {
             guard !name.isEmpty else { return }
             if let created = try? store.createProjectKit(name: name) {
                 activateProjectKit(created.id)
-                libraryWindow?.reloadIfVisible()
+                libraryPanels?.reloadLibraryIfVisible()
             }
         }
     }
 
     func syncClipboardMonitoring() {
-        clipboardMonitor?.skipSensitiveTypes = preferences.skipSensitiveClipboard
-        clipboardMonitor?.setEnabled(preferences.clipboardHistoryEnabled)
+        libraryPanels?.syncMonitoring()
     }
 
     func handleScreenChange() {
-        request?.cancel()
-        request = nil
+        captureLifecycle.cancelRequest()
         cancelDelay()
         if scrolling.hasFrames {
             completeScroll()
@@ -495,7 +366,7 @@ final class CaptureController: NSObject {
     }
 
     func toggleClipboardFloatingPanel() {
-        clipboardFloating?.toggle()
+        libraryPanels?.toggleFloatingClipboard()
     }
 
     func pinImageFromClipboard() {
@@ -558,8 +429,7 @@ final class CaptureController: NSObject {
     }
 
     func openPermissionSettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else { return }
-        NSWorkspace.shared.open(url)
+        CaptureSessionLifecycle.openPermissionSettings()
     }
 
     // MARK: - Session Wiring
@@ -574,7 +444,10 @@ final class CaptureController: NSObject {
             let canvas = entry.canvas
             let snapshot = entry.snapshot
 
-            canvas.onCancel = { [weak self] in self?.finish() }
+            canvas.onCancel = { [weak self, weak session] in
+                guard let self, let session, self.session === session else { return }
+                finish()
+            }
             canvas.onScrollRegion = { [weak self, weak session, weak entry] region in
                 guard let self, let session, let entry, self.session === session else { return }
                 self.scrolling.start(
@@ -609,7 +482,7 @@ final class CaptureController: NSObject {
                         try await self?.liveMirror.startRegion(displayID: snapshot.displayID, region: region, pixelSize: pixelSize)
                     } catch {
                         self?.isMirrorActive = false
-                        self?.showAlert(L10n.t("无法开启实时镜像", "Couldn't Start Live Mirror"), error.localizedDescription)
+                        CaptureFeedback.showAlert(L10n.t("无法开启实时镜像", "Couldn't Start Live Mirror"), error.localizedDescription)
                     }
                 }
             }
@@ -622,7 +495,7 @@ final class CaptureController: NSObject {
                         try await self?.liveMirror.startWindow(target)
                     } catch {
                         self?.isMirrorActive = false
-                        self?.showAlert(L10n.t("无法开启窗口镜像", "Couldn't Start Window Mirror"), error.localizedDescription)
+                        CaptureFeedback.showAlert(L10n.t("无法开启窗口镜像", "Couldn't Start Window Mirror"), error.localizedDescription)
                     }
                 }
             }
@@ -810,51 +683,14 @@ final class CaptureController: NSObject {
     }
 
     private func finish(restorePreviousApp: Bool = true) {
-        let current = session
-        session = nil
         scrolling.cancel()
-        isCapturing = false
-        current?.savePanel?.cancel(nil)
-        current?.orderOutAll()
-        ImageDocument.clearEffectCache()
-        if restorePreviousApp && NSApp.isActive {
-            current?.previousApp?.activate()
-        }
+        captureLifecycle.close(restorePreviousApp: restorePreviousApp)
     }
-
-    // MARK: - Permissions
 
     func showToast(_ message: String) { feedback.showToast(message) }
 
     private func displayKey(for screen: NSScreen) -> String? {
         guard let id = ScreenCapture.displayID(for: screen) else { return nil }
         return ScreenCapture.displayUUID(for: id) ?? "\(id)"
-    }
-
-    private func checkPermission() -> Bool {
-        if CGPreflightScreenCaptureAccess() { return true }
-        if !requestedPermission {
-            requestedPermission = true
-            // Trigger the native macOS consent prompt once without stacking a duplicate modal alert.
-            if CGRequestScreenCaptureAccess() { return true }
-            showToast(L10n.t("请在系统弹窗中允许「拾屏」屏幕录制权限", "Allow Screen Recording for Capture Air in the system prompt"))
-            return false
-        }
-        let alert = NSAlert()
-        alert.messageText = L10n.t("拾屏需要屏幕录制权限", "Capture Air Needs Screen Recording Access")
-        alert.informativeText = L10n.t("请在系统设置的「隐私与安全性」中允许拾屏录制屏幕。授权后重新发起截图，若系统提示退出，请重新打开拾屏。", "Enable Capture Air in System Settings > Privacy & Security > Screen Recording, then relaunch if macOS prompts you.")
-        alert.addButton(withTitle: L10n.t("打开系统设置", "Open System Settings"))
-        alert.addButton(withTitle: L10n.t("稍后", "Later"))
-        if AirTheme.runAlert(alert) == .alertFirstButtonReturn { openPermissionSettings() }
-        return false
-    }
-
-    private func showAlert(_ title: String, _ message: String) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: L10n.t("好", "OK"))
-        AirTheme.runAlert(alert)
     }
 }

@@ -17,6 +17,15 @@ enum CaptureMode {
     case recordWindowGIF
     case mirrorRegion
     case mirrorWindow
+
+    var usesLiveArea: Bool {
+        switch self {
+        case .scrolling, .recordRegion, .recordFullScreen, .recordGIF, .recordWindow, .recordWindowGIF, .mirrorRegion, .mirrorWindow:
+            true
+        default:
+            false
+        }
+    }
 }
 
 struct WindowTarget {

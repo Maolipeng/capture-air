@@ -175,9 +175,11 @@ final class ScreenRecorder {
     }
 
     func start() async throws {
+        guard !isStopped else { throw CancellationError() }
         var micReady = false
         if #available(macOS 15.0, *), options.format == .mp4 && options.captureMicrophone {
             let granted = await AVCaptureDevice.requestAccess(for: .audio)
+            guard !isStopped else { throw CancellationError() }
             if granted {
                 micReady = true
             } else {
@@ -197,6 +199,10 @@ final class ScreenRecorder {
             keystrokeOverlay.prepareOnScreen()
             if options.showWebcam {
                 let ok = await webcamPiP.prepareAndStart()
+                guard !isStopped else {
+                    webcamPiP.stop()
+                    throw CancellationError()
+                }
                 hudState.isWebcamEnabled = ok
                 if !ok {
                     flashStatusNote(L10n.t("摄像头未授权或不可用，已跳过画中画", "Camera unavailable or denied, skipped PiP"))

@@ -121,4 +121,13 @@ final class CaptureFeedback {
             self.toastPanel?.orderOut(nil)
         }
     }
+
+    static func showAlert(_ title: String, _ message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: L10n.t("好", "OK"))
+        AirTheme.runAlert(alert)
+    }
 }
