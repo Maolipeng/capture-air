@@ -42,8 +42,30 @@ enum QuickCaptureTab: String, CaseIterable, Identifiable {
     }
 }
 
+enum CaptureSelectionAspect: CaseIterable, Hashable {
+    case free, square, wide
+
+    var title: String {
+        switch self {
+        case .free: L10n.t("自由选区", "Freeform")
+        case .square: "1:1"
+        case .wide: "16:9"
+        }
+    }
+
+    var ratio: CGFloat? {
+        switch self {
+        case .free: nil
+        case .square: 1
+        case .wide: 16.0 / 9.0
+        }
+    }
+}
+
 enum QuickCaptureSwitchAction {
     case tab(QuickCaptureTab)
+    case selectionAspect(CaptureSelectionAspect)
+    case selectionSnapping(Bool)
     case window
     case fullScreen
     case recordFullScreen
@@ -68,6 +90,8 @@ final class CaptureModeDockState {
     var visibleTabs: [QuickCaptureTab] = QuickCaptureTab.allCases
     var activeProjectKitBadge: String? = nil
     var isDimmed = false
+    var selectionAspect: CaptureSelectionAspect = .free
+    var selectionSnapping = true
 }
 
 struct CaptureModeDock: View {
@@ -142,6 +166,19 @@ struct CaptureModeDock: View {
                     Button { onAction(.delayRegion3s) } label: {
                         Label(L10n.t("延时 3 秒 · 区域截图", "3s Delayed Area Capture"), systemImage: "timer")
                     }
+                }
+                Divider()
+                Section(L10n.t("选区辅助", "Area Selection")) {
+                    Picker(L10n.t("选区比例", "Aspect Ratio"), selection: Binding(
+                        get: { state.selectionAspect }, set: { onAction(.selectionAspect($0)) }
+                    )) {
+                        ForEach(CaptureSelectionAspect.allCases, id: \.self) { aspect in
+                            Text(aspect.title).tag(aspect)
+                        }
+                    }
+                    Toggle(L10n.t("吸附窗口边缘", "Snap to Window Edges"), isOn: Binding(
+                        get: { state.selectionSnapping }, set: { onAction(.selectionSnapping($0)) }
+                    ))
                 }
                 Divider()
                 Section(L10n.t("测量与工具", "Inspect & Measure")) {

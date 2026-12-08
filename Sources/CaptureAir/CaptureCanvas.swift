@@ -51,7 +51,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var toolbarHosting: NSHostingView<CaptureToolbar>?
 
     private let screenFrame: CGRect
+    private let captureBounds: CGRect
+    private let windowEdges: [CGRect]
     private var globalDragStart: CGPoint?
+    private var globalDragSelection: CGRect?
     private var externalGlobalSelection: CGRect?
 
     private var selectsScrollRegion: Bool
@@ -119,6 +122,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         sourceAppVersion: String?,
         defaultScale: ExportScale,
         colorFormat: ColorCopyFormat,
+        captureBounds: CGRect,
+        windowEdges: [CGRect],
         initialSelection: CGRect? = nil,
         showModeDock: Bool = true,
         modeDockPosition: CaptureModeDockPosition = .topCenter,
@@ -128,6 +133,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     ) {
         let frame = CGRect(origin: .zero, size: snapshot.screenFrame.size)
         self.screenFrame = snapshot.screenFrame
+        self.captureBounds = captureBounds
+        self.windowEdges = windowEdges
         self.desktopImage = NSImage(cgImage: snapshot.image, size: frame.size)
         self.sourceViewRect = frame
         self.document = ImageDocument(
@@ -197,6 +204,10 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private func toPixel(_ point: CGPoint) -> CGPoint { selectionGeometry.toPixel(point) }
     private func toPixel(_ rect: CGRect) -> CGRect { selectionGeometry.toPixel(rect) }
     private func toView(_ rect: CGRect) -> CGRect { selectionGeometry.toView(rect) }
+
+    private func toScreen(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: screenFrame.minX + point.x, y: screenFrame.maxY - point.y)
+    }
 
     // MARK: - Tracking & Cursors
 
@@ -748,7 +759,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         switch stage {
         case .selecting:
             drag = .select(point)
-            globalDragStart = allowsCrossScreenDrag ? NSEvent.mouseLocation : nil
+            globalDragStart = allowsCrossScreenDrag ? toScreen(point) : nil
             selection = CGRect(origin: point, size: .zero)
         case .choosingWindow:
             updateHoveredWindow(at: point)
@@ -865,25 +876,25 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 window?.makeFirstResponder(self)
             }
             drag = .select(pt)
-            globalDragStart = allowsCrossScreenDrag ? NSEvent.mouseLocation : nil
+            globalDragStart = allowsCrossScreenDrag ? toScreen(pt) : nil
             selection = CGRect(origin: pt, size: .zero)
             refresh()
             return
         }
-        updateDrag(to: pt)
+        updateDrag(to: pt, modifiers: event.modifierFlags)
     }
 
     override func mouseUp(with event: NSEvent) {
         guard let drag else { return }
         let pt = convert(event.locationInWindow, from: nil)
         mousePosition = pt
-        updateDrag(to: pt)
-        let pendingGlobalStart = globalDragStart
+        updateDrag(to: pt, modifiers: event.modifierFlags)
+        let pendingGlobalSelection = globalDragSelection
         globalDragStart = nil
+        globalDragSelection = nil
         switch drag {
         case .select:
-            if allowsCrossScreenDrag, let gStart = pendingGlobalStart {
-                let globalRect = CGRect(spanning: gStart, NSEvent.mouseLocation)
+            if allowsCrossScreenDrag, let globalRect = pendingGlobalSelection {
                 onGlobalSelectionChanged?(nil)
                 if globalRect.width >= 6, globalRect.height >= 6,
                    onGlobalSelectionFinished?(globalRect, selectsOCRRegion, selectsSilentOCRRegion) == true {
@@ -939,6 +950,13 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         self.drag = nil
         previewLayer = nil
         refresh()
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        if let drag, case .select = drag, let mousePosition {
+            updateDrag(to: mousePosition, modifiers: event.modifierFlags)
+        }
+        super.flagsChanged(with: event)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -1174,13 +1192,19 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         }
     }
 
-    private func updateDrag(to point: CGPoint) {
+    private func updateDrag(to point: CGPoint, modifiers: NSEvent.ModifierFlags) {
         guard let drag else { return }
         let bounded = sourceViewRect.clampedPoint(point)
         switch drag {
         case .select(let start):
+            let aspect = modeDockState.selectionAspect.ratio ?? (modifiers.contains(.shift) ? 1 : nil)
+            let snaps = modeDockState.selectionSnapping && !modifiers.contains(.option)
+                && hypot(point.x - start.x, point.y - start.y) >= 3
             if allowsCrossScreenDrag, let gStart = globalDragStart {
-                let globalRect = CGRect(spanning: gStart, NSEvent.mouseLocation)
+                let pointer = toScreen(point)
+                let end = snaps ? CaptureSelectionGeometry.snappedEndpoint(pointer, edges: windowEdges) : pointer
+                let globalRect = CaptureSelectionGeometry.draggedRect(from: gStart, to: end, in: captureBounds, aspect: aspect)
+                globalDragSelection = globalRect
                 let inter = screenFrame.intersection(globalRect)
                 if !inter.isNull && inter.width >= 1 && inter.height >= 1 {
                     selection = CGRect(
@@ -1190,11 +1214,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                         height: inter.height
                     )
                 } else {
-                    selection = CGRect(spanning: start, bounded)
+                    selection = CaptureSelectionGeometry.draggedRect(from: start, to: bounded, in: sourceViewRect, aspect: aspect)
                 }
                 onGlobalSelectionChanged?(globalRect)
             } else {
-                selection = CGRect(spanning: start, bounded)
+                let end = snaps ? CaptureSelectionGeometry.snappedEndpoint(bounded, edges: targets.map(\.rect)) : bounded
+                selection = CaptureSelectionGeometry.draggedRect(from: start, to: end, in: sourceViewRect, aspect: aspect)
             }
         case .move(let start, let rect):
             selection = selectionGeometry.moved(rect, dx: point.x - start.x, dy: point.y - start.y)
@@ -1208,7 +1233,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             let updated = original.resized(handle: handle, to: targetPixel, shiftSnap: shiftHeld)
             document.updateLayer(updated)
         case .resize(let handle, let orig):
-            selection = selectionGeometry.resized(orig, handle: handle, to: bounded)
+            selection = selectionGeometry.resized(orig, handle: handle, to: bounded, aspect: modeDockState.selectionAspect.ratio)
         case .measure(let start, _):
             measureStart = start
             measureEnd = bounded
@@ -1742,6 +1767,16 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         if broadcast {
             onModeSynced?(action)
         }
+        switch action {
+        case .selectionAspect(let aspect):
+            modeDockState.selectionAspect = aspect
+            return
+        case .selectionSnapping(let enabled):
+            modeDockState.selectionSnapping = enabled
+            return
+        default:
+            break
+        }
         if case .cancel = action {
             cancelOperation(nil)
             return
@@ -1871,7 +1906,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         case .openSettings:
             onOpenSettings?()
             return
-        case .cancel:
+        case .cancel, .selectionAspect, .selectionSnapping:
             break
         }
         refresh()

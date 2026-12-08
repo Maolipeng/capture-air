@@ -47,6 +47,14 @@ final class CaptureSession {
         let appName = previousApp?.localizedName
         let appVersion = previousApp?.bundleURL
             .flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
+        let captureBounds = snapshots.reduce(CGRect.null) { $0.union($1.screenFrame) }
+        let windowEdges = snapshots.flatMap { snapshot in
+            snapshot.windows.map { target in
+                CGRect(x: snapshot.screenFrame.minX + target.rect.minX,
+                       y: snapshot.screenFrame.maxY - target.rect.maxY,
+                       width: target.rect.width, height: target.rect.height)
+            }
+        }
 
         self.entries = snapshots.enumerated().map { index, snap in
             let isPrimary = (index == 0)
@@ -57,6 +65,8 @@ final class CaptureSession {
                 sourceAppVersion: appVersion,
                 defaultScale: defaultScale,
                 colorFormat: colorFormat,
+                captureBounds: captureBounds,
+                windowEdges: windowEdges,
                 initialSelection: isPrimary ? initialSelection : nil,
                 showModeDock: isPrimary && showModeDock,
                 modeDockPosition: modeDockPosition,
