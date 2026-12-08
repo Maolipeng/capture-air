@@ -74,6 +74,7 @@ struct CaptureModeDock: View {
     let state: CaptureModeDockState
     let onAction: (QuickCaptureSwitchAction) -> Void
     let onDragDelta: (CGSize) -> Void
+    let onSizeChanged: (CGSize) -> Void
 
     @Namespace private var activePillNS
     @Environment(\.colorScheme) private var scheme
@@ -215,6 +216,7 @@ struct CaptureModeDock: View {
             shape.strokeBorder(AirTheme.floatingBorder(scheme), lineWidth: 1)
         )
         .fixedSize()
+        .onGeometryChange(for: CGSize.self, of: { $0.size }, action: onSizeChanged)
         .opacity(state.isDimmed ? 0.22 : 1.0)
         .animation(AirTheme.gentleEase, value: state.isDimmed)
         .accessibilityElement(children: .contain)

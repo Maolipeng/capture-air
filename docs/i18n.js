@@ -160,7 +160,7 @@
     dlH2: 'Download Capture Air and make every capture effortless',
     dlP: 'Choose Apple Silicon for an M-series Mac or Universal for an Intel Mac. Open the DMG or extract the ZIP, then drag Capture Air into Applications. If macOS blocks the first launch, check System Settings → Privacy & Security.',
     dlZip: 'Download ZIP Archive',
-    dlPackaging: 'Starting with v0.4.1, DMGs use LZMA compression. In that release, the Apple Silicon DMG is 1.66 MiB and the Universal DMG is 3.24 MiB.',
+    dlPackaging: 'DMGs use LZMA compression. ZIP archives are also available for both architectures.',
     dlReq: 'Requires macOS 14.0 Sonoma or later',
     dlAll: 'All Releases & SHA-256 Checksums →',
     footerText: 'Capture Air (拾屏) · Native Open-Source macOS Visual Suite',

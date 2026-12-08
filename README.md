@@ -11,12 +11,12 @@ Capture across displays, annotate with 16 non-destructive tools, stitch scrollin
 
 **macOS 14 Sonoma or later.** Choose Apple Silicon for M-series Macs or Universal for Intel Macs. Both architectures are available on the [official download page](https://maolipeng.github.io/capture-air/#download).
 
-| v0.4.1 | LZMA DMG | ZIP |
+| v0.4.2 | LZMA DMG | ZIP |
 | --- | --- | --- |
-| Apple Silicon (M-series) | [1.66 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.dmg) | [2.02 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.zip) |
-| Universal (Apple Silicon + Intel) | [3.24 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-universal.dmg) | [4.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-universal.zip) |
+| Apple Silicon (M-series) | [1.66 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.2/CaptureAir-v0.4.2-arm64.dmg) | [2.02 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.2/CaptureAir-v0.4.2-arm64.zip) |
+| Universal (Apple Silicon + Intel) | [3.24 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.2/CaptureAir-v0.4.2-universal.dmg) | [4.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.2/CaptureAir-v0.4.2-universal.zip) |
 
-Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.1) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
+Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.2) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.4.2/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 

@@ -1696,7 +1696,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         let content = NSHostingView(rootView: CaptureModeDock(
             state: modeDockState,
             onAction: { [weak self] action in self?.switchMode(action) },
-            onDragDelta: { [weak self] delta in self?.moveModeDock(by: delta) }
+            onDragDelta: { [weak self] delta in self?.moveModeDock(by: delta) },
+            onSizeChanged: { [weak self] size in self?.resizeModeDock(to: size) }
         ))
         let size = content.fittingSize
         background.setFrameSize(size)
@@ -1706,14 +1707,16 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         return background
     }
 
+    private func resizeModeDock(to size: CGSize) {
+        guard let modeDock, size.width > 0, size.height > 0, modeDock.frame.size != size else { return }
+        modeDock.setFrameSize(size)
+        positionModeDock()
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+
     private func positionModeDock() {
         guard let modeDock else { return }
-        if let content = modeDock.subviews.first as? NSHostingView<CaptureModeDock> {
-            let fitting = content.fittingSize
-            if modeDock.frame.size != fitting {
-                modeDock.setFrameSize(fitting)
-            }
-        }
         let size = modeDock.frame.size
         let margin: CGFloat = 10
         let minY = max(margin, topSafeInset + 8)
