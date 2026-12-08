@@ -1669,7 +1669,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             return
         }
 
-        let hitLayer = model.document.state.layers.reversed().first(where: { $0.hitTest(px, tolerance: hitTolerance) })
+        let hitLayer = model.document.topmostLayer(at: px, tolerance: hitTolerance)
 
         // Double-click any existing text / callout layer to re-edit in place in ANY tool!
         if event.clickCount == 2, let hitLayer, isEditableTextLayer(hitLayer) {

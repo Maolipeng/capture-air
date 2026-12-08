@@ -154,6 +154,7 @@ final class CaptureController: NSObject {
     @ObservationIgnored private var settingsWindow: NSWindow?
     @ObservationIgnored private var requestedPermission = false
     @ObservationIgnored private var diffBaseline: DiffBaseline?
+    private let screenshotArchiveQueue = DispatchQueue(label: "com.captureair.screenshot-archive", qos: .utility)
 
     override init() {
         let store = try? LibraryStore(reconcileOnInit: false)
@@ -1282,36 +1283,26 @@ final class CaptureController: NSObject {
             switch output {
             case .copy:
                 let rendered = try document.renderComposite(scale: scale)
-                try copyImageToClipboard(rendered)
-                var savedURL: URL?
-                if preferences.copyAlsoSaves {
-                    savedURL = quickSaveImage(rendered, format: .png, appName: document.sourceAppName)
-                }
-                let recorded = recordCaptureAsset(
-                    rendered,
-                    kind: .screenshot,
-                    appName: document.sourceAppName,
-                    editableDocument: document
-                )
+                let png = try ImageDocument.pngData(rendered)
+                try copyPNGToClipboard(png)
                 finish()
-                presentQuickOverlayIfEnabled(
-                    image: rendered, document: document, fileURL: savedURL,
-                    asset: recorded.asset, kitItem: recorded.kitItem, subtitle: L10n.t("已复制 · 拖动可发送", "Copied · Drag to share")
+                completeScreenshot(
+                    rendered, png: png, document: document, alsoSave: preferences.copyAlsoSaves,
+                    subtitle: L10n.t("已复制 · 拖动可发送", "Copied · Drag to share")
                 )
 
             case .quickSave:
                 let rendered = try document.renderComposite(scale: preferences.saveScale)
-                if let url = quickSaveImage(rendered, format: .png, appName: document.sourceAppName) {
-                    let recorded = recordCaptureAsset(
-                        rendered,
-                        kind: .screenshot,
-                        appName: document.sourceAppName,
-                        editableDocument: document
-                    )
+                let png = try ImageDocument.pngData(rendered)
+                if let url = try? ScreenshotOutput.save(
+                    png, in: preferences.quickSaveDirectoryURL,
+                    baseName: ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: document.sourceAppName),
+                    extension: "png"
+                ) {
                     finish()
-                    presentQuickOverlayIfEnabled(
-                        image: rendered, document: document, fileURL: url,
-                        asset: recorded.asset, kitItem: recorded.kitItem, subtitle: L10n.t("已保存 · 拖动可发送", "Saved · Drag to share")
+                    completeScreenshot(
+                        rendered, png: png, document: document, savedURL: url,
+                        subtitle: L10n.t("已保存 · 拖动可发送", "Saved · Drag to share")
                     )
                 } else {
                     entry.canvas.show(L10n.t("无法写入预设目录，请改用另存为。", "Couldn't write to the default folder. Use Save As instead."))
@@ -1465,7 +1456,10 @@ final class CaptureController: NSObject {
     }
 
     private func copyImageToClipboard(_ image: CGImage) throws {
-        let png = try ImageDocument.pngData(image)
+        try copyPNGToClipboard(ImageDocument.pngData(image))
+    }
+
+    private func copyPNGToClipboard(_ png: Data) throws {
         let item = NSPasteboardItem()
         item.setData(png, forType: .png)
         item.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
@@ -1496,32 +1490,87 @@ final class CaptureController: NSObject {
             return (nil, nil)
         }
         let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
-        guard let asset = try? store.recordImageAsset(image: image, kind: kind, title: title, sourceApp: appName) else {
+        let kit = activeProjectKit
+        guard let result = try? ScreenshotOutput.archive(
+            image, kind: kind, title: title, appName: appName, document: editableDocument,
+            store: store, kitID: kit?.id, replacingKitAssetID: replacingKitAssetID
+        ) else {
             return (nil, nil)
         }
-        if let editableDocument, editableDocument.hasNonDestructiveEdits {
-            try? store.saveEditableDocument(editableDocument, forAssetID: asset.id)
-        }
-        var kitItem: ProjectKitItem?
-        if let kit = activeProjectKit {
-            kitItem = try? store.addAssetToProjectKit(
-                kitID: kit.id,
-                assetID: asset.id,
-                replacingAssetID: replacingKitAssetID
-            )
+        if kit != nil {
             refreshProjectKitState()
         }
         libraryWindow?.reloadIfVisible()
-        return (asset, kitItem)
+        return (result.asset, result.kitItem)
     }
 
-    private func recordHistoryAssetIfEnabled(
-        _ image: CGImage,
-        kind: AssetKind,
-        appName: String?,
-        editableDocument: ImageDocument? = nil
-    ) -> LibraryAsset? {
-        recordCaptureAsset(image, kind: kind, appName: appName, editableDocument: editableDocument).asset
+    private func completeScreenshot(
+        _ image: CGImage, png: Data, document: ImageDocument?, savedURL: URL? = nil,
+        alsoSave: Bool = false, subtitle: String? = nil
+    ) {
+        let store = libraryStore
+        let kit = activeProjectKit
+        let shouldArchive = preferences.historyEnabled || kit != nil
+        let showOverlay = preferences.quickOverlayEnabled && subtitle != nil
+        let directory = alsoSave ? preferences.quickSaveDirectoryURL : nil
+        let appName = document?.sourceAppName
+        let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
+
+        guard shouldArchive || showOverlay || directory != nil else {
+            if let subtitle { showToast("\(subtitle)（\(image.width) × \(image.height) px）") }
+            return
+        }
+
+        screenshotArchiveQueue.async { [weak self] in
+            var archive: ScreenshotOutput.Archive?
+            var warning: String?
+            var outputURL = savedURL
+            if let directory {
+                do {
+                    outputURL = try ScreenshotOutput.save(png, in: directory, baseName: title, extension: "png")
+                } catch {
+                    warning = L10n.t("已复制截图，自动保存失败。", "Screenshot copied, but automatic saving failed.")
+                }
+            }
+            if shouldArchive, let store {
+                do {
+                    archive = try ScreenshotOutput.archive(
+                        image, kind: .screenshot, title: title, appName: appName,
+                        document: document, png: png, store: store, kitID: kit?.id
+                    )
+                } catch {
+                    warning = L10n.t("成品已交付，写入截图历史失败。", "Screenshot delivered, but saving to History failed.")
+                }
+            }
+
+            if showOverlay, outputURL == nil {
+                if let asset = archive?.asset, let store, FileManager.default.fileExists(atPath: store.assetURL(for: asset).path) {
+                    outputURL = store.assetURL(for: asset)
+                } else {
+                    let url = FileManager.default.temporaryDirectory.appending(path: "capture-air-drag-\(UUID()).png")
+                    if (try? png.write(to: url, options: .atomic)) != nil { outputURL = url }
+                }
+            }
+            let result = archive
+            let dragURL = outputURL
+            let status = warning ?? archive?.warning
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if result != nil {
+                    if kit != nil { self.refreshProjectKitState() }
+                    self.libraryWindow?.reloadIfVisible()
+                }
+                if showOverlay, let subtitle, let dragURL, let document {
+                    self.presentQuickOverlayIfEnabled(
+                        image: image, document: document, dragURL: dragURL,
+                        asset: result?.asset, kit: kit, kitItem: result?.kitItem, subtitle: subtitle
+                    )
+                } else if let subtitle, status == nil {
+                    self.showToast("\(subtitle)（\(image.width) × \(image.height) px）")
+                }
+                if let status { self.showToast(status) }
+            }
+        }
     }
 
     private func autoCollectRecordedMediaIntoActiveKit(_ media: RecordedMedia) -> UUID? {
@@ -1544,35 +1593,39 @@ final class CaptureController: NSObject {
             let kitID = kit.id
             let kitName = kit.name
             let appName = media.sourceAppName
-            let thumb = media.thumbnail ?? frames.first?.image
-            Task.detached(priority: .utility) {
-                guard let data = try? MediaExporter.encodeGIF(frames: frames, maxLongEdge: 960, loopCount: 0) else { return }
+            let thumb = media.thumbnail
+            let title = ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}"), appName: appName)
+            Task.detached(priority: .utility) { [weak self] in
                 let tmp = FileManager.default.temporaryDirectory.appending(path: "capture-air-kit-\(UUID().uuidString).gif")
                 defer { try? FileManager.default.removeItem(at: tmp) }
-                guard (try? data.write(to: tmp, options: .atomic)) != nil else { return }
-                await MainActor.run { [weak self] in
-                    guard let self, let store = self.libraryStore else { return }
-                    let title = ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}"), appName: appName)
-                    if let asset = try? store.recordVideoAsset(
+                do {
+                    try MediaExporter.exportGIF(frames: frames, maxLongEdge: 960, loopCount: 0, to: tmp)
+                    let asset = try store.recordVideoAsset(
                         sourceURL: tmp, title: title, width: width, height: height,
                         durationSeconds: Double(frames.count) / 10.0, sourceApp: appName, thumbnailImage: thumb
-                    ) {
-                        _ = try? store.addAssetToProjectKit(kitID: kitID, assetID: asset.id)
-                        self.refreshProjectKitState()
-                        self.libraryWindow?.reloadIfVisible()
-                        self.showToast(L10n.t("GIF 已自动归入「\(kitName)」", "GIF added to \"\(kitName)\""))
-                    }
+                    )
+                    try store.addAssetToProjectKit(kitID: kitID, assetID: asset.id)
+                } catch { return }
+                await MainActor.run { [weak self] in
+                    self?.refreshProjectKitState()
+                    self?.libraryWindow?.reloadIfVisible()
+                    self?.showToast(L10n.t("GIF 已自动归入「\(kitName)」", "GIF added to \"\(kitName)\""))
                 }
             }
             return nil
         }
     }
 
+    func flushScreenshotArchive() {
+        screenshotArchiveQueue.sync {}
+    }
+
     private func presentQuickOverlayIfEnabled(
         image: CGImage,
         document: ImageDocument,
-        fileURL: URL?,
+        dragURL: URL,
         asset: LibraryAsset?,
+        kit: ProjectKit?,
         kitItem: ProjectKitItem? = nil,
         subtitle: String
     ) {
@@ -1580,22 +1633,9 @@ final class CaptureController: NSObject {
             showToast(L10n.t("\(subtitle)（\(image.width) × \(image.height) px）", "\(subtitle) (\(image.width) × \(image.height) px)"))
             return
         }
-        let dragURL: URL
-        if let fileURL {
-            dragURL = fileURL
-        } else if let asset, let store = libraryStore {
-            dragURL = store.assetURL(for: asset)
-        } else {
-            let temp = FileManager.default.temporaryDirectory.appending(path: "capture-air-drag-\(Int(Date().timeIntervalSince1970)).png")
-            if let png = try? ImageDocument.pngData(image) {
-                try? png.write(to: temp, options: .atomic)
-            }
-            dragURL = temp
-        }
-
         let kitContext: QuickOverlayKitContext? = {
-            guard let kit = activeProjectKit, let kitItem, let store = libraryStore else { return nil }
-            let position = max(1, kit.itemCount)
+            guard let kit, let kitItem, let store = libraryStore else { return nil }
+            let position = max(1, kitItem.sortOrder)
             return QuickOverlayKitContext(
                 kitName: kit.name,
                 position: position,
@@ -1642,22 +1682,12 @@ final class CaptureController: NSObject {
 
     @discardableResult
     private func quickSaveImage(_ image: CGImage, format: ExportFormat, appName: String?) -> URL? {
-        do {
-            let dir = preferences.quickSaveDirectoryURL
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let base = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
-            var url = dir.appending(path: "\(base).\(format.fileExtension)")
-            var suffix = 2
-            while FileManager.default.fileExists(atPath: url.path) {
-                url = dir.appending(path: "\(base)-\(suffix).\(format.fileExtension)")
-                suffix += 1
-            }
-            let data = try ImageDocument.encode(image, format: format)
-            try data.write(to: url, options: .atomic)
-            return url
-        } catch {
-            return nil
-        }
+        guard let data = try? ImageDocument.encode(image, format: format) else { return nil }
+        return try? ScreenshotOutput.save(
+            data, in: preferences.quickSaveDirectoryURL,
+            baseName: ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName),
+            extension: format.fileExtension
+        )
     }
 
     private func showSavePanel(for png: Data, image: CGImage, document: ImageDocument? = nil, appName: String?, in session: CaptureSession, entry: CaptureSession.DisplayEntry) {
@@ -1676,9 +1706,9 @@ final class CaptureController: NSObject {
             if result == .OK, let url = panel.url {
                 do {
                     try png.write(to: url, options: .atomic)
-                    _ = self.recordHistoryAssetIfEnabled(image, kind: .screenshot, appName: appName, editableDocument: document)
                     session.savePanel = nil
                     self.finish()
+                    self.completeScreenshot(image, png: png, document: document, savedURL: url)
                     self.showToast(L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)"))
                     return
                 } catch {

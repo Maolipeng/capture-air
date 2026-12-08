@@ -59,6 +59,8 @@ final class LibraryViewModel {
     var onOpenFloatingClipboard: (() -> Void)?
     var onActiveProjectKitChanged: ((UUID?) -> Void)?
     var onProjectKitsMutated: (() -> Void)?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    private let thumbnailQueue = DispatchQueue(label: "com.captureair.library-thumbnails", qos: .utility)
 
     @ObservationIgnored private let assetThumbnailCache: NSCache<NSUUID, NSImage> = {
         let c = NSCache<NSUUID, NSImage>()
@@ -81,9 +83,18 @@ final class LibraryViewModel {
     }
 
     func reloadAll() {
-        assets = (try? store.fetchAssets(search: searchText, kind: kindFilter)) ?? []
-        clipboardItems = (try? store.fetchClipboardEntries(search: searchText)) ?? []
-        stashItems = (try? store.fetchStashEntries()) ?? []
+        searchTask?.cancel()
+        searchTask = nil
+        switch activeTab {
+        case .history:
+            assets = (try? store.fetchAssets(search: searchText, kind: kindFilter)) ?? []
+        case .clipboard:
+            clipboardItems = (try? store.fetchClipboardEntries(search: searchText)) ?? []
+        case .stash:
+            stashItems = (try? store.fetchStashEntries()) ?? []
+        case .projectKits:
+            break
+        }
         projectKits = (try? store.fetchProjectKits(includeArchived: true)) ?? []
         if let activeID = preferences.activeProjectKitID, selectedProjectKitID == nil,
            projectKits.contains(where: { $0.id == activeID }) {
@@ -93,12 +104,38 @@ final class LibraryViewModel {
         } else if selectedProjectKitID == nil {
             selectedProjectKitID = projectKits.first?.id
         }
-        if let kitID = selectedProjectKitID {
-            selectedKitItems = (try? store.fetchProjectKitItems(kitID: kitID)) ?? []
-        } else {
-            selectedKitItems = []
+        if activeTab == .projectKits {
+            selectedKitItems = selectedProjectKitID.flatMap { try? store.fetchProjectKitItems(kitID: $0) } ?? []
         }
         stats = store.storageStats()
+    }
+
+    func scheduleSearch() {
+        searchTask?.cancel()
+        let tab = activeTab
+        let query = searchText
+        guard tab == .history || tab == .clipboard else { return }
+        let store = self.store
+        let kind = kindFilter
+        searchTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+            switch tab {
+            case .history:
+                let matches = await Task.detached(priority: .userInitiated) {
+                    (try? store.fetchAssets(search: query, kind: kind)) ?? []
+                }.value
+                guard !Task.isCancelled, let self, self.activeTab == tab else { return }
+                self.assets = matches
+            case .clipboard:
+                let matches = await Task.detached(priority: .userInitiated) {
+                    (try? store.fetchClipboardEntries(search: query)) ?? []
+                }.value
+                guard !Task.isCancelled, let self, self.activeTab == tab else { return }
+                self.clipboardItems = matches
+            case .projectKits, .stash:
+                break
+            }
+        }
     }
 
     // MARK: - Project Kit Actions
@@ -334,14 +371,12 @@ final class LibraryViewModel {
         }
     }
 
-    func loadThumbnail(for asset: LibraryAsset) -> NSImage? {
+    func loadThumbnail(for asset: LibraryAsset) async -> NSImage? {
         let key = asset.id as NSUUID
         if let cached = assetThumbnailCache.object(forKey: key) {
             return cached
         }
-        let thumbURL = store.thumbnailURL(for: asset.id)
-        let image = Self.downsampledThumbnail(from: thumbURL, maxPixelSize: 360)
-            ?? Self.downsampledThumbnail(from: store.assetURL(for: asset), maxPixelSize: 360)
+        let image = await loadThumbnail(from: [store.thumbnailURL(for: asset.id), store.assetURL(for: asset)], maxPixelSize: 360)
         if let image {
             let cost = max(1, Int(image.size.width * image.size.height) * 4)
             assetThumbnailCache.setObject(image, forKey: key, cost: cost)
@@ -349,20 +384,32 @@ final class LibraryViewModel {
         return image
     }
 
-    func loadClipboardThumbnail(for entry: ClipboardEntry) -> NSImage? {
+    func loadClipboardThumbnail(for entry: ClipboardEntry) async -> NSImage? {
         guard entry.kind == .image else { return nil }
         let key = entry.id as NSUUID
         if let cached = clipboardThumbnailCache.object(forKey: key) {
             return cached
         }
         guard let url = store.clipboardFileURL(for: entry),
-              let image = Self.downsampledThumbnail(from: url, maxPixelSize: 160) else { return nil }
+              let image = await loadThumbnail(from: [url], maxPixelSize: 160) else { return nil }
         let cost = max(1, Int(image.size.width * image.size.height) * 4)
         clipboardThumbnailCache.setObject(image, forKey: key, cost: cost)
         return image
     }
 
-    private static func downsampledThumbnail(from url: URL, maxPixelSize: Int) -> NSImage? {
+    private func loadThumbnail(from urls: [URL], maxPixelSize: Int) async -> NSImage? {
+        guard !Task.isCancelled else { return nil }
+        let cg: CGImage? = await withCheckedContinuation { continuation in
+            thumbnailQueue.async {
+                let image = urls.lazy.compactMap { Self.downsampledThumbnail(from: $0, maxPixelSize: maxPixelSize) }.first
+                continuation.resume(returning: image)
+            }
+        }
+        guard !Task.isCancelled, let cg else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    nonisolated private static func downsampledThumbnail(from url: URL, maxPixelSize: Int) -> CGImage? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
             return nil
         }
@@ -372,8 +419,7 @@ final class LibraryViewModel {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
         ]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 
     func loadClipboardImage(for entry: ClipboardEntry) -> CGImage? {
@@ -585,7 +631,10 @@ private struct LibraryRootView: View {
         case .stash: vm.stats.stashCount
         }
         return Button {
-            withAnimation(AirTheme.quickSpring) { vm.activeTab = tab }
+            withAnimation(AirTheme.quickSpring) {
+                vm.activeTab = tab
+                vm.reloadAll()
+            }
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: tab.icon)
@@ -635,11 +684,10 @@ private struct LibraryRootView: View {
                 TextField(L10n.t("搜索标题、应用名或 OCR 文字…", "Search title, app, or OCR text…"), text: $vm.searchText)
                     .textFieldStyle(.plain)
                     .font(.callout)
-                    .onChange(of: vm.searchText) { _, _ in vm.reloadAll() }
+                    .onChange(of: vm.searchText) { _, _ in vm.scheduleSearch() }
                 if !vm.searchText.isEmpty {
                     Button {
                         vm.searchText = ""
-                        vm.reloadAll()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.caption)
@@ -805,10 +853,10 @@ private struct LibraryRootView: View {
             } else {
                 List(vm.clipboardItems) { entry in
                     HStack(spacing: 12) {
-                        if let ns = vm.loadClipboardThumbnail(for: entry) {
-                            Image(nsImage: ns)
-                                .resizable()
-                                .scaledToFit()
+                        if entry.kind == .image {
+                            LibraryThumbnail(id: entry.id, contentMode: .fit, placeholder: "photo") {
+                                await vm.loadClipboardThumbnail(for: entry)
+                            }
                                 .frame(width: 64, height: 48)
                                 .clipShape(RoundedRectangle(cornerRadius: 5))
                         } else {
@@ -933,11 +981,10 @@ private struct LibraryRootView: View {
             switch item.kind {
             case .assetRef:
                 if let assetID = item.assetID,
-                   let asset = try? vm.store.fetchAsset(id: assetID),
-                   let thumb = vm.loadThumbnail(for: asset) {
-                    Image(nsImage: thumb)
-                        .resizable()
-                        .scaledToFill()
+                   let asset = try? vm.store.fetchAsset(id: assetID) {
+                    LibraryThumbnail(id: asset.id) {
+                        await vm.loadThumbnail(for: asset)
+                    }
                         .frame(height: 118)
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -1041,6 +1088,35 @@ private struct LibraryRootView: View {
     }
 }
 
+struct LibraryThumbnail: View {
+    let id: UUID
+    var contentMode: ContentMode = .fill
+    var placeholder: String? = nil
+    let load: @MainActor () async -> NSImage?
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: contentMode)
+            } else {
+                Rectangle().fill(Color.primary.opacity(0.06))
+                    .overlay {
+                        if let placeholder {
+                            Image(systemName: placeholder).font(.title3).foregroundStyle(.secondary)
+                        }
+                    }
+            }
+        }
+        .task(id: id) {
+            image = nil
+            let thumbnail = await load()
+            guard !Task.isCancelled else { return }
+            image = thumbnail
+        }
+    }
+}
+
 private struct HistoryAssetCard: View {
     @Bindable var vm: LibraryViewModel
     let asset: LibraryAsset
@@ -1050,15 +1126,11 @@ private struct HistoryAssetCard: View {
         let selected = vm.selectedAssetIDs.contains(asset.id)
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                if let thumb = vm.loadThumbnail(for: asset) {
-                    Image(nsImage: thumb)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(height: 142)
-                        .clipped()
-                } else {
-                    Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 142)
+                LibraryThumbnail(id: asset.id) {
+                    await vm.loadThumbnail(for: asset)
                 }
+                .frame(height: 142)
+                .clipped()
 
                 VStack {
                     HStack {

@@ -94,8 +94,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var measureEnd: CGPoint?
     private var modeDockCustomOrigin: CGPoint?
     private var toolbarCustomOrigin: CGPoint?
-    private lazy var toolbar = makeToolbar()
-    private lazy var modeDock = makeModeDock()
+    private var toolbar: NSVisualEffectView?
+    private var modeDock: NSVisualEffectView?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -106,7 +106,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private var scaleY: CGFloat { CGFloat(document.sourceImage.height) / max(1, sourceViewRect.height) }
     private var modeDockTopY: CGFloat { max(14, topSafeInset + 10) }
     private var topBadgeY: CGFloat {
-        if showModeDock && !modeDock.isHidden && modeDock.frame.minY < max(120, topSafeInset + 90) {
+        if let modeDock, modeDock.frame.minY < max(120, topSafeInset + 90) {
             return modeDock.frame.maxY + 12
         }
         return max(16, topSafeInset + 12)
@@ -186,9 +186,6 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         modeDockState.activeProjectKitBadge = activeProjectKitBadge
         syncModeDockState(for: mode)
         setAccessibilityLabel(L10n.t("截图选区", "Capture Area"))
-        addSubview(toolbar)
-        addSubview(modeDock)
-        modeDock.isHidden = !showModeDock
         wantsLayer = true
         refresh()
     }
@@ -267,8 +264,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 addCursorRect(handle.intersection(bounds), cursor: .crosshair)
             }
         }
-        if !toolbar.isHidden { addCursorRect(toolbar.frame, cursor: .arrow) }
-        if !modeDock.isHidden { addCursorRect(modeDock.frame, cursor: .arrow) }
+        if let toolbar, !toolbar.isHidden { addCursorRect(toolbar.frame, cursor: .arrow) }
+        if let modeDock { addCursorRect(modeDock.frame, cursor: .arrow) }
     }
 
     override func layout() {
@@ -794,11 +791,6 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             if finishText(commit: true) { return }
             guard let selection else { return }
 
-            if event.clickCount == 2 && selection.contains(point) && toolbarState.tool == .move {
-                perform(.output(.copy))
-                return
-            }
-
             if let resize = resizeDrag(at: point, selection: selection) {
                 drag = resize
             } else if selection.contains(point) {
@@ -814,12 +806,16 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     return
                 }
 
-                let hitLayer = document.state.layers.reversed().first(where: { $0.hitTest(px, tolerance: hitTolerance) })
+                let hitLayer = document.topmostLayer(at: px, tolerance: hitTolerance)
 
                 // Double-clicking any existing text / callout layer edits it in place in ANY tool!
                 if event.clickCount == 2, let hitLayer, isEditableTextLayer(hitLayer) {
                     beginEditingExistingTextLayer(hitLayer)
                     refresh()
+                    return
+                }
+                if event.clickCount == 2, toolbarState.tool == .move, hitLayer == nil {
+                    perform(.output(.copy))
                     return
                 }
 
@@ -887,7 +883,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         mousePosition = pt
         // Recover seamlessly if the user pressed the mouse button a few milliseconds
         // before the capture overlay finished appearing on screen.
-        if drag == nil, stage == .selecting, !modeDock.frame.contains(pt) {
+        if drag == nil, stage == .selecting, modeDock?.frame.contains(pt) != true {
             if window?.isKeyWindow == false {
                 window?.makeKey()
                 window?.makeFirstResponder(self)
@@ -1660,7 +1656,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     private func positionToolbar() {
-        guard stage == .editing, let selection else { return }
+        guard stage == .editing, let selection, let toolbar else { return }
         if let hosting = toolbarHosting {
             let fitted = hosting.fittingSize
             if abs(fitted.width - toolbar.frame.width) > 0.5 || abs(fitted.height - toolbar.frame.height) > 0.5 {
@@ -1682,6 +1678,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     private func moveToolbar(by delta: CGSize) {
+        guard let toolbar else { return }
         let current = toolbarCustomOrigin ?? toolbar.frame.origin
         toolbarCustomOrigin = CGPoint(x: current.x + delta.width, y: current.y + delta.height)
         positionToolbar()
@@ -1710,6 +1707,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     private func positionModeDock() {
+        guard let modeDock else { return }
         if let content = modeDock.subviews.first as? NSHostingView<CaptureModeDock> {
             let fitting = content.fittingSize
             if modeDock.frame.size != fitting {
@@ -1736,6 +1734,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     private func moveModeDock(by delta: CGSize) {
+        guard let modeDock else { return }
         let current = modeDockCustomOrigin ?? modeDock.frame.origin
         modeDockCustomOrigin = CGPoint(x: current.x + delta.width, y: current.y + delta.height)
         positionModeDock()
@@ -1937,8 +1936,17 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     private func refresh() {
-        toolbar.isHidden = stage != .editing
-        modeDock.isHidden = !showModeDock
+        if showModeDock, modeDock == nil {
+            let view = makeModeDock()
+            modeDock = view
+            addSubview(view)
+        }
+        if stage == .editing, toolbar == nil {
+            let view = makeToolbar()
+            toolbar = view
+            addSubview(view, positioned: .below, relativeTo: modeDock)
+        }
+        toolbar?.isHidden = stage != .editing
         toolbarState.canUndo = document.canUndo
         toolbarState.canRedo = document.canRedo
         modeDockState.isDimmed = drag != nil

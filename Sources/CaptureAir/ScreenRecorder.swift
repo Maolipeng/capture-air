@@ -55,7 +55,7 @@ struct RecordingOptions {
 struct RecordedMedia {
     enum Payload {
         case mp4(url: URL, duration: Double, width: Int, height: Int, markers: [StepMarker], clickEvents: [RecordedClickEvent])
-        case gif(frames: [GIFFrame], width: Int, height: Int)
+        case gif(frames: [GIFFrameArchive.Frame], width: Int, height: Int)
     }
 
     let payload: Payload
@@ -109,7 +109,8 @@ private final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDeleg
     private var segmentURLs: [URL] = []
     private var currentSegmentURL: URL?
 
-    private var gifFrames: [GIFFrame] = []
+    private let gifArchive: GIFFrameArchive?
+    private var gifFrames: [GIFFrameArchive.Frame] = []
     private var gifBaseElapsed: Double = 0
     private var gifSegmentStartTime: CFAbsoluteTime?
     private let gifMaxSeconds: Double = 20.0
@@ -131,6 +132,7 @@ private final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDeleg
         onError: @escaping @Sendable (String) -> Void
     ) throws {
         self.format = format
+        self.gifArchive = format == .gif ? try GIFFrameArchive() : nil
         self.width = width
         self.height = height
         self.writeSystemAudioTrack = writeSystemAudioTrack
@@ -247,7 +249,7 @@ private final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDeleg
         }
     }
 
-    func collectGIFFrames() async -> [GIFFrame] {
+    func collectGIFFrames() async -> [GIFFrameArchive.Frame] {
         await withCheckedContinuation { cont in
             queue.async { [self] in cont.resume(returning: gifFrames) }
         }
@@ -381,16 +383,24 @@ private final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDeleg
     }
 
     private func handleGIFFrameLocked(_ buffer: CVPixelBuffer) {
-        guard let start = gifSegmentStartTime else { return }
+        guard let start = gifSegmentStartTime, let gifArchive else { return }
         let elapsed = gifBaseElapsed + (CFAbsoluteTimeGetCurrent() - start)
         if elapsed >= gifMaxSeconds || gifFrames.count >= 200 {
             accepting = false
             onAutoStop?()
             return
         }
-        let ci = CIImage(cvPixelBuffer: buffer)
-        guard let cg = ciContext.createCGImage(ci, from: ci.extent) else { return }
-        gifFrames.append(GIFFrame(image: cg, timestamp: elapsed))
+        do {
+            try autoreleasepool {
+                let source = CIImage(cvPixelBuffer: buffer)
+                guard let image = ciContext.createCGImage(source, from: source.extent) else { return }
+                gifFrames.append(try gifArchive.store(image, timestamp: elapsed))
+            }
+        } catch {
+            accepting = false
+            onError?(L10n.t("GIF 暂存失败：\(error.localizedDescription)", "Could not store GIF frame: \(error.localizedDescription)"))
+            onAutoStop?()
+        }
     }
 }
 
@@ -1158,7 +1168,7 @@ final class ScreenRecorder {
                 let media = RecordedMedia(
                     payload: .gif(frames: frames, width: outputWidth, height: outputHeight),
                     sourceAppName: sourceAppName,
-                    thumbnail: thumb ?? frames.first?.image
+                    thumbnail: thumb ?? frames.first?.loadImage(maxPixelSize: 360)
                 )
                 onFinished?(media)
             } else {

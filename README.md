@@ -5,11 +5,18 @@
 </p>
 
 A **native, zero-dependency, local-first** macOS menu-bar visual productivity suite built with Swift 6, SwiftUI, AppKit, ScreenCaptureKit, Vision, AVFoundation, and SQLite3.  
-From instant area/cross-display capture to 16 non-destructive annotation tools, auto-scroll stitching, on-device OCR & translation, dual-audio demo recording with webcam PiP & click auto-zoom, floating clipboard, and Project Material Kits — all inside a **~2 MB** native macOS app.
+Capture across displays, annotate with 16 non-destructive tools, stitch scrolling screenshots, run on-device OCR and translation, record demos with webcam PiP and click auto-zoom, and organize your work in Project Material Kits.
 
-> **Official Website (EN / 中文 · Apple Silicon & Universal)**: https://maolipeng.github.io/capture-air/  
-> **Apple Silicon (M-series · v0.4.0)**: [Download DMG (2.3 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.dmg) ｜ [Download ZIP (2.0 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.zip)  
-> **Universal (Apple Silicon + Intel · v0.4.0)**: [Download Universal DMG (4.2 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.dmg) ｜ [Download Universal ZIP (4.1 MB)](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.zip) ｜ [All Releases](https://github.com/Maolipeng/capture-air/releases)
+## Download & Install
+
+**macOS 14 Sonoma or later.** Choose Apple Silicon for M-series Macs or Universal for Intel Macs. Both architectures are available on the [official download page](https://maolipeng.github.io/capture-air/#download).
+
+| v0.4.1 | LZMA DMG | ZIP |
+| --- | --- | --- |
+| Apple Silicon (M-series) | [1.66 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.dmg) | [2.02 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.zip) |
+| Universal (Apple Silicon + Intel) | [3.24 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-universal.dmg) | [4.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-universal.zip) |
+
+Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.1) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -84,7 +91,7 @@ From instant area/cross-display capture to 16 non-destructive annotation tools, 
 
 Requires Xcode or Swift 6 toolchain on macOS 14+.
 
-### Run Unit Tests (40 Core Tests)
+### Run Unit Tests
 
 ```sh
 swift test
@@ -110,7 +117,7 @@ CAPTURE_AIR_UNIVERSAL=1 ./scripts/build-app.sh
 ./scripts/build-dmg.sh
 ```
 
-Outputs both Apple Silicon (`arm64`) and Universal (`universal`) `.dmg` + `.zip` installers into `dist/`.
+Outputs LZMA-compressed DMGs (`ULMO`) and ZIP archives for Apple Silicon (`arm64`) and Universal (`universal`) into `dist/`.
 
 ---
 

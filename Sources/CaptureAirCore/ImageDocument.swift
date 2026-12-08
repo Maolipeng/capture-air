@@ -732,7 +732,7 @@ public struct SampledColor: Sendable, Equatable {
 
 /// Core editable image document decoupled from AppKit views.
 /// All coordinates are stored in source-image pixel space (top-left origin).
-public struct ImageDocument {
+public struct ImageDocument: Sendable {
     public struct State: Codable, Equatable, Sendable {
         public var cropRect: CGRect
         public var quarterTurns: Int
@@ -846,6 +846,10 @@ public struct ImageDocument {
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
     public var fullBounds: CGRect { CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height) }
+
+    public func topmostLayer(at point: CGPoint, tolerance: CGFloat) -> AnnotationLayer? {
+        state.layers.reversed().first { $0.hitTest(point, tolerance: tolerance) }
+    }
 
     public mutating func mutate(_ body: (inout State) -> Void) {
         let previous = state

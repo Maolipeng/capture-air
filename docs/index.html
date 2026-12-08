@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>拾屏 Capture Air — 2MB 原生开源 macOS 全能截图、跨屏拼接、长图与录屏合集</title>
-  <meta name="description" content="拾屏（Capture Air）是运行在 macOS 菜单栏的原生开源视觉效率合集，仅 2MB，集 16 种全能标注美化、跨屏无缝拼接、自动滚动长截图、双音轨录屏与 GIF、离线识字翻译、剪贴板浮窗与项目物料集于一体。">
+  <title>拾屏 Capture Air — 原生开源 macOS 截图、长图与录屏工具</title>
+  <meta name="description" content="拾屏（Capture Air）是原生开源 macOS 菜单栏工具，支持跨屏截图、16 种标注工具、滚动长截图、录屏与 GIF、本机 OCR 与资料库。">
   <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="./icon.png">
@@ -67,7 +67,7 @@
         <div class="hero__head">
           <div class="hero__badge">
             <span class="live-dot" aria-hidden="true"></span>
-            <span><span data-i18n="heroBadgePrefix">macOS 原生开源 · 仅 </span><strong data-arch-size="arm64">2.3 MB</strong><span data-i18n="heroBadgeSuffix"> · 支持 M 系列与 Intel</span></span>
+            <span><span data-i18n="heroBadgePrefix">macOS 原生开源 · M 系列 DMG </span><strong data-arch-size="arm64">1.66 MiB</strong><span data-i18n="heroBadgeSuffix"> · 支持 M 系列与 Intel</span></span>
           </div>
 
           <h1 class="hero__title" data-i18n="heroTitle">一个原生工具，搞定 Mac <em>全部</em> 截屏与录屏</h1>
@@ -79,11 +79,11 @@
             <div class="arch-switch" role="group" aria-label="Select Mac Architecture">
               <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
                 <span data-i18n="archArm">Apple Silicon (M 系列)</span>
-                <span class="arch-switch__tag" data-arch-size="arm64">2.3 MB</span>
+                <span class="arch-switch__tag" data-arch-size="arm64">1.66 MiB</span>
               </button>
               <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
                 <span data-i18n="archUni">通用版 (M + Intel)</span>
-                <span class="arch-switch__tag" data-arch-size="universal">4.2 MB</span>
+                <span class="arch-switch__tag" data-arch-size="universal">3.24 MiB</span>
               </button>
             </div>
 
@@ -91,14 +91,14 @@
               <a
                 class="btn btn--primary"
                 data-download-dmg
-                href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.dmg"
+                href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.dmg"
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                   <polyline points="7 10 12 15 17 10"/>
                   <line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                <span data-download-dmg-label>下载 M 系列 DMG（v0.4.0）</span>
+                <span data-download-dmg-label>下载 M 系列 DMG（v0.4.1）</span>
               </a>
               <a class="btn" href="https://github.com/Maolipeng/capture-air" target="_blank" rel="noopener" data-i18n="ctaGithub">查看 GitHub 源码</a>
             </div>
@@ -395,7 +395,7 @@
     <section class="section section--tint" id="features">
       <div class="container">
         <div class="section-head">
-          <h2 data-i18n="featHeadH2">把高频视觉效率，浓缩进 2 MB 原生应用</h2>
+          <h2 data-i18n="featHeadH2">从截图与标注，到录屏和整理交付</h2>
           <p data-i18n="featHeadP">每个工具都按 macOS 原生质感从底层打磨，响应快如系统自带，没有任何冗重弹窗与订阅套路。</p>
         </div>
 
@@ -560,8 +560,11 @@
                 <span class="spec-row__val" data-i18n="sp1V">0 次（仅主动使用 AI 时发送自选内容）</span>
               </div>
               <div class="spec-row">
-                <span class="spec-row__label" data-i18n="sp2L">安装包体积</span>
-                <span class="spec-row__val" data-i18n="sp2V">Apple Silicon 仅 2.3 MB / 通用版 4.2 MB</span>
+                <span class="spec-row__label" data-i18n="sp2L">DMG 下载大小</span>
+                <span class="spec-row__val">
+                  Apple Silicon <span data-arch-size="arm64">1.66 MiB</span> /
+                  <span data-i18n="sp2Universal">通用版</span> <span data-arch-size="universal">3.24 MiB</span>
+                </span>
               </div>
               <div class="spec-row">
                 <span class="spec-row__label" data-i18n="sp3L">识字与翻译引擎</span>
@@ -620,16 +623,16 @@
       <div class="container">
         <div class="download-box">
           <h2 data-i18n="dlH2">即刻下载拾屏，让每次截屏都顺手</h2>
-          <p data-i18n="dlP">下载 DMG 拖入「应用程序」即可使用，无需登录注册。开源软件目前采用自签名，首次打开若遇系统提示，右键选择「打开」或在「隐私与安全性」中点击仍要打开即可。</p>
+          <p data-i18n="dlP">M 系列 Mac 选 Apple Silicon 版，Intel Mac 选通用版。打开 DMG 或解压 ZIP，再将拾屏拖入「应用程序」。首次打开若被 macOS 拦截，可前往「系统设置 → 隐私与安全性」查看提示。</p>
 
           <div class="arch-switch" role="group" aria-label="Select Installer Architecture">
             <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
               <span data-i18n="archArm">Apple Silicon (M 系列)</span>
-              <span class="arch-switch__tag" data-arch-size="arm64">2.0 MB</span>
+              <span class="arch-switch__tag" data-arch-size="arm64">1.66 MiB</span>
             </button>
             <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
               <span data-i18n="archUni">通用版 (M + Intel)</span>
-              <span class="arch-switch__tag" data-arch-size="universal">3.7 MB</span>
+              <span class="arch-switch__tag" data-arch-size="universal">3.24 MiB</span>
             </button>
           </div>
 
@@ -637,15 +640,17 @@
             <a
               class="btn btn--primary"
               data-download-dmg
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.dmg"
-            ><span data-download-dmg-label>下载 M 系列 DMG（v0.4.0）</span></a>
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.dmg"
+            ><span data-download-dmg-label>下载 M 系列 DMG（v0.4.1）</span></a>
             <a
               class="btn"
               data-download-zip
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.zip"
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.zip"
               data-i18n="dlZip"
             >下载 ZIP 免挂载版</a>
           </div>
+
+          <p data-i18n="dlPackaging">v0.4.1 起默认使用 LZMA 压缩。该版的 M 系列 DMG 为 1.66 MiB，通用版为 3.24 MiB。</p>
 
           <div class="download-links">
             <span data-i18n="dlReq">系统要求：macOS 14.0 Sonoma 或更高版本</span>
@@ -747,18 +752,18 @@
 
       // Dual-Architecture Download Switcher + Live Latest Release Hydration
       var state = {
-        version: 'v0.4.0',
+        version: 'v0.4.1',
         arch: 'arm64',
         urls: {
           arm64: {
-            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.dmg',
-            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.zip',
-            size: '2.3 MB'
+            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.dmg',
+            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.zip',
+            size: '1.66 MiB'
           },
           universal: {
-            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.dmg',
-            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.zip',
-            size: '4.2 MB'
+            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-universal.dmg',
+            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-universal.zip',
+            size: '3.24 MiB'
           }
         }
       };
@@ -793,29 +798,26 @@
         });
       });
 
-      function formatMB(bytes) {
-        return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+      function formatMiB(bytes) {
+        return (bytes / (1024 * 1024)).toFixed(2) + ' MiB';
       }
 
       fetch('https://api.github.com/repos/Maolipeng/capture-air/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (rel) {
           if (!rel || !rel.tag_name || !Array.isArray(rel.assets)) return;
-          state.version = rel.tag_name;
-          rel.assets.forEach(function (a) {
-            var n = (a.name || '').toLowerCase();
-            if (n.indexOf('arm64') !== -1 && n.endsWith('.dmg')) {
-              state.urls.arm64.dmg = a.browser_download_url;
-              if (a.size) state.urls.arm64.size = formatMB(a.size);
-            } else if (n.indexOf('arm64') !== -1 && n.endsWith('.zip')) {
-              state.urls.arm64.zip = a.browser_download_url;
-            } else if (n.indexOf('universal') !== -1 && n.endsWith('.dmg')) {
-              state.urls.universal.dmg = a.browser_download_url;
-              if (a.size) state.urls.universal.size = formatMB(a.size);
-            } else if (n.indexOf('universal') !== -1 && n.endsWith('.zip')) {
-              state.urls.universal.zip = a.browser_download_url;
-            }
+          var urls = {};
+          var complete = ['arm64', 'universal'].every(function (arch) {
+            var base = 'CaptureAir-' + rel.tag_name + '-' + arch;
+            var dmg = rel.assets.find(function (asset) { return asset.name === base + '.dmg'; });
+            var zip = rel.assets.find(function (asset) { return asset.name === base + '.zip'; });
+            if (!dmg || !zip || !dmg.browser_download_url || !zip.browser_download_url || !dmg.size) return false;
+            urls[arch] = { dmg: dmg.browser_download_url, zip: zip.browser_download_url, size: formatMiB(dmg.size) };
+            return true;
           });
+          if (!complete) return;
+          state.version = rel.tag_name;
+          state.urls = urls;
           renderDownloads();
         })
         .catch(function () {});

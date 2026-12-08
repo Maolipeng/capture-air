@@ -25,13 +25,12 @@ package_current_app() {
 
         rm -f "$dmg_path" "$zip_path"
 
-        # Build compressed read-only DMG with Applications drag-to-install shortcut.
+        # Build a read-only LZMA-compressed DMG with the Applications shortcut.
         hdiutil create \
             -volname "拾屏 Capture Air" \
             -srcfolder "$staging" \
             -ov \
-            -format UDZO \
-            -imagekey zlib-level=9 \
+            -format ULMO \
             "$dmg_path" >/dev/null
 
         # Also build a Finder/GitHub-Release friendly ZIP archive preserving macOS signatures.

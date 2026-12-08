@@ -189,13 +189,44 @@ public enum VideoZoomCurve {
         clicks: [RecordedClickEvent],
         maxScale: CGFloat = 1.65
     ) -> Sample {
-        let active = clicks.filter(\.isEnabled)
-        guard !active.isEmpty, maxScale > 1.02 else {
+        Prepared(clicks: clicks).evaluate(at: time, maxScale: maxScale)
+    }
+
+    private static let zoomOut = 0.45
+
+    struct Prepared: Sendable {
+        private let clicks: [RecordedClickEvent]
+        private let longestInfluence: Double
+
+        init(clicks: [RecordedClickEvent]) {
+            self.clicks = clicks.filter(\.isEnabled).sorted { $0.timestamp < $1.timestamp }
+            longestInfluence = (self.clicks.map { max(0.3, $0.holdDuration) }.max() ?? 0) + VideoZoomCurve.zoomOut
+        }
+
+        var isEmpty: Bool { clicks.isEmpty }
+
+        func evaluate(at time: Double, maxScale: CGFloat) -> Sample {
+            var low = 0
+            var high = clicks.count
+            while low < high {
+                let mid = low + (high - low) / 2
+                if time - clicks[mid].timestamp > longestInfluence {
+                    low = mid + 1
+                } else {
+                    high = mid
+                }
+            }
+            return VideoZoomCurve.evaluate(at: time, nearbyClicks: clicks[low...], maxScale: maxScale)
+        }
+    }
+
+    private static func evaluate(
+        at time: Double, nearbyClicks: ArraySlice<RecordedClickEvent>, maxScale: CGFloat
+    ) -> Sample {
+        guard !nearbyClicks.isEmpty, maxScale > 1.02 else {
             return Sample(scale: 1.0, centerX: 0.5, centerY: 0.5)
         }
-        let sorted = active.sorted { $0.timestamp < $1.timestamp }
         let zoomIn = 0.35
-        let zoomOut = 0.45
 
         // Find active click window (either inside a click window or smoothly gliding between adjacent clicks)
         var bestWeight: Double = 0
@@ -204,11 +235,12 @@ public enum VideoZoomCurve {
         var weightedTargetScale: Double = 0
         var weightSum: Double = 0
 
-        for click in sorted {
+        for click in nearbyClicks {
             let hold = max(0.3, click.holdDuration)
             let dt = time - click.timestamp
+            if dt < -0.10 { break }
             let w: Double
-            if dt < -0.10 || dt > hold + zoomOut {
+            if dt > hold + zoomOut {
                 w = 0
             } else if dt < zoomIn - 0.10 {
                 w = easeInOut((dt + 0.10) / zoomIn)
@@ -308,7 +340,42 @@ public enum MediaExporter {
         ) else {
             throw MediaExportError.exportFailed(L10n.t("无法创建 GIF 编码器", "Unable to create GIF encoder"))
         }
+        try writeGIFFrames(
+            to: dest, count: frames.count, timestamp: { frames[$0].timestamp },
+            image: { frames[$0].image }, maxLongEdge: maxLongEdge,
+            loopCount: loopCount, defaultFrameDelay: defaultFrameDelay
+        )
+        return data as Data
+    }
 
+    public static func exportGIF(
+        frames: [GIFFrameArchive.Frame], maxLongEdge: Int, loopCount: Int, to url: URL
+    ) throws {
+        guard !frames.isEmpty else { throw MediaExportError.emptyInput }
+        let fm = FileManager.default
+        let staged = url.deletingLastPathComponent().appending(path: ".capture-air-\(UUID()).gif")
+        defer { try? fm.removeItem(at: staged) }
+        guard let destination = CGImageDestinationCreateWithURL(
+            staged as CFURL, UTType.gif.identifier as CFString, frames.count, nil
+        ) else {
+            throw MediaExportError.exportFailed(L10n.t("无法创建 GIF 编码器", "Unable to create GIF encoder"))
+        }
+        try writeGIFFrames(
+            to: destination, count: frames.count, timestamp: { frames[$0].timestamp },
+            image: { frames[$0].loadImage() }, maxLongEdge: maxLongEdge,
+            loopCount: loopCount, defaultFrameDelay: 0.1
+        )
+        if fm.fileExists(atPath: url.path) {
+            _ = try fm.replaceItemAt(url, withItemAt: staged)
+        } else {
+            try fm.moveItem(at: staged, to: url)
+        }
+    }
+
+    private static func writeGIFFrames(
+        to dest: CGImageDestination, count: Int, timestamp: (Int) -> Double,
+        image: (Int) -> CGImage?, maxLongEdge: Int, loopCount: Int, defaultFrameDelay: Double
+    ) throws {
         let fileProps: [CFString: Any] = [
             kCGImagePropertyGIFDictionary: [
                 kCGImagePropertyGIFLoopCount: loopCount
@@ -316,27 +383,26 @@ public enum MediaExporter {
         ]
         CGImageDestinationSetProperties(dest, fileProps as CFDictionary)
 
-        for (index, frame) in frames.enumerated() {
-            let delay: Double
-            if index + 1 < frames.count {
-                delay = min(max(frames[index + 1].timestamp - frame.timestamp, 0.04), 1.0)
-            } else {
-                delay = defaultFrameDelay
-            }
-            let scaled = scaleImageIfNeeded(frame.image, maxLongEdge: maxLongEdge)
-            let frameProps: [CFString: Any] = [
-                kCGImagePropertyGIFDictionary: [
-                    kCGImagePropertyGIFDelayTime: delay,
-                    kCGImagePropertyGIFUnclampedDelayTime: delay
+        for index in 0..<count {
+            try autoreleasepool {
+                guard let frame = image(index) else { throw MediaExportError.frameExtractionFailed }
+                let delay = index + 1 < count
+                    ? min(max(timestamp(index + 1) - timestamp(index), 0.04), 1.0)
+                    : defaultFrameDelay
+                let scaled = scaleImageIfNeeded(frame, maxLongEdge: maxLongEdge)
+                let frameProps: [CFString: Any] = [
+                    kCGImagePropertyGIFDictionary: [
+                        kCGImagePropertyGIFDelayTime: delay,
+                        kCGImagePropertyGIFUnclampedDelayTime: delay
+                    ]
                 ]
-            ]
-            CGImageDestinationAddImage(dest, scaled, frameProps as CFDictionary)
+                CGImageDestinationAddImage(dest, scaled, frameProps as CFDictionary)
+            }
         }
 
         guard CGImageDestinationFinalize(dest) else {
             throw MediaExportError.exportFailed(L10n.t("GIF 封装失败", "Failed to finalize GIF"))
         }
-        return data as Data
     }
 
     private static func scaleImageIfNeeded(_ image: CGImage, maxLongEdge: Int) -> CGImage {
@@ -566,8 +632,8 @@ public enum MediaExporter {
         beautifyEnabled: Bool,
         beautifyBackground: BackgroundPreset
     ) -> AVVideoComposition? {
-        let activeClicks = clicks.filter(\.isEnabled)
-        let autoZoomOn = autoZoomEnabled && !activeClicks.isEmpty
+        let zoomCurve = VideoZoomCurve.Prepared(clicks: autoZoomEnabled ? clicks : [])
+        let autoZoomOn = !zoomCurve.isEmpty
         let beautifyOn = beautifyEnabled
         guard autoZoomOn || beautifyOn else { return nil }
 
@@ -596,7 +662,7 @@ public enum MediaExporter {
 
             if autoZoomOn {
                 let t = CMTimeGetSeconds(request.compositionTime)
-                let sample = VideoZoomCurve.evaluate(at: t, clicks: activeClicks, maxScale: zoomScale)
+                let sample = zoomCurve.evaluate(at: t, maxScale: zoomScale)
                 if sample.scale > 1.005 {
                     let s = sample.scale
                     // CoreImage origin is bottom-left; recorded clicks are top-left normalized.
@@ -719,7 +785,8 @@ public enum MediaExporter {
     public static func extractCrispFrame(
         from videoURL: URL,
         around timeSeconds: Double,
-        spreadSeconds: Double = 0.15
+        spreadSeconds: Double = 0.15,
+        maximumSize: CGSize = .zero
     ) async throws -> CGImage {
         let asset = AVURLAsset(url: videoURL)
         let duration = try await asset.load(.duration)
@@ -727,6 +794,7 @@ public enum MediaExporter {
 
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = maximumSize
         generator.requestedTimeToleranceBefore = CMTime(seconds: 0.05, preferredTimescale: 600)
         generator.requestedTimeToleranceAfter = CMTime(seconds: 0.05, preferredTimescale: 600)
 
@@ -734,6 +802,7 @@ public enum MediaExporter {
         var best: (image: CGImage, sharpness: Double)?
 
         for offset in offsets {
+            try Task.checkCancellation()
             let t = min(max(0, timeSeconds + offset), maxSec)
             let cm = CMTime(seconds: t, preferredTimescale: 600)
             if let img = try? await generator.image(at: cm).image {
@@ -743,6 +812,7 @@ public enum MediaExporter {
                 }
             }
         }
+        try Task.checkCancellation()
         guard let winner = best?.image else { throw MediaExportError.frameExtractionFailed }
         return winner
     }
@@ -778,27 +848,55 @@ public enum MediaExporter {
         to directoryURL: URL
     ) throws -> URL {
         guard !steps.isEmpty else { throw MediaExportError.emptyInput }
-        let fm = FileManager.default
-        if !fm.fileExists(atPath: directoryURL.path) {
-            try fm.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        var writer = try StepGuideWriter(title: title, directory: directoryURL)
+        for (index, item) in steps.enumerated() {
+            try writer.append(item.marker, image: item.image, number: index + 1)
+        }
+        return try writer.finish()
+    }
+
+    public static func exportStepGuide(
+        title: String, markers: [StepMarker], videoURL: URL, to directoryURL: URL
+    ) async throws -> URL {
+        guard !markers.isEmpty else { throw MediaExportError.emptyInput }
+        var writer: StepGuideWriter?
+        var written = 0
+        for marker in markers {
+            try Task.checkCancellation()
+            let image = try? await extractCrispFrame(from: videoURL, around: marker.effectiveTimeSeconds)
+            try Task.checkCancellation()
+            guard let image else { continue }
+            if writer == nil { writer = try StepGuideWriter(title: title, directory: directoryURL) }
+            written += 1
+            try writer?.append(marker, image: image, number: written)
+        }
+        guard let writer else { throw MediaExportError.frameExtractionFailed }
+        return try writer.finish()
+    }
+
+    private struct StepGuideWriter {
+        let directory: URL
+        var md: [String]
+
+        init(title: String, directory: URL) throws {
+            self.directory = directory
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let heading = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            md = ["# \(heading.isEmpty ? L10n.t("操作步骤稿", "Step-by-Step Guide") : heading)", ""]
         }
 
-        let heading = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        var md: [String] = ["# \(heading.isEmpty ? L10n.t("操作步骤稿", "Step-by-Step Guide") : heading)", ""]
-
-        for (index, item) in steps.enumerated() {
-            let num = index + 1
+        mutating func append(_ marker: StepMarker, image: CGImage, number num: Int) throws {
             let imgName = String(format: "step-%02d.png", num)
-            let imgURL = directoryURL.appending(path: imgName)
-            let png = try ImageDocument.pngData(item.image)
+            let imgURL = directory.appending(path: imgName)
+            let png = try ImageDocument.pngData(image)
             try png.write(to: imgURL, options: .atomic)
 
-            let stepTitle = item.marker.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let timeStr = formatShortTime(item.marker.effectiveTimeSeconds)
+            let stepTitle = marker.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let timeStr = MediaExporter.formatShortTime(marker.effectiveTimeSeconds)
             let fallbackStep = L10n.t("步骤 \(num)", "Step \(num)")
             md.append(L10n.t("## \(num). \(stepTitle.isEmpty ? fallbackStep : stepTitle)（\(timeStr)）", "## \(num). \(stepTitle.isEmpty ? fallbackStep : stepTitle) (\(timeStr))"))
             md.append("")
-            let note = item.marker.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let note = marker.note.trimmingCharacters(in: .whitespacesAndNewlines)
             if !note.isEmpty {
                 md.append(note)
                 md.append("")
@@ -807,9 +905,11 @@ public enum MediaExporter {
             md.append("")
         }
 
-        let mdURL = directoryURL.appending(path: "steps.md")
-        try Data(md.joined(separator: "\n").utf8).write(to: mdURL, options: .atomic)
-        return mdURL
+        func finish() throws -> URL {
+            let mdURL = directory.appending(path: "steps.md")
+            try Data(md.joined(separator: "\n").utf8).write(to: mdURL, options: .atomic)
+            return mdURL
+        }
     }
 
     public static func formatSRT(_ segments: [TranscriptSegment]) -> String {

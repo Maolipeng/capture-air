@@ -335,6 +335,7 @@ public final class LibraryStore: @unchecked Sendable {
             if fm.fileExists(atPath: finalJSON.path) { try? fm.removeItem(at: finalJSON) }
             try fm.moveItem(at: stagedPNG, to: finalPNG)
             try fm.moveItem(at: stagedJSON, to: finalJSON)
+            updateAuxiliarySize(for: assetID)
         } catch {
             try? fm.removeItem(at: stagedPNG)
             try? fm.removeItem(at: stagedJSON)
@@ -385,9 +386,11 @@ public final class LibraryStore: @unchecked Sendable {
         title: String,
         sourceApp: String?,
         ocrText: String? = nil,
-        policy: RetentionPolicy = RetentionPolicy()
+        policy: RetentionPolicy = RetentionPolicy(),
+        encodedPNG: Data? = nil,
+        pruneAfterWrite: Bool = true
     ) throws -> LibraryAsset {
-        let png = try ImageDocument.pngData(image)
+        let png = try encodedPNG ?? ImageDocument.pngData(image)
         let id = UUID()
         let fileName = "\(id.uuidString).png"
         let staged = stagingDirectory.appending(path: fileName)
@@ -401,7 +404,7 @@ public final class LibraryStore: @unchecked Sendable {
             throw LibraryStoreError.fileWriteFailed(error.localizedDescription)
         }
 
-        // Write compact cached thumbnail asynchronously/best-effort.
+        // Generate the compact thumbnail on the caller's archive queue.
         writeThumbnail(from: image, assetID: id)
 
         let asset = LibraryAsset(
@@ -445,7 +448,8 @@ public final class LibraryStore: @unchecked Sendable {
             }
         }
 
-        pruneHistory(policy: policy)
+        updateAuxiliarySize(for: id)
+        if pruneAfterWrite { pruneHistory(policy: policy) }
         return asset
     }
 
@@ -519,6 +523,7 @@ public final class LibraryStore: @unchecked Sendable {
             }
         }
 
+        updateAuxiliarySize(for: id)
         pruneHistory(policy: policy)
         return asset
     }
@@ -654,7 +659,7 @@ public final class LibraryStore: @unchecked Sendable {
         defer { lock.unlock() }
         let cutoff = now.addingTimeInterval(-Double(policy.historyMaxAgeDays) * 86_400).timeIntervalSince1970
         let sql = """
-            SELECT id, file_name, byte_size, created_at FROM assets
+            SELECT id, file_name, byte_size + MAX(0, auxiliary_byte_size), created_at FROM assets
             WHERE id NOT IN (SELECT asset_id FROM stash_items WHERE asset_id IS NOT NULL)
               AND id NOT IN (SELECT asset_id FROM project_kit_items WHERE asset_id IS NOT NULL)
             ORDER BY created_at DESC;
@@ -1386,7 +1391,9 @@ public final class LibraryStore: @unchecked Sendable {
     public func storageStats() -> StorageStats {
         lock.lock()
         defer { lock.unlock() }
-        let (hCount, hBytes) = queryCountAndBytesLocked("SELECT COUNT(*), IFNULL(SUM(byte_size), 0) FROM assets;")
+        let (hCount, hBytes) = queryCountAndBytesLocked(
+            "SELECT COUNT(*), IFNULL(SUM(byte_size + MAX(0, auxiliary_byte_size)), 0) FROM assets;"
+        )
         let (cCount, cBytes) = queryCountAndBytesLocked("SELECT COUNT(*), IFNULL(SUM(byte_size), 0) FROM clipboard_items;")
         let (sCount, _) = queryCountAndBytesLocked("SELECT COUNT(*), 0 FROM stash_items;")
         return StorageStats(historyCount: hCount, historyBytes: hBytes, clipboardCount: cCount, clipboardBytes: cBytes, stashCount: sCount)
@@ -1395,10 +1402,43 @@ public final class LibraryStore: @unchecked Sendable {
     /// Cleans up leftover staging files on startup.
     public func reconcileStorage() {
         let fm = FileManager.default
-        if let leftovers = try? fm.contentsOfDirectory(at: stagingDirectory, includingPropertiesForKeys: nil) {
+        let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
+        if let leftovers = try? fm.contentsOfDirectory(at: stagingDirectory, includingPropertiesForKeys: [.contentModificationDateKey]) {
             for url in leftovers {
-                try? fm.removeItem(at: url)
+                if let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                   modified < cutoff {
+                    try? fm.removeItem(at: url)
+                }
             }
+        }
+        let unmeasured = withLock {
+            let sql = "SELECT id FROM assets WHERE auxiliary_byte_size < 0;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [UUID]() }
+            defer { sqlite3_finalize(stmt) }
+            var ids: [UUID] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let text = columnText(stmt, 0), let id = UUID(uuidString: text) { ids.append(id) }
+            }
+            return ids
+        }
+        for id in unmeasured { updateAuxiliarySize(for: id, onlyIfUnmeasured: true) }
+    }
+
+    private func updateAuxiliarySize(for id: UUID, onlyIfUnmeasured: Bool = false) {
+        let urls = [thumbnailURL(for: id), editableImageURL(for: id), editableStateURL(for: id)]
+        let bytes = urls.reduce(Int64(0)) { total, url in
+            total + Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        withLock {
+            let sql = "UPDATE assets SET auxiliary_byte_size = ? WHERE id = ?"
+                + (onlyIfUnmeasured ? " AND auxiliary_byte_size < 0;" : ";")
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, bytes)
+            bindText(stmt, 2, id.uuidString)
+            _ = sqlite3_step(stmt)
         }
     }
 
@@ -1427,6 +1467,7 @@ public final class LibraryStore: @unchecked Sendable {
                     height INTEGER NOT NULL,
                     duration_seconds REAL NOT NULL DEFAULT 0,
                     byte_size INTEGER NOT NULL,
+                    auxiliary_byte_size INTEGER NOT NULL DEFAULT -1,
                     source_app TEXT,
                     ocr_text TEXT,
                     created_at REAL NOT NULL
@@ -1458,6 +1499,7 @@ public final class LibraryStore: @unchecked Sendable {
                 CREATE INDEX IF NOT EXISTS idx_stash_order ON stash_items(sort_order DESC);
             """)
             // Safe incremental migration for pre-existing databases without is_pinned column.
+            _ = try? executeLocked("ALTER TABLE assets ADD COLUMN auxiliary_byte_size INTEGER NOT NULL DEFAULT -1;")
             _ = try? executeLocked("ALTER TABLE clipboard_items ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;")
             _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_clipboard_pinned_created ON clipboard_items(is_pinned DESC, created_at DESC);")
             _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_assets_kind_created ON assets(kind, created_at DESC);")

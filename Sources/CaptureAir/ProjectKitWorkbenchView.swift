@@ -548,18 +548,8 @@ private struct ProjectKitItemRow: View {
 
             // Thumbnail
             ZStack(alignment: .bottomTrailing) {
-                if let nsImg = vm.loadThumbnail(for: item.asset) {
-                    Image(nsImage: nsImg)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.06))
-                        .overlay {
-                            Image(systemName: item.isVideo ? "video.fill" : "doc.fill")
-                                .font(.title3)
-                                .foregroundStyle(.secondary)
-                        }
+                LibraryThumbnail(id: item.asset.id, placeholder: item.isVideo ? "video.fill" : "doc.fill") {
+                    await vm.loadThumbnail(for: item.asset)
                 }
                 if item.isVideo {
                     Text(MediaExporter.formatShortTime(item.asset.durationSeconds))

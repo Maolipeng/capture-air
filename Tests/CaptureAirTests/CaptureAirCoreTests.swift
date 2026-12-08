@@ -396,6 +396,25 @@ final class CaptureAirCoreTests: XCTestCase {
         let firstFrame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
         XCTAssertEqual(firstFrame.width, 640)
         XCTAssertEqual(firstFrame.height, 320)
+
+        var storedFrames: [GIFFrameArchive.Frame]
+        weak var retainedArchive: GIFFrameArchive?
+        do {
+            let archive = try GIFFrameArchive()
+            retainedArchive = archive
+            storedFrames = try [archive.store(f1.image, timestamp: f1.timestamp), archive.store(f2.image, timestamp: f2.timestamp)]
+        }
+        XCTAssertNotNil(retainedArchive)
+        XCTAssertEqual(storedFrames[0].loadImage(maxPixelSize: 120)?.width, 120)
+        let output = FileManager.default.temporaryDirectory.appending(path: "capture-air-test-\(UUID()).gif")
+        defer { try? FileManager.default.removeItem(at: output) }
+        try MediaExporter.exportGIF(frames: storedFrames, maxLongEdge: 480, loopCount: 0, to: output)
+        try MediaExporter.exportGIF(frames: storedFrames, maxLongEdge: 640, loopCount: 0, to: output)
+        let fileSource = try XCTUnwrap(CGImageSourceCreateWithURL(output as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetCount(fileSource), 2)
+        XCTAssertEqual(CGImageSourceCreateImageAtIndex(fileSource, 0, nil)?.width, 640)
+        storedFrames.removeAll()
+        XCTAssertNil(retainedArchive)
     }
 
     func testStepGuideExportAndSubtitleFormatters() throws {
@@ -1278,6 +1297,18 @@ final class CaptureAirCoreTests: XCTestCase {
         XCTAssertEqual(writer.status, .completed)
 
         let asset = AVURLAsset(url: srcURL)
+        let preview = try await MediaExporter.extractCrispFrame(
+            from: srcURL, around: 0.13, maximumSize: CGSize(width: 80, height: 80)
+        )
+        XCTAssertEqual(preview.width, 80)
+        let guideFolder = tmpDir.appending(path: "steps", directoryHint: .isDirectory)
+        let guide = try await MediaExporter.exportStepGuide(
+            title: "Demo", markers: [StepMarker(timelineSeconds: 0.13, title: "First step")],
+            videoURL: srcURL, to: guideFolder
+        )
+        XCTAssertTrue(try String(contentsOf: guide, encoding: .utf8).contains("First step"))
+        let guideSource = try XCTUnwrap(CGImageSourceCreateWithURL(guideFolder.appending(path: "step-01.png") as CFURL, nil))
+        XCTAssertEqual(CGImageSourceCreateImageAtIndex(guideSource, 0, nil)?.width, 320)
         let disabled = MediaExporter.makeDemoVideoComposition(
             for: asset,
             naturalSize: CGSize(width: 320, height: 240),
@@ -1367,8 +1398,14 @@ final class CaptureAirCoreTests: XCTestCase {
             XCTFail("Expected arrow layer to survive non-destructive reload")
         }
 
-        // Deleting asset must also remove sidecar editable files.
-        try store.deleteAsset(id: asset.id, forceRemoveFromStash: true)
+        let attachments = [store.thumbnailURL(for: asset.id), store.editableImageURL(for: asset.id), store.editableStateURL(for: asset.id)]
+        let attachmentBytes = try attachments.reduce(Int64(0)) { total, url in
+            try total + Int64(XCTUnwrap(url.resourceValues(forKeys: [.fileSizeKey]).fileSize))
+        }
+        XCTAssertGreaterThan(attachmentBytes, 0)
+        XCTAssertEqual(store.storageStats().historyBytes, asset.byteSize + attachmentBytes)
+        store.pruneHistory(policy: RetentionPolicy(historyMaxBytes: asset.byteSize))
+        XCTAssertEqual(store.storageStats().historyCount, 0)
         XCTAssertFalse(store.hasEditableDocument(forAssetID: asset.id))
     }
 

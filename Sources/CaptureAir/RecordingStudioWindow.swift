@@ -74,7 +74,8 @@ final class MP4StudioModel {
     var beautifyEnabled: Bool = false
     var beautifyBackground: BackgroundPreset = .ocean
     var markers: [StepMarker]
-    var stepImages: [UUID: CGImage] = [:]
+    private(set) var stepImages: [UUID: CGImage] = [:]
+    private(set) var unavailableStepImages: Set<UUID> = []
     var guideTitle: String = L10n.t("操作步骤说明", "Step-by-Step Guide")
     var statusMessage: String?
     var isWorking = false
@@ -82,6 +83,9 @@ final class MP4StudioModel {
     @ObservationIgnored private var timeObserverToken: Any?
     @ObservationIgnored private var lastSkippedCutEnd: Double = -1
     @ObservationIgnored private var resolvedVideoSize: CGSize?
+    @ObservationIgnored private var previewedStepTimes: [UUID: Double] = [:]
+    @ObservationIgnored private var pendingStepPreviews: [StepMarker] = []
+    @ObservationIgnored private var stepPreviewTask: Task<Void, Never>?
 
     init(
         url: URL, duration: Double, width: Int, height: Int,
@@ -103,7 +107,6 @@ final class MP4StudioModel {
 
         installPlaybackObserver()
         preloadVideoNaturalSize()
-        refreshAllMarkerFrames()
     }
 
     private func preloadVideoNaturalSize() {
@@ -332,36 +335,52 @@ final class MP4StudioModel {
         let marker = StepMarker(timelineSeconds: t, title: L10n.t("步骤 \(markers.count + 1)", "Step \(markers.count + 1)"))
         markers.append(marker)
         markers.sort { $0.timelineSeconds < $1.timelineSeconds }
-        extractFrame(for: marker)
     }
 
     func updateFrameOffset(markerID: UUID, offset: Double) {
         guard let idx = markers.firstIndex(where: { $0.id == markerID }) else { return }
         markers[idx].frameOffsetSeconds = offset
-        extractFrame(for: markers[idx])
     }
 
     func removeMarker(id: UUID) {
         markers.removeAll { $0.id == id }
         stepImages.removeValue(forKey: id)
+        unavailableStepImages.remove(id)
+        pendingStepPreviews.removeAll { $0.id == id }
+        previewedStepTimes.removeValue(forKey: id)
     }
 
-    func refreshAllMarkerFrames() {
-        for marker in markers {
-            extractFrame(for: marker)
-        }
+    func cancelStepPreviews() {
+        stepPreviewTask?.cancel()
+        stepPreviewTask = nil
+        pendingStepPreviews.removeAll()
+        previewedStepTimes.removeAll()
+        stepImages.removeAll()
+        unavailableStepImages.removeAll()
     }
 
-    private func extractFrame(for marker: StepMarker) {
-        let url = sourceURL
-        let targetTime = marker.effectiveTimeSeconds
-        let id = marker.id
-        Task {
-            if let img = try? await MediaExporter.extractCrispFrame(from: url, around: targetTime) {
-                await MainActor.run { [weak self] in
-                    self?.stepImages[id] = img
+    func requestStepPreview(for marker: StepMarker) {
+        guard previewedStepTimes[marker.id] != marker.effectiveTimeSeconds else { return }
+        pendingStepPreviews.removeAll { $0.id == marker.id }
+        pendingStepPreviews.append(marker)
+        unavailableStepImages.remove(marker.id)
+        guard stepPreviewTask == nil else { return }
+        stepPreviewTask = Task { [weak self] in
+            while let model = self, !model.pendingStepPreviews.isEmpty, !Task.isCancelled {
+                let next = model.pendingStepPreviews.removeFirst()
+                let time = next.effectiveTimeSeconds
+                let image = try? await MediaExporter.extractCrispFrame(
+                    from: model.sourceURL, around: time, maximumSize: CGSize(width: 360, height: 224)
+                )
+                guard !Task.isCancelled else { return }
+                if model.markers.first(where: { $0.id == next.id })?.effectiveTimeSeconds == time {
+                    model.previewedStepTimes[next.id] = time
+                    model.stepImages[next.id] = image
+                    if image == nil { model.unavailableStepImages.insert(next.id) }
                 }
             }
+            guard !Task.isCancelled else { return }
+            self?.stepPreviewTask = nil
         }
     }
 
@@ -475,25 +494,27 @@ final class MP4StudioModel {
     }
 
     func exportStepGuideFolder() {
-        let pairs: [(StepMarker, CGImage)] = markers.compactMap { m in
-            guard let img = stepImages[m.id] else { return nil }
-            return (m, img)
-        }
-        guard !pairs.isEmpty else {
-            statusMessage = L10n.t("请先至少添加一个带画面的步骤标记。", "Add at least one step marker with a frame first.")
-            return
-        }
+        guard !markers.isEmpty, !isWorking else { return }
         let panel = NSSavePanel()
         panel.title = L10n.t("导出图文步骤稿文件夹", "Export Step Guide Folder")
         panel.nameFieldStringValue = ImageDocument.formatFilename(template: L10n.t("图文步骤-{date}-{time}", "StepGuide-{date}-{time}"))
         panel.canCreateDirectories = true
         AirTheme.presentDialog(panel) { [weak self] res in
             guard let self, res == .OK, let dir = panel.url else { return }
-            do {
-                let mdURL = try MediaExporter.exportStepGuide(title: self.guideTitle, steps: pairs, to: dir)
-                self.statusMessage = L10n.t("已导出图文步骤稿：\(mdURL.lastPathComponent)", "Exported step guide: \(mdURL.lastPathComponent)")
-            } catch {
-                self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
+            let markers = self.markers
+            let title = self.guideTitle
+            self.isWorking = true
+            self.statusMessage = L10n.t("正在提取并导出步骤画面…", "Extracting and exporting step frames…")
+            Task {
+                defer { self.isWorking = false }
+                do {
+                    let mdURL = try await MediaExporter.exportStepGuide(
+                        title: title, markers: markers, videoURL: self.sourceURL, to: dir
+                    )
+                    self.statusMessage = L10n.t("已导出图文步骤稿：\(mdURL.lastPathComponent)", "Exported step guide: \(mdURL.lastPathComponent)")
+                } catch {
+                    self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
+                }
             }
         }
     }
@@ -909,7 +930,7 @@ private struct MP4StudioView: View {
                     model.exportStepGuideFolder()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.markers.isEmpty)
+                .disabled(model.markers.isEmpty || model.isWorking)
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
@@ -931,6 +952,10 @@ private struct MP4StudioView: View {
                                     .frame(width: 180, height: 112)
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
                                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.12)))
+                            } else if model.unavailableStepImages.contains(marker.id) {
+                                Image(systemName: "photo")
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 180, height: 112)
                             } else {
                                 ProgressView()
                                     .frame(width: 180, height: 112)
@@ -965,10 +990,14 @@ private struct MP4StudioView: View {
                             }
                         }
                         .padding(.vertical, 6)
+                        .task(id: marker.effectiveTimeSeconds) {
+                            model.requestStepPreview(for: marker)
+                        }
                     }
                 }
             }
         }
+        .onDisappear { model.cancelStepPreviews() }
     }
 }
 
@@ -998,7 +1027,7 @@ private struct NativeVideoPlayerView: NSViewRepresentable {
 @MainActor
 @Observable
 final class GIFStudioModel {
-    let frames: [GIFFrame]
+    let frames: [GIFFrameArchive.Frame]
     let width: Int
     let height: Int
 
@@ -1010,23 +1039,35 @@ final class GIFStudioModel {
     var statusMessage: String?
     var isExporting = false
 
-    init(frames: [GIFFrame], width: Int, height: Int) {
+    private(set) var currentPreviewFrame: CGImage?
+
+    init(frames: [GIFFrameArchive.Frame], width: Int, height: Int) {
         self.frames = frames
         self.width = width
         self.height = height
         self.endIndex = max(0, frames.count - 1)
     }
 
-    var selectedFrames: [GIFFrame] {
+    var selectedFrames: [GIFFrameArchive.Frame] {
         guard !frames.isEmpty else { return [] }
         let lo = min(max(0, startIndex), frames.count - 1)
         let hi = min(max(lo, endIndex), frames.count - 1)
         return Array(frames[lo...hi])
     }
 
-    var currentPreviewFrame: CGImage? {
-        guard !frames.isEmpty else { return nil }
-        return frames[min(max(0, previewIndex), frames.count - 1)].image
+    func loadPreview() async {
+        guard !frames.isEmpty else { return }
+        let frame = frames[min(max(0, previewIndex), frames.count - 1)]
+        do {
+            try await Task.sleep(for: .milliseconds(35))
+            let image = await Task.detached(priority: .userInitiated) {
+                frame.loadImage(maxPixelSize: 720)
+            }.value
+            guard !Task.isCancelled else { return }
+            currentPreviewFrame = image
+        } catch {
+            return
+        }
     }
 
     func copyGIFToClipboard() {
@@ -1037,11 +1078,11 @@ final class GIFStudioModel {
         let maxEdge = maxLongEdge
         let loop = loopForever ? 0 : 1
         let fileName = ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}")) + ".gif"
-        let tempURL = FileManager.default.temporaryDirectory.appending(path: fileName)
+        let tempURL = FileManager.default.temporaryDirectory.appending(path: "\(UUID())-\(fileName)")
         Task.detached(priority: .userInitiated) {
             do {
-                let data = try MediaExporter.encodeGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loop)
-                try data.write(to: tempURL, options: .atomic)
+                try MediaExporter.exportGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loop, to: tempURL)
+                let data = try Data(contentsOf: tempURL, options: .mappedIfSafe)
                 let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
                 await MainActor.run {
                     let pb = NSPasteboard.general
@@ -1053,6 +1094,7 @@ final class GIFStudioModel {
                     self.statusMessage = L10n.t("已复制 GIF（\(sizeStr)），可直接 ⌘V 发送", "Copied GIF (\(sizeStr)). Paste with ⌘V.")
                 }
             } catch {
+                try? FileManager.default.removeItem(at: tempURL)
                 await MainActor.run {
                     self.isExporting = false
                     self.statusMessage = L10n.t("复制失败：\(error.localizedDescription)", "Copy failed: \(error.localizedDescription)")
@@ -1076,9 +1118,9 @@ final class GIFStudioModel {
             let loop = self.loopForever ? 0 : 1
             Task.detached(priority: .userInitiated) {
                 do {
-                    let data = try MediaExporter.encodeGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loop)
-                    try data.write(to: url, options: .atomic)
-                    let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
+                    try MediaExporter.exportGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loop, to: url)
+                    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
                     await MainActor.run {
                         self.isExporting = false
                         self.statusMessage = L10n.t("已导出 \(url.lastPathComponent)（\(sizeStr)）", "Exported \(url.lastPathComponent) (\(sizeStr))")
@@ -1164,5 +1206,6 @@ private struct GIFStudioView: View {
         }
         .padding(16)
         .frame(minWidth: 680, minHeight: 480)
+        .task(id: model.previewIndex) { await model.loadPreview() }
     }
 }

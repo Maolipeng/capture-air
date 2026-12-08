@@ -17,6 +17,7 @@ final class CaptureAirDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         controller.desktopIcons.restoreImmediatelyOnTerminate()
         controller.shortcuts.stop()
+        controller.flushScreenshotArchive()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {

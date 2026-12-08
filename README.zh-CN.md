@@ -7,9 +7,16 @@
 运行在 macOS 菜单栏的**原生、零第三方依赖、本地优先**全能截图与屏幕效率工具。  
 基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「非破坏性标注美化、OCR/脱敏、长截图、资料库管理、轻演示录屏、实时镜像与 AI 交付」的完整桌面工作流，完整支持**简体中文与英文双语**（跟随系统并支持应用内切换）。
 
-> **官网下载页（中 / EN · 可选 M 系列专用 / 通用版）**：https://maolipeng.github.io/capture-air/  
-> **Apple Silicon（M 系列专用 · v0.4.0）**：[下载 DMG（2.3 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.dmg) ｜ [下载 ZIP（2.0 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-arm64.zip)  
-> **Universal（Apple Silicon + Intel 通用版 · v0.4.0）**：[下载通用 DMG（4.2 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.dmg) ｜ [下载通用 ZIP（4.1 MB）](https://github.com/Maolipeng/capture-air/releases/download/v0.4.0/CaptureAir-v0.4.0-universal.zip) ｜ [全部 Release 版本](https://github.com/Maolipeng/capture-air/releases)
+## 下载与安装
+
+**需要 macOS 14 Sonoma 或更高版本。** M 系列 Mac 请选择 Apple Silicon 版，Intel Mac 请选择通用版。两个版本也可从[官网下载页](https://maolipeng.github.io/capture-air/#download)获取。
+
+| v0.4.1 | LZMA DMG | ZIP |
+| --- | --- | --- |
+| Apple Silicon（M 系列） | [1.66 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.dmg) | [2.02 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-arm64.zip) |
+| 通用版（Apple Silicon + Intel） | [3.24 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-universal.dmg) | [4.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/CaptureAir-v0.4.1-universal.zip) |
+
+打开 DMG 或解压 ZIP，再将拾屏拖到「应用程序」。[版本说明](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.1) · [SHA-256 校验和](https://github.com/Maolipeng/capture-air/releases/download/v0.4.1/SHA256SUMS.txt) · [全部版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -79,7 +86,7 @@
 需要支持 Swift 6 的 Xcode 或 Swift 工具链（macOS 14+）。
 
 ```sh
-# 运行 40 项核心单元测试
+# 运行核心单元测试
 swift test
 
 # 构建并自动证书签名 dist/拾屏.app（含 zh-Hans / en 双语资源）
@@ -88,8 +95,10 @@ swift test
 # 构建 Apple Silicon + Intel 通用二进制
 CAPTURE_AIR_UNIVERSAL=1 ./scripts/build-app.sh
 
-# 打包双架构 DMG + ZIP 安装包
+# 打包双架构 LZMA DMG 与 ZIP 安装包
 ./scripts/build-dmg.sh
 ```
+
+打包产物位于 `dist/`。DMG 使用 `ULMO` 格式。
 
 > **开源协议**：MIT License，详见 [LICENSE](./LICENSE)。
