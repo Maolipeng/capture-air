@@ -73,12 +73,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var dragPoints: [CGPoint] = []
     private var movingLayerOrig: AnnotationLayer?
     private var resizingLayerHandle: AnnotationLayer.ControlHandle?
-    private var textField: NSTextField?
-    private var textPixelOrigin: CGPoint?
-    private var editingTextLayerID: UUID?
-    private var editingTextLayerIsCallout = false
-    private var editingTextLayerFontSize: CGFloat?
-    private var editingTextLayerColor: AnnotationColor?
+    private let textEditor = AnnotationTextEditor()
     private var cachedComposite: CGImage?
     private var cachedOriginal: CGImage?
     private var cachedVersion: Int = -1
@@ -556,8 +551,8 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let hitLayer = model.document.topmostLayer(at: px, tolerance: hitTolerance)
 
         // Double-click any existing text / callout layer to re-edit in place in ANY tool!
-        if event.clickCount == 2, let hitLayer, isEditableTextLayer(hitLayer) {
-            beginEditingExistingTextLayer(hitLayer)
+        if event.clickCount == 2, let hitLayer, let text = AnnotationTextEditor.ExistingText(hitLayer) {
+            beginEditingExistingTextLayer(text)
             return
         }
 
@@ -645,49 +640,13 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             return
         }
 
-        let shiftHeld = event.modifierFlags.contains(.shift)
-        let rect: CGRect = {
-            if shiftHeld && (model.tool == .rectangle || model.tool == .ellipse) {
-                let dx = end.x - start.x
-                let dy = end.y - start.y
-                let side = max(abs(dx), abs(dy))
-                let target = CGPoint(x: start.x + (dx >= 0 ? side : -side), y: start.y + (dy >= 0 ? side : -side))
-                return CGRect(spanning: start, target)
-            }
-            return CGRect(spanning: start, end)
-        }()
-        let snappedEnd: CGPoint = {
-            guard shiftHeld && (model.tool == .line || model.tool == .arrow) else { return end }
-            let dx = end.x - start.x
-            let dy = end.y - start.y
-            let dist = hypot(dx, dy)
-            let angle = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4)
-            return CGPoint(x: start.x + cos(angle) * dist, y: start.y + sin(angle) * dist)
-        }()
+        if model.tool == .brush || model.tool == .highlighter { dragPoints.append(end) }
         let sw = model.stroke.points * model.document.sourceScale
-        let shape: AnnotationLayer.Shape?
-        switch model.tool {
-        case .arrow: shape = hypot(snappedEnd.x - start.x, snappedEnd.y - start.y) >= 6 ? .arrow(start: start, tip: snappedEnd) : nil
-        case .line: shape = hypot(snappedEnd.x - start.x, snappedEnd.y - start.y) >= 6 ? .line(start: start, end: snappedEnd) : nil
-        case .rectangle: shape = rect.width >= 4 && rect.height >= 4 ? .rectangle(rect) : nil
-        case .ellipse: shape = rect.width >= 4 && rect.height >= 4 ? .ellipse(rect) : nil
-        case .spotlight: shape = rect.width >= 8 && rect.height >= 8 ? .spotlight(rect) : nil
-        case .loupe:
-            let radius = hypot(end.x - start.x, end.y - start.y)
-            shape = radius >= 18 * model.document.sourceScale
-                ? .loupe(center: start, radius: radius, magnification: 2.0) : nil
-        case .solidRedact: shape = rect.width >= 4 && rect.height >= 4 ? .solidRedact(rect) : nil
-        case .blur: shape = rect.width >= 4 && rect.height >= 4 ? .blur(rect: rect, radius: max(10, 9 * model.document.sourceScale)) : nil
-        case .mosaic: shape = rect.width >= 4 && rect.height >= 4 ? .mosaic(rect: rect, blockSize: max(12, 11 * model.document.sourceScale)) : nil
-        case .brush:
-            dragPoints.append(end)
-            shape = dragPoints.count >= 2 ? .brush(dragPoints) : nil
-        case .highlighter:
-            dragPoints.append(end)
-            shape = dragPoints.count >= 2 ? .highlighter(dragPoints) : nil
-        default:
-            shape = nil
-        }
+        let shape = AnnotationDrag.shape(
+            for: model.tool, startPixel: start, endPixel: end,
+            points: dragPoints, shiftHeld: event.modifierFlags.contains(.shift),
+            sourceScale: model.document.sourceScale
+        )
         previewLayer = shape.map { AnnotationLayer(shape: $0, color: model.color, strokeWidth: sw) }
         needsDisplay = true
     }
@@ -715,7 +674,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 49 && textField == nil { // Space to pan
+        if event.keyCode == 49 && !textEditor.isEditing { // Space to pan
             if !isSpaceHeld {
                 isSpaceHeld = true
                 NSCursor.openHand.set()
@@ -735,7 +694,7 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
             syncWithModel()
             return
         }
-        if textField == nil, [123, 124, 125, 126].contains(event.keyCode),
+        if !textEditor.isEditing, [123, 124, 125, 126].contains(event.keyCode),
            let selID = model.selectedLayerID,
            let layer = model.document.state.layers.first(where: { $0.id == selID }) {
             let step: CGFloat = (event.modifierFlags.contains(.shift) ? 10 : 1) * model.document.sourceScale
@@ -757,130 +716,37 @@ private final class EditorDocumentView: NSView, NSTextFieldDelegate {
         super.keyUp(with: event)
     }
 
-    private func isEditableTextLayer(_ layer: AnnotationLayer) -> Bool {
-        switch layer.shape {
-        case .text, .callout: return true
-        default: return false
-        }
+    private func beginEditingExistingTextLayer(_ text: AnnotationTextEditor.ExistingText) {
+        model.selectedLayerID = text.id
+        model.color = text.color
+        let viewOrigin = toViewRect(CGRect(origin: text.origin, size: .zero)).origin
+        beginText(at: viewOrigin, pixelOrigin: text.origin, existing: text)
     }
 
-    private func beginEditingExistingTextLayer(_ layer: AnnotationLayer) {
-        let initialText: String
-        let origin: CGPoint
-        let fontSize: CGFloat
-        let isCallout: Bool
-        switch layer.shape {
-        case .text(let content, let o, let fs):
-            initialText = content; origin = o; fontSize = fs; isCallout = false
-        case .callout(let content, let o, let fs):
-            initialText = content; origin = o; fontSize = fs; isCallout = true
-        default:
-            return
-        }
-        model.selectedLayerID = layer.id
-        model.color = layer.color
-        editingTextLayerID = layer.id
-        editingTextLayerIsCallout = isCallout
-        editingTextLayerFontSize = fontSize
-        editingTextLayerColor = layer.color
-        let viewOrigin = toViewRect(CGRect(origin: origin, size: .zero)).origin
-        presentTextField(
-            at: viewOrigin,
-            pixelOrigin: origin,
-            initialText: initialText,
-            isCallout: isCallout,
-            color: layer.color,
-            pixelFontSize: fontSize
-        )
-    }
-
-    private func beginText(at viewPt: CGPoint, pixelOrigin: CGPoint) {
-        editingTextLayerID = nil
-        editingTextLayerIsCallout = model.tool == .callout
-        editingTextLayerFontSize = nil
-        editingTextLayerColor = nil
-        presentTextField(
-            at: viewPt,
-            pixelOrigin: pixelOrigin,
-            initialText: "",
-            isCallout: model.tool == .callout,
-            color: model.color,
-            pixelFontSize: model.fontSize.points * model.document.sourceScale
-        )
-    }
-
-    private func presentTextField(
-        at viewPt: CGPoint,
-        pixelOrigin: CGPoint,
-        initialText: String,
-        isCallout: Bool,
-        color: AnnotationColor,
-        pixelFontSize: CGFloat
-    ) {
-        let viewFont = max(12, pixelFontSize * scaleToView)
-        let field = NSTextField(frame: CGRect(x: viewPt.x, y: viewPt.y, width: 260, height: max(26, viewFont * 1.45)))
-        field.stringValue = initialText
-        field.placeholderString = isCallout
+    private func beginText(at viewPoint: CGPoint, pixelOrigin: CGPoint, existing: AnnotationTextEditor.ExistingText? = nil) {
+        let isCallout = existing?.isCallout ?? (model.tool == .callout)
+        let fontSize = existing?.fontSize ?? (model.fontSize.points * model.document.sourceScale)
+        let viewFont = max(12, fontSize * scaleToView)
+        let frame = CGRect(x: viewPoint.x, y: viewPoint.y, width: 260, height: max(26, viewFont * 1.45))
+        let placeholder = isCallout
             ? L10n.t("输入批注标签，回车添加", "Enter callout text, Return to add")
             : L10n.t("输入文字，回车添加", "Enter text, Return to add")
-        field.font = .systemFont(ofSize: viewFont, weight: .semibold)
-        if isCallout {
-            field.textColor = (color == .white || color == .yellow) ? .black : .white
-            field.backgroundColor = color.nsColor
-        } else {
-            field.textColor = color.nsColor
-            field.backgroundColor = NSColor.black.withAlphaComponent(0.35)
-        }
-        field.drawsBackground = true
-        field.isBezeled = false
-        field.delegate = self
-        textField = field
-        textPixelOrigin = pixelOrigin
-        addSubview(field)
-        window?.makeFirstResponder(field)
-        field.currentEditor()?.selectAll(nil)
+        textEditor.begin(
+            in: self, frame: frame, fontSize: viewFont, pixelOrigin: pixelOrigin,
+            isCallout: isCallout, color: model.color, existing: existing,
+            placeholder: placeholder, compact: false
+        ) { addSubview($0) }
     }
 
     @discardableResult
     private func finishText(commit: Bool) -> Bool {
-        guard let field = textField, let origin = textPixelOrigin else { return false }
-        let value = (field.currentEditor()?.string ?? field.stringValue).trimmingCharacters(in: .whitespacesAndNewlines)
-        let existingID = editingTextLayerID
-        let isCallout = editingTextLayerIsCallout
-        let preservedFont = editingTextLayerFontSize ?? (model.fontSize.points * model.document.sourceScale)
-        let preservedColor = editingTextLayerColor ?? model.color
-        textField = nil
-        textPixelOrigin = nil
-        editingTextLayerID = nil
-        editingTextLayerFontSize = nil
-        editingTextLayerColor = nil
-        window?.makeFirstResponder(self)
-        field.removeFromSuperview()
+        guard let draft = textEditor.end(in: self) else { return false }
         if commit {
-            if let existingID {
-                if value.isEmpty {
-                    model.document.removeLayer(id: existingID)
-                    model.selectedLayerID = nil
-                } else if var existing = model.document.state.layers.first(where: { $0.id == existingID }) {
-                    existing.shape = isCallout
-                        ? .callout(content: value, origin: origin, fontSize: preservedFont)
-                        : .text(content: value, origin: origin, fontSize: preservedFont)
-                    existing.color = preservedColor
-                    model.document.updateLayer(existing)
-                }
-                syncWithModel()
-            } else if !value.isEmpty {
-                let shape: AnnotationLayer.Shape = isCallout
-                    ? .callout(content: value, origin: origin, fontSize: preservedFont)
-                    : .text(content: value, origin: origin, fontSize: preservedFont)
-                let layer = AnnotationLayer(
-                    shape: shape,
-                    color: model.color,
-                    strokeWidth: model.stroke.points * model.document.sourceScale
-                )
-                model.document.appendLayer(layer)
-                syncWithModel()
-            }
+            let fontSize = model.fontSize.points * model.document.sourceScale
+            let strokeWidth = model.stroke.points * model.document.sourceScale
+            let outcome = draft.apply(to: &model.document, fontSize: fontSize, color: model.color, strokeWidth: strokeWidth)
+            if outcome == .removedSelection { model.selectedLayerID = nil }
+            if outcome != .unchanged { syncWithModel() }
         }
         return true
     }
