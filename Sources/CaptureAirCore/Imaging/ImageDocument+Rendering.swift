@@ -131,6 +131,11 @@ extension ImageDocument {
 
     @MainActor
     public static func draw(layer: AnnotationLayer, stepIndex: Int, in context: CGContext, sourceImage: CGImage) {
+        draw(layer: layer, stepIndex: stepIndex, in: context, sourceImage: Optional(sourceImage))
+    }
+
+    @MainActor
+    package static func draw(layer: AnnotationLayer, stepIndex: Int, in context: CGContext, sourceImage: CGImage?) {
         context.saveGState()
         defer { context.restoreGState() }
         context.setStrokeColor(layer.color.cgColor)
@@ -180,6 +185,7 @@ extension ImageDocument {
             context.stroke(rect)
 
         case .loupe(let center, let radius, let magnification):
+            guard let sourceImage else { return }
             let mag = max(1.2, magnification)
             let circleRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
             let sampleRadius = radius / mag
@@ -266,14 +272,14 @@ extension ImageDocument {
             context.fill(rect)
 
         case .blur(let rect, let radius):
-            guard let blurred = makeBlurredPixels(from: sourceImage, rect: rect, radius: radius) else { return }
+            guard let sourceImage, let blurred = makeBlurredPixels(from: sourceImage, rect: rect, radius: radius) else { return }
             context.interpolationQuality = .high
             context.translateBy(x: rect.minX, y: rect.maxY)
             context.scaleBy(x: 1, y: -1)
             context.draw(blurred, in: CGRect(origin: .zero, size: rect.size))
 
         case .mosaic(let rect, let blockSize):
-            guard let pixels = makeMosaicPixels(from: sourceImage, rect: rect, blockSize: blockSize) else { return }
+            guard let sourceImage, let pixels = makeMosaicPixels(from: sourceImage, rect: rect, blockSize: blockSize) else { return }
             context.interpolationQuality = .none
             context.translateBy(x: rect.minX, y: rect.maxY)
             context.scaleBy(x: 1, y: -1)

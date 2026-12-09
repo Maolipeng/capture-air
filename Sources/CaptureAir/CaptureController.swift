@@ -102,6 +102,18 @@ final class CaptureController: NSObject {
                 sourceAssetID: recorded.asset?.id
             )
         }
+        whiteboard.onQuickSave = { [weak self] image in
+            guard let self else { return }
+            let name = L10n.t("演示画板", "Whiteboard")
+            if let url = self.editor.quickSaveImage(image, format: .png, appName: name) {
+                self.showToast(L10n.t("画板已保存到 \(url.lastPathComponent)", "Whiteboard saved as \(url.lastPathComponent)"))
+            } else {
+                self.showToast(L10n.t("无法写入预设目录，请检查保存设置", "Couldn't write to the default folder. Check save settings."))
+            }
+        }
+        whiteboard.onSaveError = { [weak self] in
+            self?.showToast(L10n.t("无法截取画板，请检查屏幕录制权限", "Couldn't capture the whiteboard. Check Screen Recording access."))
+        }
         whiteboard.onClosed = { [weak self] in
             self?.isWhiteboardActive = false
         }

@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 enum WhiteboardTool: String, CaseIterable, Identifiable {
-    case pen, arrow, highlighter, laser
+    case pen, arrow, highlighter, laser, rectangle, ellipse, number, label, eraser
 
     var id: String { rawValue }
 
@@ -14,6 +14,11 @@ enum WhiteboardTool: String, CaseIterable, Identifiable {
         case .arrow: L10n.t("箭头", "Arrow")
         case .highlighter: L10n.t("高亮", "Highlighter")
         case .laser: L10n.t("激光点", "Laser")
+        case .rectangle: L10n.t("矩形框", "Rectangle")
+        case .ellipse: L10n.t("椭圆圈", "Ellipse")
+        case .number: L10n.t("步骤编号", "Step Number")
+        case .label: L10n.t("引线标签", "Callout")
+        case .eraser: L10n.t("整笔橡皮", "Stroke Eraser")
         }
     }
 
@@ -23,6 +28,11 @@ enum WhiteboardTool: String, CaseIterable, Identifiable {
         case .arrow: "arrow.up.right"
         case .highlighter: "highlighter"
         case .laser: "laser.burst"
+        case .rectangle: "rectangle"
+        case .ellipse: "circle"
+        case .number: "list.number"
+        case .label: "text.bubble"
+        case .eraser: "eraser"
         }
     }
 }
@@ -40,6 +50,9 @@ final class WhiteboardState {
     ]
     var isClickThrough = false
     var canUndo = false
+    var canRedo = false
+    var canClear = false
+    var isSaving = false
     var isCollapsed = false
 
     func selectTool(_ next: WhiteboardTool) {
@@ -70,6 +83,8 @@ final class PresentationWhiteboard {
     private var targetScreen: NSScreen?
 
     var onSnapshot: ((CGImage, CGFloat) -> Void)?
+    var onQuickSave: ((CGImage) -> Void)?
+    var onSaveError: (() -> Void)?
     var onClosed: (() -> Void)?
 
     func start(on screen: NSScreen) {
@@ -78,6 +93,9 @@ final class PresentationWhiteboard {
         isActive = true
         state.isClickThrough = false
         state.canUndo = false
+        state.canRedo = false
+        state.canClear = false
+        state.isSaving = false
 
         let panel = WhiteboardOverlayPanel(
             contentRect: screen.frame,
@@ -95,9 +113,6 @@ final class PresentationWhiteboard {
         panel.setFrame(screen.frame, display: true)
 
         let canvas = WhiteboardCanvasView(frame: CGRect(origin: .zero, size: screen.frame.size), state: state)
-        canvas.onStrokeCountChanged = { [weak self] count in
-            self?.state.canUndo = count > 0
-        }
         canvas.onToggleClickThrough = { [weak self] in
             self?.toggleClickThrough()
         }
@@ -119,8 +134,10 @@ final class PresentationWhiteboard {
             toggleClickThrough: { [weak self] in self?.toggleClickThrough() },
             toggleCollapse: { [weak self] in self?.toggleToolbarCollapsed() },
             undo: { [weak self] in self?.overlayView?.undoLast() },
+            redo: { [weak self] in self?.overlayView?.redoLast() },
             clear: { [weak self] in self?.overlayView?.clearAll() },
-            snapshot: { [weak self] in self?.captureCompositeSnapshot() },
+            snapshot: { [weak self] in self?.captureCompositeSnapshot(quickSave: false) },
+            quickSave: { [weak self] in self?.captureCompositeSnapshot(quickSave: true) },
             close: { [weak self] in self?.stop() }
         ))
         toolbarView.sizingOptions = []
@@ -165,6 +182,7 @@ final class PresentationWhiteboard {
 
     func toggleClickThrough() {
         state.isClickThrough.toggle()
+        if state.isClickThrough { overlayView?.finishText(commit: true) }
         overlayPanel?.ignoresMouseEvents = state.isClickThrough
         overlayView?.needsDisplay = true
         if !state.isClickThrough, let panel = overlayPanel, let canvas = overlayView {
@@ -189,25 +207,45 @@ final class PresentationWhiteboard {
         onClosed?()
     }
 
-    private func captureCompositeSnapshot() {
-        guard let screen = targetScreen, let canvas = overlayView else { return }
+    private func captureCompositeSnapshot(quickSave: Bool) {
+        guard let screen = targetScreen, let canvas = overlayView, !state.isSaving else { return }
+        canvas.finishText(commit: true)
+        state.isSaving = true
         let strokes = canvas.exportStrokes()
         let scale = max(1, screen.backingScaleFactor)
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, self.overlayView === canvas else { return }
+            defer {
+                if self.overlayView === canvas { self.state.isSaving = false }
+            }
             do {
                 let snap = try await ScreenCapture.snapshot(on: screen, includeWindows: false)
+                guard self.overlayView === canvas else { return }
                 guard let composite = Self.composite(base: snap.image, strokes: strokes, viewSize: screen.frame.size) else {
+                    self.onSaveError?()
                     return
                 }
-                self.onSnapshot?(composite, scale)
+                if quickSave {
+                    self.onQuickSave?(composite)
+                } else {
+                    if !self.state.isClickThrough { self.toggleClickThrough() }
+                    self.onSnapshot?(composite, scale)
+                }
             } catch {
-                // Ignore if screen unavailable.
+                if self.overlayView === canvas { self.onSaveError?() }
             }
         }
     }
 
-    private static func composite(base: CGImage, strokes: [WhiteboardStroke], viewSize: CGSize) -> CGImage? {
+    fileprivate static func drawAnnotations(_ strokes: [WhiteboardAnnotation], in context: CGContext) {
+        var number = 0
+        for stroke in strokes {
+            if stroke.tool == .number { number += 1 }
+            stroke.draw(in: context, number: number)
+        }
+    }
+
+    private static func composite(base: CGImage, strokes: [WhiteboardAnnotation], viewSize: CGSize) -> CGImage? {
         let cs = ImageDocument.compatibleColorSpace(for: base)
         guard let ctx = ImageDocument.bitmap(width: base.width, height: base.height, colorSpace: cs) else { return nil }
         ctx.draw(base, in: CGRect(x: 0, y: 0, width: base.width, height: base.height))
@@ -215,68 +253,30 @@ final class PresentationWhiteboard {
         let sy = CGFloat(base.height) / max(1, viewSize.height)
         ctx.translateBy(x: 0, y: CGFloat(base.height))
         ctx.scaleBy(x: sx, y: -sy)
-        for stroke in strokes {
-            stroke.draw(in: ctx)
-        }
+        drawAnnotations(strokes, in: ctx)
         return ctx.makeImage()
     }
 }
 
-private struct WhiteboardStroke {
-    let tool: WhiteboardTool
-    let color: AnnotationColor
-    var points: [CGPoint]
-
-    func draw(in ctx: CGContext) {
-        guard points.count >= 2 else { return }
-        ctx.saveGState()
-        defer { ctx.restoreGState() }
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-
-        switch tool {
-        case .pen:
-            ctx.setStrokeColor(color.cgColor)
-            ctx.setLineWidth(4)
-            ctx.addLines(between: points)
-            ctx.strokePath()
-        case .highlighter:
-            let c = color.rgba
-            ctx.setStrokeColor(CGColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 0.34))
-            ctx.setLineWidth(18)
-            ctx.addLines(between: points)
-            ctx.strokePath()
-        case .arrow:
-            guard let start = points.first, let tip = points.last else { return }
-            let angle = atan2(tip.y - start.y, tip.x - start.x)
-            let len = min(18, hypot(tip.x - start.x, tip.y - start.y) * 0.45)
-            let wing: (CGFloat) -> CGPoint = { offset in
-                CGPoint(x: tip.x - len * cos(angle + offset), y: tip.y - len * sin(angle + offset))
-            }
-            ctx.setStrokeColor(color.cgColor)
-            ctx.setLineWidth(4)
-            ctx.addLines(between: [start, tip])
-            ctx.addLines(between: [wing(-0.55), tip, wing(0.55)])
-            ctx.strokePath()
-        case .laser:
-            break
-        }
-    }
-}
-
 @MainActor
-private final class WhiteboardCanvasView: NSView {
+private final class WhiteboardCanvasView: NSView, NSTextFieldDelegate {
     private struct LaserSample {
         let point: CGPoint
         let time: CFAbsoluteTime
     }
 
     private let state: WhiteboardState
-    private var strokes: [WhiteboardStroke] = []
-    private var activeStroke: WhiteboardStroke?
+    private var strokes: [WhiteboardAnnotation] = []
+    private var activeStroke: WhiteboardAnnotation?
     private var laserSamples: [LaserSample] = []
     private var laserTimer: Timer?
-    var onStrokeCountChanged: ((Int) -> Void)?
+    private var undoStack: [[WhiteboardAnnotation]] = []
+    private var redoStack: [[WhiteboardAnnotation]] = []
+    private var isErasing = false
+    private var checkpointedEraser = false
+    private var textDraft: WhiteboardAnnotation?
+    private var editingLabelIndex: Int?
+    private let textEditor = AnnotationTextEditor()
     var onToggleClickThrough: (() -> Void)?
     var onClose: (() -> Void)?
 
@@ -298,20 +298,46 @@ private final class WhiteboardCanvasView: NSView {
     }
 
     func undoLast() {
-        _ = strokes.popLast()
-        onStrokeCountChanged?(strokes.count)
-        needsDisplay = true
+        finishText(commit: true)
+        guard let prior = undoStack.popLast() else { return }
+        redoStack.append(strokes)
+        strokes = prior
+        updateHistory()
+    }
+
+    func redoLast() {
+        finishText(commit: true)
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(strokes)
+        strokes = next
+        updateHistory()
     }
 
     func clearAll() {
-        strokes.removeAll()
+        finishText(commit: false)
+        if !strokes.isEmpty {
+            checkpoint()
+            strokes.removeAll()
+        }
         activeStroke = nil
         laserSamples.removeAll()
-        onStrokeCountChanged?(0)
+        updateHistory()
+    }
+
+    private func checkpoint() {
+        undoStack.append(strokes)
+        if undoStack.count > 60 { undoStack.removeFirst() }
+        redoStack.removeAll()
+    }
+
+    private func updateHistory() {
+        state.canUndo = !undoStack.isEmpty
+        state.canRedo = !redoStack.isEmpty
+        state.canClear = !strokes.isEmpty
         needsDisplay = true
     }
 
-    func exportStrokes() -> [WhiteboardStroke] { strokes }
+    func exportStrokes() -> [WhiteboardAnnotation] { strokes }
 
     func stopLaserTimer() {
         laserTimer?.invalidate()
@@ -344,8 +370,8 @@ private final class WhiteboardCanvasView: NSView {
             ctx.restoreGState()
         }
 
-        for s in strokes { s.draw(in: ctx) }
-        activeStroke?.draw(in: ctx)
+        PresentationWhiteboard.drawAnnotations(strokes, in: ctx)
+        activeStroke?.draw(in: ctx, number: 0)
 
         // Smooth glowing laser pointer beam + bright hot tip
         if !laserSamples.isEmpty {
@@ -400,7 +426,7 @@ private final class WhiteboardCanvasView: NSView {
             return
         }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "z" {
-            undoLast()
+            if event.modifierFlags.contains(.shift) { redoLast() } else { undoLast() }
             return
         }
         switch event.charactersIgnoringModifiers {
@@ -408,46 +434,141 @@ private final class WhiteboardCanvasView: NSView {
         case "2": state.selectTool(.arrow)
         case "3": state.selectTool(.highlighter)
         case "4": state.selectTool(.laser)
+        case "5": state.selectTool(.rectangle)
+        case "6": state.selectTool(.ellipse)
+        case "7": state.selectTool(.number)
+        case "8": state.selectTool(.label)
+        case "9": state.selectTool(.eraser)
         default: super.keyDown(with: event)
         }
     }
 
     override func mouseDown(with event: NSEvent) {
+        if finishText(commit: true) { return }
         if window?.isKeyWindow == false {
             window?.makeKey()
             window?.makeFirstResponder(self)
         }
-        let pt = convert(event.locationInWindow, from: nil)
-        if state.tool == .laser {
-            appendLaser(pt)
-        } else {
-            activeStroke = WhiteboardStroke(tool: state.tool, color: state.color, points: [pt])
+        let point = convert(event.locationInWindow, from: nil)
+        if event.clickCount == 2, state.tool != .eraser, state.tool != .laser,
+           let index = strokes.lastIndex(where: { $0.tool == .label && $0.hits(point) }) {
+            beginText(strokes[index], index: index)
+            return
+        }
+        switch state.tool {
+        case .laser:
+            appendLaser(point)
+        case .eraser:
+            isErasing = true
+            checkpointedEraser = false
+            erase(at: point)
+        case .number:
+            checkpoint()
+            strokes.append(WhiteboardAnnotation(tool: .number, color: state.color, points: [point]))
+            updateHistory()
+        default:
+            activeStroke = WhiteboardAnnotation(tool: state.tool, color: state.color, points: [point])
             needsDisplay = true
         }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        let pt = convert(event.locationInWindow, from: nil)
-        if state.tool == .laser {
-            appendLaser(pt)
-        } else if var s = activeStroke {
-            if state.tool == .arrow {
-                s.points = [s.points[0], pt]
-            } else {
-                s.points.append(pt)
-            }
-            activeStroke = s
+        let point = convert(event.locationInWindow, from: nil)
+        if isErasing {
+            erase(at: point)
+        } else if let activeStroke {
+            self.activeStroke = updated(activeStroke, at: point)
             needsDisplay = true
+        } else if state.tool == .laser {
+            appendLaser(point)
         }
     }
 
     override func mouseUp(with event: NSEvent) {
-        if let s = activeStroke, s.points.count >= 2 {
-            strokes.append(s)
-            onStrokeCountChanged?(strokes.count)
+        defer {
+            activeStroke = nil
+            isErasing = false
+            needsDisplay = true
         }
-        activeStroke = nil
-        needsDisplay = true
+        guard let draft = activeStroke else { return }
+        let stroke = updated(draft, at: convert(event.locationInWindow, from: nil))
+        if stroke.tool == .label {
+            beginText(stroke, index: nil)
+        } else if isDrawable(stroke) {
+            checkpoint()
+            strokes.append(stroke)
+            updateHistory()
+        }
+    }
+
+    private func isDrawable(_ stroke: WhiteboardAnnotation) -> Bool {
+        guard let first = stroke.points.first, let last = stroke.points.last else { return false }
+        if stroke.tool == .rectangle || stroke.tool == .ellipse {
+            return abs(last.x - first.x) >= 4 && abs(last.y - first.y) >= 4
+        }
+        return stroke.points.dropFirst().contains { $0 != first }
+    }
+
+    private func updated(_ stroke: WhiteboardAnnotation, at point: CGPoint) -> WhiteboardAnnotation {
+        var result = stroke
+        switch stroke.tool {
+        case .pen, .highlighter: result.points.append(point)
+        default: result.points = [stroke.points[0], point]
+        }
+        return result
+    }
+
+    private func erase(at point: CGPoint) {
+        guard let index = strokes.lastIndex(where: { $0.hits(point) }) else { return }
+        if !checkpointedEraser {
+            checkpoint()
+            checkpointedEraser = true
+        }
+        strokes.remove(at: index)
+        updateHistory()
+    }
+
+    private func beginText(_ stroke: WhiteboardAnnotation, index: Int?) {
+        var draft = stroke
+        let anchor = stroke.points[0]
+        let end = stroke.points.last ?? anchor
+        let position = end == anchor ? CGPoint(x: anchor.x + 24, y: anchor.y - 24) : end
+        let origin = CGPoint(x: max(8, min(bounds.maxX - 266, position.x)),
+                             y: max(8, min(bounds.maxY - 34, position.y)))
+        if index == nil { draft.points = [anchor, origin] }
+        textDraft = draft
+        editingLabelIndex = index
+        textEditor.begin(
+            in: self, frame: CGRect(origin: origin, size: CGSize(width: 258, height: 30)), fontSize: 18,
+            pixelOrigin: origin, isCallout: true, color: stroke.color,
+            existing: index.flatMap { _ in draft.layer.flatMap(AnnotationTextEditor.ExistingText.init) },
+            placeholder: L10n.t("输入短标签，回车确认", "Type a label and press Return"), compact: true
+        ) { addSubview($0) }
+    }
+
+    @discardableResult
+    func finishText(commit: Bool) -> Bool {
+        guard let value = textEditor.end(in: self), var draft = textDraft else { return false }
+        defer { textDraft = nil; editingLabelIndex = nil; needsDisplay = true }
+        guard commit else { return true }
+        draft.text = String(value.value.prefix(24))
+        if let index = editingLabelIndex, strokes.indices.contains(index) {
+            guard strokes[index].text != draft.text else { return true }
+            checkpoint()
+            if draft.text.isEmpty { strokes.remove(at: index) }
+            else { strokes[index] = draft }
+        } else if !draft.text.isEmpty {
+            checkpoint()
+            strokes.append(draft)
+        }
+        updateHistory()
+        return true
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(insertNewline(_:)) { return finishText(commit: true) }
+        if selector == #selector(cancelOperation(_:)) { return finishText(commit: false) }
+        return false
     }
 
     private func appendLaser(_ pt: CGPoint) {
@@ -473,8 +594,10 @@ private struct WhiteboardToolbarView: View {
     let toggleClickThrough: () -> Void
     let toggleCollapse: () -> Void
     let undo: () -> Void
+    let redo: () -> Void
     let clear: () -> Void
     let snapshot: () -> Void
+    let quickSave: () -> Void
     let close: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -538,36 +661,49 @@ private struct WhiteboardToolbarView: View {
         AirFloatingChrome(cornerRadius: 24, padding: 9) {
             ZStack {
                 AirWindowDragArea(onDoubleClick: toggleCollapse)
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     AirPanelDragGrip(height: 32, onDoubleClick: toggleCollapse)
                     AirLiveDot(color: modeAccent, pulsing: !state.isClickThrough)
                         .allowsHitTesting(false)
-                    Text(L10n.t("画板", "Draw"))
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(AirTheme.floatingInk(scheme))
-                        .padding(.trailing, 2)
-                        .allowsHitTesting(false)
-
                     Divider().frame(height: 18)
 
-                    ForEach(WhiteboardTool.allCases) { tool in
+                    ForEach([WhiteboardTool.pen, .arrow, .highlighter, .laser, .eraser]) { tool in
                         AirIconButton(
                             icon: tool.symbol,
                             title: tool.title,
                             isSelected: state.tool == tool && !state.isClickThrough,
-                            size: CGSize(width: 32, height: 32)
+                            size: CGSize(width: 30, height: 32)
                         ) {
                             state.selectTool(tool)
                             if state.isClickThrough { toggleClickThrough() }
                         }
                     }
 
+                    Menu {
+                        ForEach([WhiteboardTool.rectangle, .ellipse, .number, .label]) { tool in
+                            Button {
+                                state.selectTool(tool)
+                                if state.isClickThrough { toggleClickThrough() }
+                            } label: {
+                                Label(tool.title, systemImage: tool.symbol)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: [.rectangle, .ellipse, .number, .label].contains(state.tool) ? state.tool.symbol : "square.on.circle")
+                            .frame(width: 24, height: 28)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .accessibilityLabel(L10n.t("形状、步骤编号和标签", "Shapes, Step Numbers and Callouts"))
+                    .fixedSize()
+                    .help(L10n.t("形状、步骤编号和标签", "Shapes, Step Numbers and Callouts"))
+
                     // 1-click inline quick color dots for whiteboard arrows, pens, highlighter & laser.
                     AirColorSwatchGrid(
                         selected: state.color,
                         colors: [.red, .orange, .yellow, .green, .blue, .white],
-                        dotSize: 16,
-                        spacing: 5
+                        dotSize: 14,
+                        spacing: 4
                     ) { chosen in
                         state.selectColor(chosen)
                     }
@@ -600,8 +736,10 @@ private struct WhiteboardToolbarView: View {
                     .help(L10n.t("切换绘制与桌面操作（Tab）", "Toggle Draw / Desktop Interaction (Tab)"))
 
                     AirIconButton(icon: "arrow.uturn.backward", title: L10n.t("撤销 (⌘Z)", "Undo (⌘Z)"), isDisabled: !state.canUndo, size: CGSize(width: 30, height: 30), action: undo)
-                    AirIconButton(icon: "trash", title: L10n.t("清屏", "Clear All"), isDisabled: !state.canUndo, size: CGSize(width: 30, height: 30), action: clear)
-                    AirIconButton(icon: "camera", title: L10n.t("把画板合成为截图", "Snapshot Whiteboard"), size: CGSize(width: 30, height: 30), action: snapshot)
+                    AirIconButton(icon: "arrow.uturn.forward", title: L10n.t("重做 (⇧⌘Z)", "Redo (⇧⌘Z)"), isDisabled: !state.canRedo, size: CGSize(width: 30, height: 30), action: redo)
+                    AirIconButton(icon: "trash", title: L10n.t("清屏", "Clear All"), isDisabled: !state.canClear, size: CGSize(width: 30, height: 30), action: clear)
+                    AirIconButton(icon: "camera", title: L10n.t("把画板合成为截图", "Snapshot Whiteboard"), isDisabled: state.isSaving, size: CGSize(width: 30, height: 30), action: snapshot)
+                    AirIconButton(icon: "square.and.arrow.down", title: L10n.t("快速保存到预设目录", "Quick Save to Default Folder"), isDisabled: state.isSaving, size: CGSize(width: 30, height: 30), action: quickSave)
                     AirIconButton(icon: "minus", title: L10n.t("收起为迷你胶囊（可拖动）", "Collapse to Mini Pill (Draggable)"), size: CGSize(width: 28, height: 30), iconSize: 13, action: toggleCollapse)
 
                     Button(action: close) {
