@@ -1,0 +1,190 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+private final class QuickOverlayPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+final class QuickOverlayController {
+    private var panel: QuickOverlayPanel?
+    private let previewWindow = QuickOverlayPreviewWindow()
+    private var dismissTask: Task<Void, Never>?
+    private var isHovering = false
+    private var isEditingLabel = false
+    private let stackState = QuickOverlayStackState()
+    private var currentScreenVisibleFrame: CGRect = CGRect(x: 0, y: 0, width: 1280, height: 800)
+
+    func present(
+        image: CGImage,
+        fileURL: URL,
+        subtitle: String,
+        kitContext: QuickOverlayKitContext? = nil,
+        onEdit: @escaping () -> Void,
+        onPin: @escaping () -> Void,
+        onStash: @escaping () -> Void,
+        onOCR: @escaping () -> Void
+    ) {
+        dismissTask?.cancel()
+        isEditingLabel = false
+
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        currentScreenVisibleFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+
+        let item = QuickOverlayItem(
+            image: image,
+            fileURL: fileURL,
+            subtitle: subtitle,
+            kitContext: kitContext,
+            onEdit: onEdit,
+            onPin: onPin,
+            onStash: onStash,
+            onOCR: onOCR
+        )
+        stackState.push(item)
+        resizePanel()
+        scheduleDismiss(delay: stackState.items.count > 1 ? 8.5 : 5.5)
+    }
+
+    func dismissItem(id: UUID) {
+        stackState.remove(id)
+        if stackState.items.isEmpty {
+            dismiss()
+        } else {
+            resizePanel()
+            if !isHovering && !isEditingLabel {
+                scheduleDismiss(delay: 5.0)
+            }
+        }
+    }
+
+    func stashAll() {
+        let currentItems = stackState.items
+        for item in currentItems {
+            item.onStash()
+        }
+        dismiss()
+    }
+
+    func dismiss() {
+        previewWindow.close()
+        dismissTask?.cancel()
+        dismissTask = nil
+        isEditingLabel = false
+        isHovering = false
+        stackState.removeAll()
+        panel?.orderOut(nil)
+    }
+
+    private func resizePanel() {
+        let size = CGSize(width: QuickOverlayLayout.cardWidth, height: QuickOverlayLayout.panelHeight(for: stackState.items))
+        let rect = CGRect(
+            x: currentScreenVisibleFrame.maxX - size.width - 18,
+            y: currentScreenVisibleFrame.minY + 18,
+            width: size.width,
+            height: size.height
+        )
+
+        let p = ensurePanel(initialRect: rect)
+        if let host = p.contentView {
+            host.frame = CGRect(origin: .zero, size: size)
+        }
+        p.setFrame(rect, display: true)
+        p.orderFrontRegardless()
+    }
+
+    private func ensurePanel(initialRect: CGRect) -> QuickOverlayPanel {
+        if let existing = panel { return existing }
+        let created = QuickOverlayPanel(
+            contentRect: initialRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        created.backgroundColor = .clear
+        created.isOpaque = false
+        created.hasShadow = true
+        created.level = AirTheme.WindowPriority.hud
+        created.isReleasedWhenClosed = false
+        created.hidesOnDeactivate = false
+        created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+
+        let root = QuickOverlayStackView(
+            state: stackState,
+            onHoverChanged: { [weak self] hovering in
+                guard let self else { return }
+                self.isHovering = hovering
+                if !hovering && !self.isEditingLabel {
+                    self.scheduleDismiss(delay: self.stackState.items.count > 1 ? 6.5 : 4.5)
+                } else {
+                    self.dismissTask?.cancel()
+                }
+            },
+            onLabelEditingChanged: { [weak self] editing in
+                guard let self else { return }
+                self.isEditingLabel = editing
+                if editing {
+                    self.dismissTask?.cancel()
+                    NSApp.activate()
+                    self.panel?.makeKeyAndOrderFront(nil)
+                } else if !self.isHovering {
+                    self.scheduleDismiss(delay: 1.8)
+                }
+            },
+            onLabelCommitted: { [weak self] in
+                self?.isEditingLabel = false
+                if self?.isHovering != true {
+                    self?.scheduleDismiss(delay: 1.8)
+                }
+            },
+            onDismissItem: { [weak self] id in self?.dismissItem(id: id) },
+            onPreview: { [weak self] id in self?.previewItem(id: id) },
+            onDragDelivered: { [weak self] id in self?.finishDrag(id: id) },
+            onTogglePinOpen: { [weak self] id in
+                guard let self, let item = self.stackState.item(id: id) else { return }
+                item.isPinnedOpen.toggle()
+                if item.isPinnedOpen {
+                    self.dismissTask?.cancel()
+                } else if !self.isHovering && !self.isEditingLabel && !self.hasAnyPinnedOpenItem {
+                    self.scheduleDismiss(delay: 4.5)
+                }
+            },
+            onStashAll: { [weak self] in self?.stashAll() },
+            onDismissAll: { [weak self] in self?.dismiss() }
+        )
+        let host = NSHostingView(rootView: root)
+        host.sizingOptions = []
+        host.frame = CGRect(origin: .zero, size: initialRect.size)
+        created.contentView = host
+        panel = created
+        return created
+    }
+
+    private var hasAnyPinnedOpenItem: Bool {
+        stackState.items.contains(where: \.isPinnedOpen)
+    }
+
+    private func finishDrag(id: UUID) {
+        guard let item = stackState.item(id: id), !item.isPinnedOpen else { return }
+        dismissItem(id: id)
+    }
+
+    private func previewItem(id: UUID) {
+        guard let item = stackState.item(id: id) else { return }
+        dismissTask?.cancel()
+        previewWindow.onClose = { [weak self] in self?.scheduleDismiss() }
+        previewWindow.present(image: item.image, on: currentScreenVisibleFrame)
+    }
+
+    private func scheduleDismiss(delay: Double = 5.5) {
+        dismissTask?.cancel()
+        guard !hasAnyPinnedOpenItem, !previewWindow.isVisible else { return }
+        dismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled, !self.isHovering, !self.isEditingLabel, !self.hasAnyPinnedOpenItem, !self.previewWindow.isVisible else { return }
+            self.dismiss()
+        }
+    }
+}
