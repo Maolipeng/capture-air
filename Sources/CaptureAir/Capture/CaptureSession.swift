@@ -103,37 +103,39 @@ final class CaptureSession {
     private func connectDisplays() {
         for entry in entries {
             let canvas = entry.canvas
-            canvas.onGlobalSelectionChanged = { [weak self, weak canvas] globalRect in
-                guard let self, let canvas else { return }
-                for other in entries where other.canvas !== canvas {
-                    other.canvas.setExternalGlobalSelection(globalRect)
+            canvas.displaySync = CaptureCanvasDisplaySync(
+                onGlobalSelectionChanged: { [weak self, weak canvas] globalRect in
+                    guard let self, let canvas else { return }
+                    for other in entries where other.canvas !== canvas {
+                        other.canvas.setExternalGlobalSelection(globalRect)
+                    }
+                },
+                onGlobalSelectionFinished: { [weak self] globalRect, isOCR, isSilentOCR in
+                    guard let self else { return false }
+                    for entry in entries {
+                        entry.canvas.setExternalGlobalSelection(nil)
+                    }
+                    let hitCount = entries.reduce(0) { count, entry in
+                        let intersection = entry.snapshot.screenFrame.intersection(globalRect)
+                        return count + (intersection.width >= 2 && intersection.height >= 2 ? 1 : 0)
+                    }
+                    guard hitCount >= 2 else { return false }
+                    return onCrossDisplaySelection?(globalRect, isOCR, isSilentOCR) ?? false
+                },
+                onSingleScreenEditingBegan: { [weak self, weak entry] in
+                    guard let self, let entry else { return }
+                    for other in entries where other !== entry {
+                        other.canvas.setExternalGlobalSelection(nil)
+                    }
+                    makeKey(entry: entry)
+                },
+                onModeSynced: { [weak self, weak canvas] action in
+                    guard let self, let canvas else { return }
+                    for other in entries where other.canvas !== canvas {
+                        other.canvas.applySyncedMode(action)
+                    }
                 }
-            }
-            canvas.onGlobalSelectionFinished = { [weak self] globalRect, isOCR, isSilentOCR in
-                guard let self else { return false }
-                for entry in entries {
-                    entry.canvas.setExternalGlobalSelection(nil)
-                }
-                let hitCount = entries.reduce(0) { count, entry in
-                    let intersection = entry.snapshot.screenFrame.intersection(globalRect)
-                    return count + (intersection.width >= 2 && intersection.height >= 2 ? 1 : 0)
-                }
-                guard hitCount >= 2 else { return false }
-                return onCrossDisplaySelection?(globalRect, isOCR, isSilentOCR) ?? false
-            }
-            canvas.onSingleScreenEditingBegan = { [weak self, weak entry] in
-                guard let self, let entry else { return }
-                for other in entries where other !== entry {
-                    other.canvas.setExternalGlobalSelection(nil)
-                }
-                makeKey(entry: entry)
-            }
-            canvas.onModeSynced = { [weak self, weak canvas] action in
-                guard let self, let canvas else { return }
-                for other in entries where other.canvas !== canvas {
-                    other.canvas.applySyncedMode(action)
-                }
-            }
+            )
         }
     }
 

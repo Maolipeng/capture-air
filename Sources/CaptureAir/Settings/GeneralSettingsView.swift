@@ -46,6 +46,19 @@ struct GeneralSettingsView: View {
                 Divider()
                 Toggle(L10n.t("截图完成后显示角落快捷拖拽浮窗", "Show corner quick-drag overlay after capture"), isOn: $preferences.quickOverlayEnabled)
                     .font(AirType.rowTitle)
+                if preferences.quickOverlayEnabled {
+                    SettingsRow(L10n.t("浮窗停留时间", "Overlay Stay Duration")) {
+                        Picker(L10n.t("浮窗停留时间", "Overlay Stay Duration"), selection: $preferences.quickOverlayDuration) {
+                            ForEach(QuickOverlayDuration.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 280)
+                    }
+                }
+                Divider()
+                Toggle(L10n.t("复制图片或保存后关闭编辑器", "Close editor after copying or saving an image"), isOn: $preferences.closeEditorAfterCopyOrSave)
+                    .font(AirType.rowTitle)
             }
 
             AirInspectorSection(title: L10n.t("屏幕取色偏好", "Color Picker"), icon: "eyedropper") {

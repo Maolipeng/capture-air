@@ -273,10 +273,10 @@ struct ScreenshotDiffSheet: View {
         HStack {
             if let img = model.diffResult?.highlightedImage {
                 Button(L10n.t("复制差异图", "Copy Diff Image")) {
-                    model.onCopyImage(img)
+                    model.copyDiffImage(img)
                 }
             }
-            Text(L10n.t("提示：可直接把 Finder 中的 PNG / PSD 拖入此窗口替换基准图", "Tip: Drag any PNG or PSD from Finder onto this window to replace the baseline"))
+            Text(model.diffCopyMessage ?? L10n.t("提示：可直接把 Finder 中的 PNG / PSD 拖入此窗口替换基准图", "Tip: Drag any PNG or PSD from Finder onto this window to replace the baseline"))
                 .font(AirType.caption)
                 .foregroundStyle(.secondary)
             Spacer()

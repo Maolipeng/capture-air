@@ -21,6 +21,12 @@ final class ImageEditorWindowManager: NSObject, NSWindowDelegate {
         AirTheme.presentWindow(win, level: AirTheme.WindowPriority.workspace)
     }
 
+    func close(documentID: UUID) {
+        guard let win = windows.removeValue(forKey: documentID) else { return }
+        win.orderOut(nil)
+        win.close()
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let win = notification.object as? NSWindow,
               let key = windows.first(where: { $0.value === win })?.key else { return }

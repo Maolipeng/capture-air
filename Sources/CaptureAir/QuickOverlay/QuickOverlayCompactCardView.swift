@@ -14,7 +14,7 @@ struct QuickOverlayCompactCardView: View {
     var body: some View {
         AirFloatingChrome(cornerRadius: 13, padding: 8) {
             HStack(spacing: 10) {
-                DraggableThumbnailView(image: item.image, fileURL: item.fileURL, onPreview: onPreview, onDragDelivered: onDragDelivered)
+                DraggableThumbnailView(image: item.image, dragFile: item.dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
                     .frame(width: 82, height: 58)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .overlay(

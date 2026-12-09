@@ -32,6 +32,26 @@ enum ColorCopyFormat: String, CaseIterable, Identifiable {
     var title: String { self == .hex ? "HEX (#RRGGBB)" : "RGB" }
 }
 
+enum QuickOverlayDuration: Double, CaseIterable, Identifiable {
+    case seconds5 = 5
+    case seconds10 = 10
+    case seconds15 = 15
+    case seconds30 = 30
+    case manual = 0
+
+    var id: Double { rawValue }
+
+    var title: String {
+        switch self {
+        case .seconds5: L10n.t("5 秒", "5s")
+        case .seconds10: L10n.t("10 秒", "10s")
+        case .seconds15: L10n.t("15 秒", "15s")
+        case .seconds30: L10n.t("30 秒", "30s")
+        case .manual: L10n.t("手动关闭", "Manual")
+        }
+    }
+}
+
 enum CaptureModeDockPosition: String, CaseIterable, Identifiable {
     case topCenter
     case topLeft
@@ -102,6 +122,14 @@ final class AppPreferences {
 
     var quickOverlayEnabled: Bool {
         didSet { defaults.set(quickOverlayEnabled, forKey: "quickOverlayEnabled") }
+    }
+
+    var quickOverlayDuration: QuickOverlayDuration {
+        didSet { defaults.set(quickOverlayDuration.rawValue, forKey: "quickOverlayDurationSeconds") }
+    }
+
+    var closeEditorAfterCopyOrSave: Bool {
+        didSet { defaults.set(closeEditorAfterCopyOrSave, forKey: "closeEditorAfterCopyOrSave") }
     }
 
     var colorFormat: ColorCopyFormat {
@@ -235,6 +263,13 @@ final class AppPreferences {
         clipboardHistoryEnabled = defaults.bool(forKey: "clipboardHistoryEnabled")
         skipSensitiveClipboard = defaults.object(forKey: "skipSensitiveClipboard") as? Bool ?? true
         quickOverlayEnabled = defaults.object(forKey: "quickOverlayEnabled") as? Bool ?? true
+        if let rawDuration = defaults.object(forKey: "quickOverlayDurationSeconds") as? Double,
+           let parsedDuration = QuickOverlayDuration(rawValue: rawDuration) {
+            quickOverlayDuration = parsedDuration
+        } else {
+            quickOverlayDuration = .seconds10
+        }
+        closeEditorAfterCopyOrSave = defaults.object(forKey: "closeEditorAfterCopyOrSave") as? Bool ?? true
         colorFormat = ColorCopyFormat(rawValue: defaults.string(forKey: "colorCopyFormat") ?? "") ?? .hex
         showCaptureModeDock = defaults.object(forKey: "showCaptureModeDock") as? Bool ?? true
         captureModeDockPosition = CaptureModeDockPosition(rawValue: defaults.string(forKey: "captureModeDockPosition") ?? "") ?? .topCenter

@@ -1,0 +1,204 @@
+import AppKit
+import CaptureAirCore
+
+extension EditorDocumentView {
+    private func drawTransparencyCheckerboard(in rect: CGRect, context: CGContext) {
+        let tile: CGFloat = 10
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let c1 = isDark ? NSColor(white: 0.16, alpha: 1).cgColor : NSColor(white: 0.96, alpha: 1).cgColor
+        let c2 = isDark ? NSColor(white: 0.21, alpha: 1).cgColor : NSColor(white: 0.88, alpha: 1).cgColor
+        context.saveGState()
+        context.clip(to: rect)
+        context.setFillColor(c1)
+        context.fill(rect)
+        context.setFillColor(c2)
+        var y = rect.minY
+        var row = 0
+        while y < rect.maxY {
+            var x = rect.minX + (row % 2 == 0 ? 0 : tile)
+            while x < rect.maxX {
+                context.fill(CGRect(x: x, y: y, width: tile, height: tile))
+                x += tile * 2
+            }
+            y += tile
+            row += 1
+        }
+        context.restoreGState()
+    }
+
+    func drawContent(in dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let drawRect = imageViewRect
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let needsChecker = !model.isCropping && model.document.state.beautify.enabled
+            && !model.showOriginalPreview
+            && model.document.state.beautify.background == .transparent
+
+        // Subtle studio artboard shadow so white screenshots stand out cleanly from the canvas.
+        context.saveGState()
+        let shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.50 : 0.16).cgColor
+        context.setShadow(offset: CGSize(width: 0, height: -6), blur: 20, color: shadowColor)
+        context.setFillColor(needsChecker ? NSColor.clear.cgColor : (isDark ? NSColor(white: 0.14, alpha: 1).cgColor : NSColor.white.cgColor))
+        context.fill(drawRect)
+        context.restoreGState()
+
+        if needsChecker {
+            drawTransparencyCheckerboard(in: drawRect, context: context)
+        }
+
+        let img = activeImage
+        context.saveGState()
+        context.translateBy(x: 0, y: drawRect.minY + drawRect.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.interpolationQuality = scaleToView >= 1.5 ? .none : .high
+        context.draw(img, in: drawRect)
+        context.restoreGState()
+
+        // Crisp 1px framing hairline around the screenshot.
+        let frameBorder = NSBezierPath(rect: drawRect.insetBy(dx: 0.5, dy: 0.5))
+        (isDark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.10)).setStroke()
+        frameBorder.lineWidth = 1
+        frameBorder.stroke()
+
+        if let draft = model.cropDraft {
+            drawCrop(draft, in: drawRect, context: context)
+            return
+        }
+        if model.showOriginalPreview { return }
+
+        // Draw live drag preview overlay & selection outline.
+        if let previewLayer {
+            context.saveGState()
+            let crop = model.document.state.cropRect
+            let pad = beautifyPaddingPixels
+            let contentClip = CGRect(
+                x: drawRect.minX + pad * scaleToView,
+                y: drawRect.minY + pad * scaleToView,
+                width: crop.width * scaleToView,
+                height: crop.height * scaleToView
+            )
+            context.clip(to: contentClip)
+            context.translateBy(
+                x: drawRect.minX + (pad - crop.minX) * scaleToView,
+                y: drawRect.minY + (pad - crop.minY) * scaleToView
+            )
+            context.scaleBy(x: scaleToView, y: scaleToView)
+            ImageDocument.draw(layer: previewLayer, stepIndex: model.document.state.layers.count + 1,
+                               in: context, sourceImage: model.document.sourceImage)
+            context.restoreGState()
+        }
+
+        if let selID = model.selectedLayerID,
+           let layer = model.document.state.layers.first(where: { $0.id == selID }) {
+            let box = toViewRect(layer.boundingBox)
+            NSColor.systemBlue.setStroke()
+            let path = NSBezierPath(rect: box)
+            path.lineWidth = 1.5
+            path.setLineDash([4, 3], count: 2, phase: 0)
+            path.stroke()
+
+            let handleR: CGFloat = 5.0
+            for item in layer.controlHandles {
+                let viewPt = toViewRect(CGRect(origin: item.point, size: .zero)).origin
+                let hRect = CGRect(x: viewPt.x - handleR, y: viewPt.y - handleR, width: handleR * 2, height: handleR * 2)
+                let circle = NSBezierPath(ovalIn: hRect)
+                NSColor.white.setFill()
+                circle.fill()
+                NSColor.systemBlue.setStroke()
+                circle.lineWidth = 1.8
+                circle.stroke()
+            }
+        }
+
+        for suggestion in model.pendingSuggestions {
+            let box = toViewRect(suggestion.rect)
+            (suggestion.selected ? NSColor.systemOrange : NSColor.systemGray).withAlphaComponent(0.28).setFill()
+            box.fill()
+            (suggestion.selected ? NSColor.systemOrange : NSColor.systemGray).setStroke()
+            NSBezierPath(rect: box).stroke()
+        }
+    }
+
+    func cropViewRect(_ draft: CGRect, in image: CGRect) -> CGRect {
+        CGRect(x: image.minX + draft.minX * image.width, y: image.minY + draft.minY * image.height,
+               width: draft.width * image.width, height: draft.height * image.height)
+    }
+
+    private func drawCrop(_ draft: CGRect, in image: CGRect, context: CGContext) {
+        guard !draft.isEmpty else { return }
+        let frame = cropViewRect(draft, in: image)
+        context.saveGState()
+        defer { context.restoreGState() }
+        if model.isRemovingBand {
+            context.setFillColor(NSColor.systemRed.withAlphaComponent(0.25).cgColor)
+            context.fill(frame)
+            context.setStrokeColor(NSColor.systemRed.cgColor)
+            context.setLineWidth(2)
+            context.stroke(frame)
+            return
+        }
+        context.addRect(image)
+        context.addRect(frame)
+        context.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
+        context.fillPath(using: .evenOdd)
+        context.setStrokeColor(NSColor.systemBlue.cgColor)
+        context.setLineWidth(2)
+        context.stroke(frame)
+        context.setFillColor(NSColor.white.cgColor)
+        let corners = [CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
+                       CGPoint(x: frame.minX, y: frame.maxY), CGPoint(x: frame.maxX, y: frame.maxY)]
+        let edgeCenters = [CGPoint(x: frame.midX, y: frame.minY), CGPoint(x: frame.midX, y: frame.maxY),
+                           CGPoint(x: frame.minX, y: frame.midY), CGPoint(x: frame.maxX, y: frame.midY)]
+        for point in corners + edgeCenters {
+            let handle = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
+            context.fill(handle)
+            context.stroke(handle)
+        }
+    }
+
+    func beginCropDrag(at point: CGPoint, draft: CGRect) {
+        let image = imageViewRect
+        let frame = cropViewRect(draft, in: image)
+        let tolerance: CGFloat = 10
+        let nearFrame = !draft.isEmpty && frame.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+        let vertical: NSRectEdge? = nearFrame && min(abs(point.y - frame.minY), abs(point.y - frame.maxY)) <= tolerance
+            ? (point.y <= frame.midY ? .minY : .maxY) : nil
+        if model.isRemovingBand {
+            if let vertical {
+                cropDrag = (nil, vertical, point, draft)
+            } else if image.contains(point) {
+                bandStart = (point.y - image.minY) / max(1, image.height)
+                updateCropDrag(at: point)
+            }
+            return
+        }
+        guard nearFrame else { return }
+        let horizontal: NSRectEdge? = min(abs(point.x - frame.minX), abs(point.x - frame.maxX)) <= tolerance
+            ? (point.x <= frame.midX ? .minX : .maxX) : nil
+        guard horizontal != nil || vertical != nil else { return }
+        cropDrag = (horizontal, vertical, point, draft)
+    }
+
+    func updateCropDrag(at point: CGPoint) {
+        let image = imageViewRect
+        if let bandStart {
+            let end = min(1, max(0, (point.y - image.minY) / max(1, image.height)))
+            model.cropDraft = CGRect(x: 0, y: min(bandStart, end), width: 1, height: abs(end - bandStart))
+            needsDisplay = true
+            return
+        }
+        guard let drag = cropDrag else { return }
+        let minWidth = min(1, 4 / CGFloat(activeImage.width))
+        let minHeight = min(1, 4 / CGFloat(activeImage.height))
+        let dx = (point.x - drag.origin.x) / max(1, image.width)
+        let dy = (point.y - drag.origin.y) / max(1, image.height)
+        var (left, right, top, bottom) = (drag.rect.minX, drag.rect.maxX, drag.rect.minY, drag.rect.maxY)
+        if drag.horizontal == .minX { left = max(0, min(right - minWidth, left + dx)) }
+        if drag.horizontal == .maxX { right = min(1, max(left + minWidth, right + dx)) }
+        if drag.vertical == .minY { top = max(0, min(bottom - minHeight, top + dy)) }
+        if drag.vertical == .maxY { bottom = min(1, max(top + minHeight, bottom + dy)) }
+        model.cropDraft = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+        needsDisplay = true
+    }
+
+}

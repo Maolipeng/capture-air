@@ -51,6 +51,26 @@ final class CaptureController: NSObject {
     private(set) var recentProjectKits: [ProjectKit] = []
 
     @ObservationIgnored private lazy var captureLifecycle = CaptureSessionLifecycle(preferences: preferences, feedback: feedback)
+    @ObservationIgnored private lazy var sessionCoordinator = CaptureSessionCoordinator(
+        preferences: preferences, pasteboard: pasteboard, archive: archive,
+        editor: editor, delivery: delivery, recording: recording, scrolling: scrolling,
+        ocrPanel: ocrPanel, liveMirror: liveMirror, feedback: feedback,
+        actions: .init(
+            currentSession: { [weak self] in self?.session },
+            finish: { [weak self] in self?.finish(restorePreviousApp: $0) },
+            setMirrorActive: { [weak self] in self?.isMirrorActive = $0 },
+            startWhiteboardOnScreen: { [weak self] screenFrame in
+                guard let self else { return }
+                if let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) ?? NSScreen.captureMouseScreen {
+                    self.whiteboard.start(on: screen)
+                    self.isWhiteboardActive = true
+                }
+            },
+            startDelayedRegion3s: { [weak self] in self?.startDelayed(.region, seconds: 3) },
+            openLibrary: { [weak self] in self?.openLibrary(tab: .history) },
+            showSettings: { [weak self] in self?.showSettings() }
+        )
+    )
     private var session: CaptureSession? { captureLifecycle.session }
     @ObservationIgnored private var settingsWindow: NSWindow?
 
@@ -59,6 +79,7 @@ final class CaptureController: NSObject {
         self.libraryStore = store
         self.clipboardMonitor = store.map { ClipboardMonitor(store: $0) }
         super.init()
+        _ = delivery
         recording.canStart = { [weak self] in self?.isCapturing == false }
         recording.onError = CaptureFeedback.showAlert
         recording.onFinished = { [weak self] media in self?.delivery.presentRecording(media) }
@@ -171,7 +192,7 @@ final class CaptureController: NSObject {
         captureLifecycle.start(
             mode, initialSelection: initialSelection, recording: recording,
             kitBadge: { [weak self] in self?.activeProjectKit.map { "\($0.name) · \($0.itemCount)" } },
-            onSessionReady: { [weak self] in self?.connect($0) }
+            onSessionReady: { [weak self] in self?.sessionCoordinator.connect($0) }
         )
     }
 
@@ -313,7 +334,7 @@ final class CaptureController: NSObject {
         captureLifecycle.cancelRequest()
         cancelDelay()
         if scrolling.hasFrames {
-            completeScroll()
+            sessionCoordinator.completeScroll()
         } else if recording.isActive {
             recording.stopAndDeliver()
         } else {
@@ -343,7 +364,7 @@ final class CaptureController: NSObject {
     }
 
     func completeScrollFromMenu() {
-        completeScroll()
+        sessionCoordinator.completeScroll()
     }
 
     func cancelScrollFromMenu() {
@@ -442,252 +463,6 @@ final class CaptureController: NSObject {
 
     func openPermissionSettings() {
         CaptureSessionLifecycle.openPermissionSettings()
-    }
-
-    // MARK: - Session Wiring
-
-    private func connect(_ session: CaptureSession) {
-        session.onCrossDisplaySelection = { [weak self, weak session] globalRect, isOCR, isSilentOCR in
-            guard let self, let session, self.session === session else { return false }
-            completeCrossScreenCapture(globalRect: globalRect, isOCR: isOCR, isSilentOCR: isSilentOCR, in: session)
-            return true
-        }
-        for entry in session.entries {
-            let canvas = entry.canvas
-            let snapshot = entry.snapshot
-
-            canvas.onCancel = { [weak self, weak session] in
-                guard let self, let session, self.session === session else { return }
-                finish()
-            }
-            canvas.onScrollRegion = { [weak self, weak session, weak entry] region in
-                guard let self, let session, let entry, self.session === session else { return }
-                self.scrolling.start(
-                    in: session, entry: entry, region: region,
-                    onFinish: { [weak self] in self?.completeScroll() },
-                    onCancel: { [weak self] in self?.finish() }
-                )
-            }
-            canvas.onRecordRegion = { [weak self, weak session] region, format in
-                guard let self, let session, self.session === session else { return }
-                let previousApp = session.previousApp
-                let key = ScreenCapture.displayUUID(for: snapshot.displayID) ?? "\(snapshot.displayID)"
-                self.preferences.recordSelection(region, for: key)
-                self.finish(restorePreviousApp: false)
-                self.recording.presentRegionSetup(snapshot: snapshot, region: region, format: format, previousApp: previousApp)
-            }
-            canvas.onRecordWindow = { [weak self, weak session] target, format in
-                guard let self, let session, self.session === session else { return }
-                let previousApp = session.previousApp
-                self.finish(restorePreviousApp: false)
-                self.recording.presentWindowSetup(snapshot: snapshot, target: target, format: format, previousApp: previousApp)
-            }
-            canvas.onMirrorRegion = { [weak self, weak session] region in
-                guard let self, let session, self.session === session else { return }
-                let scaleX = CGFloat(snapshot.image.width) / snapshot.screenFrame.width
-                let scaleY = CGFloat(snapshot.image.height) / snapshot.screenFrame.height
-                let pixelSize = CGSize(width: (region.width * scaleX).rounded(), height: (region.height * scaleY).rounded())
-                self.finish(restorePreviousApp: false)
-                self.isMirrorActive = true
-                Task { @MainActor [weak self] in
-                    do {
-                        try await self?.liveMirror.startRegion(displayID: snapshot.displayID, region: region, pixelSize: pixelSize)
-                    } catch {
-                        self?.isMirrorActive = false
-                        CaptureFeedback.showAlert(L10n.t("无法开启实时镜像", "Couldn't Start Live Mirror"), error.localizedDescription)
-                    }
-                }
-            }
-            canvas.onMirrorWindow = { [weak self, weak session] target in
-                guard let self, let session, self.session === session else { return }
-                self.finish(restorePreviousApp: false)
-                self.isMirrorActive = true
-                Task { @MainActor [weak self] in
-                    do {
-                        try await self?.liveMirror.startWindow(target)
-                    } catch {
-                        self?.isMirrorActive = false
-                        CaptureFeedback.showAlert(L10n.t("无法开启窗口镜像", "Couldn't Start Window Mirror"), error.localizedDescription)
-                    }
-                }
-            }
-            canvas.onOutput = { [weak self, weak session, weak entry] output, document, scale, region in
-                guard let self, let session, let entry, self.session === session else { return }
-                if let region {
-                    let key = snapshot.displayUUID ?? "\(snapshot.displayID)"
-                    self.preferences.recordSelection(region, for: key)
-                }
-                self.delivery.handle(
-                    output, document: document, scale: scale, in: session, entry: entry,
-                    isCurrent: { [weak self] in self?.session === $0 },
-                    finish: { [weak self] in self?.finish(restorePreviousApp: $0) }
-                )
-            }
-            canvas.onWindow = { [weak self, weak session, weak canvas] target in
-                Task { @MainActor in
-                    guard let self, let session, let canvas, self.session === session else { return }
-                    do {
-                        let image = try await ScreenCapture.captureWindow(target)
-                        guard self.session === session else { return }
-                        canvas.showWindow(image, at: target)
-                    } catch {
-                        guard self.session === session else { return }
-                        canvas.windowFailed(L10n.t("该窗口暂时无法截取，请选择其他窗口。", "Couldn't capture this window. Please choose another."))
-                    }
-                }
-            }
-            canvas.onColorPicked = { [weak self] color, format in
-                guard let self else { return }
-                self.preferences.colorFormat = format
-                let value = format == .hex ? color.hexString : color.rgbString
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(value, forType: .string)
-                self.finish()
-                self.showToast(L10n.t("已复制颜色 \(value)", "Copied color \(value)"))
-            }
-            canvas.onMeasureCopied = { [weak self] text in
-                guard let self else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-                self.finish()
-                self.showToast(L10n.t("已复制测量结果：\(text)", "Copied measurement: \(text)"))
-            }
-            canvas.onModeDockOriginRatioChanged = { [weak self] ratio in
-                guard let self, self.preferences.captureModeDockRememberDrag else { return }
-                self.preferences.captureModeDockCustomOriginRatio = ratio
-            }
-            canvas.onStartWhiteboard = { [weak self, weak session] in
-                guard let self, let session, self.session === session else { return }
-                let screenFrame = snapshot.screenFrame
-                self.finish(restorePreviousApp: true)
-                if let screen = NSScreen.screens.first(where: { $0.frame == screenFrame }) ?? NSScreen.captureMouseScreen {
-                    self.whiteboard.start(on: screen)
-                    self.isWhiteboardActive = true
-                }
-            }
-            canvas.onStartDelayRegion3s = { [weak self, weak session] in
-                guard let self, let session, self.session === session else { return }
-                self.finish(restorePreviousApp: true)
-                self.startDelayed(.region, seconds: 3)
-            }
-            canvas.onOpenLibrary = { [weak self, weak session] in
-                guard let self, let session, self.session === session else { return }
-                self.finish(restorePreviousApp: false)
-                self.openLibrary(tab: .history)
-            }
-            canvas.onSilentOCRRegion = { [weak self, weak session] document in
-                guard let self, let session, self.session === session else { return }
-                self.finish(restorePreviousApp: true)
-                guard let clean = try? document.renderForAnalysis() else { return }
-                self.showToast(L10n.t("正在识别文字…", "Recognizing text…"))
-                Task { @MainActor [weak self] in
-                    let text = await Task.detached(priority: .userInitiated) {
-                        (try? VisionService.analyze(clean).formattedText(mode: .standard)) ?? ""
-                    }.value
-                    guard let self else { return }
-                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.isEmpty {
-                        self.showToast(L10n.t("选区内未识别到文字", "No text found in selection"))
-                    } else {
-                        self.pasteboard.copyTextToClipboard(trimmed)
-                        self.showToast(L10n.t("已静默识别并复制 \(trimmed.count) 字", "Copied \(trimmed.count) characters via Silent OCR"))
-                    }
-                }
-            }
-            canvas.onOpenSettings = { [weak self, weak session] in
-                guard let self, let session, self.session === session else { return }
-                self.finish(restorePreviousApp: false)
-                self.showSettings()
-            }
-            canvas.resolveToolColor = { [weak self] tool in
-                self?.preferences.preferredColor(for: tool) ?? tool.defaultColor
-            }
-            canvas.onToolColorChanged = { [weak self] tool, color in
-                self?.preferences.setPreferredColor(color, for: tool)
-            }
-            canvas.toolbarState.color = preferences.preferredColor(for: canvas.toolbarState.tool)
-        }
-    }
-
-    private func completeCrossScreenCapture(globalRect: CGRect, isOCR: Bool, isSilentOCR: Bool, in session: CaptureSession) {
-        let slices = session.entries.map {
-            MultiDisplayCompositor.DisplaySlice(
-                screenFrame: $0.snapshot.screenFrame,
-                scaleFactor: $0.snapshot.scaleFactor,
-                image: $0.snapshot.image
-            )
-        }
-        guard let composed = try? MultiDisplayCompositor.compose(displays: slices, globalSelection: globalRect) else {
-            session.canvas.show(L10n.t("跨屏区域未能拼接，请重新拖选。", "Couldn't stitch cross-display area. Please drag again."))
-            return
-        }
-
-        let appName = session.previousApp?.localizedName
-        let appVersion = session.previousApp?.bundleURL
-            .flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
-
-        if isSilentOCR {
-            finish(restorePreviousApp: true)
-            showToast(L10n.t("正在跨屏静默识别文字…", "Recognizing text across displays…"))
-            let targetImage = composed.image
-            Task { @MainActor [weak self] in
-                let text = await Task.detached(priority: .userInitiated) {
-                    (try? VisionService.analyze(targetImage).formattedText(mode: .standard)) ?? ""
-                }.value
-                guard let self else { return }
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty {
-                    self.showToast(L10n.t("跨屏选区内未识别到文字", "No text found in cross-display selection"))
-                } else {
-                    self.pasteboard.copyTextToClipboard(trimmed)
-                    self.showToast(L10n.t("已跨屏静默识别并复制 \(trimmed.count) 字", "Copied \(trimmed.count) characters across displays"))
-                }
-            }
-            return
-        }
-
-        if isOCR {
-            finish(restorePreviousApp: false)
-            ocrPanel.presentForImage(composed.image)
-            return
-        }
-
-        let doc = ImageDocument(
-            sourceImage: composed.image,
-            sourceScale: composed.scaleFactor,
-            sourceAppName: appName,
-            sourceAppVersion: appVersion
-        )
-        try? pasteboard.copyImageToClipboard(composed.image)
-        let recorded = archive.recordCaptureAsset(composed.image, kind: .screenshot, appName: appName)
-        finish(restorePreviousApp: false)
-        editor.openEditor(
-            document: doc,
-            title: L10n.t("拾屏 · 跨屏拼接（\(composed.displayCount) 屏 · \(composed.image.width) × \(composed.image.height) px）", "Capture Air · Cross-Display (\(composed.displayCount) displays · \(composed.image.width) × \(composed.image.height) px)"),
-            sourceAssetID: recorded.asset?.id
-        )
-        showToast(L10n.t("已跨 \(composed.displayCount) 屏拼接并复制 · 已在编辑器打开", "Stitched \(composed.displayCount) displays, copied & opened in Editor"))
-    }
-
-    private func completeScroll() {
-        guard let current = session else { return }
-        let appName = current.previousApp?.localizedName
-        let appVersion = current.previousApp?.bundleURL
-            .flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
-        scrolling.complete { [weak self, weak current] image, scale in
-            guard let self, let current, self.session === current else { return }
-            finish(restorePreviousApp: false)
-            let doc = ImageDocument(
-                sourceImage: image, sourceScale: scale,
-                sourceAppName: appName, sourceAppVersion: appVersion
-            )
-            let recorded = archive.recordCaptureAsset(image, kind: .scrolling, appName: appName)
-            editor.openEditor(
-                document: doc,
-                title: L10n.t("拾屏 · 滚动长截图（\(image.width) × \(image.height) px）", "Capture Air · Scrolling Capture (\(image.width) × \(image.height) px)"),
-                sourceAssetID: recorded.asset?.id
-            )
-        }
     }
 
     func flushScreenshotArchive() {

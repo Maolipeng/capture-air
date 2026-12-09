@@ -12,6 +12,7 @@ final class CaptureEditorDelivery {
     private let superActions: SuperActionsWindowController
     private let editorManager = ImageEditorWindowManager()
     private var diffBaseline: DiffBaseline?
+    var onPresentQuickOverlay: ((_ image: CGImage, _ document: ImageDocument, _ savedURL: URL?, _ asset: LibraryAsset?, _ kitItem: ProjectKitItem?, _ subtitle: String) -> Void)?
 
     init(
         preferences: AppPreferences, archive: CaptureAssetArchive, pasteboard: CapturePasteboard,
@@ -32,14 +33,14 @@ final class CaptureEditorDelivery {
         var lastPersistedVersion = -1
         weak var editorModelRef: ImageEditorModel?
 
-        let persistEditedOutput: (CGImage) -> Void = { [weak self] img in
-            guard let self else { return }
+        let persistEditedOutput: (CGImage) -> (asset: LibraryAsset?, kitItem: ProjectKitItem?) = { [weak self] img in
+            guard let self else { return (nil, nil) }
             let latestDoc = editorModelRef?.document ?? document
             let shouldRecordKit = self.archive.activeKit != nil
             let shouldRecordEditableHistory = self.preferences.historyEnabled
                 && (latestDoc.hasNonDestructiveEdits || latestDoc.state.cropRect != document.state.cropRect)
                 && latestDoc.version != lastPersistedVersion
-            guard shouldRecordKit || shouldRecordEditableHistory else { return }
+            guard shouldRecordKit || shouldRecordEditableHistory else { return (nil, nil) }
             let result = self.archive.recordCaptureAsset(
                 img,
                 kind: .screenshot,
@@ -51,21 +52,19 @@ final class CaptureEditorDelivery {
                 trackedKitAssetID = newID
                 lastPersistedVersion = latestDoc.version
             }
+            return (result.asset, result.kitItem)
         }
         let model = ImageEditorModel(
             document: document,
             defaultScale: preferences.copyScale,
-            onCopyImage: { [weak self] img in
-                try? self?.pasteboard.copyImageToClipboard(img)
-                persistEditedOutput(img)
+            onCopyImage: { [pasteboard] img in
+                try pasteboard.copyImageToClipboard(img)
             },
             onPinImage: { [weak self] img, scale in
                 self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
             },
             onQuickSave: { [weak self] img, format, appName in
-                let url = self?.quickSaveImage(img, format: format, appName: appName)
-                if url != nil { persistEditedOutput(img) }
-                return url
+                self?.quickSaveImage(img, format: format, appName: appName)
             },
             onRecognize: { [weak self] img in
                 self?.ocrPanel.presentForImage(img)
@@ -88,8 +87,24 @@ final class CaptureEditorDelivery {
             onToolColorChanged: { [weak self] tool, color in
                 self?.preferences.setPreferredColor(color, for: tool)
             },
-            onDidExportImage: { img in
-                persistEditedOutput(img)
+            onDidExportImage: { [weak self] img, action in
+                let persisted = persistEditedOutput(img)
+                guard let self, self.preferences.closeEditorAfterCopyOrSave else { return }
+                let savedURL: URL?
+                let subtitle: String
+                switch action {
+                case .copy:
+                    savedURL = nil
+                    subtitle = L10n.t("已复制", "Copied")
+                case .save(let url):
+                    savedURL = url
+                    subtitle = L10n.t("已保存", "Saved")
+                case .markdownReference:
+                    return
+                }
+                let latestDoc = editorModelRef?.document ?? document
+                self.editorManager.close(documentID: document.id)
+                self.onPresentQuickOverlay?(img, latestDoc, savedURL, persisted.asset, persisted.kitItem, subtitle)
             }
         )
         editorModelRef = model

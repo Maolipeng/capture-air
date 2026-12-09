@@ -1,0 +1,507 @@
+import CaptureAirCore
+import CoreGraphics
+import XCTest
+
+final class ImagingTests: XCTestCase {
+    func testScrollAlignmentForwardExactShift() {
+        let doc = makeSyntheticScrollDocument(totalRows: 900)
+        let prev = makeSignature(from: doc, viewportStart: 0, viewportHeight: 400)
+        let curr = makeSignature(from: doc, viewportStart: 127, viewportHeight: 400)
+
+        let result = ScrollAlignment.match(prev, curr)
+        guard case .forward(let join) = result else {
+            return XCTFail("Expected .forward match, got \(result)")
+        }
+        XCTAssertEqual(join.shift, 127)
+        XCTAssertTrue(join.seamRange.contains(join.seam))
+    }
+
+
+    func testScrollAlignmentWithLargeStickyHeaderAndFooter() {
+        let doc = makeSyntheticScrollDocument(totalRows: 1200)
+        // 110px sticky top navbar (~27.5% of 400px viewport) + 56px sticky bottom footer (~14%).
+        let stickyTop: [[UInt8]] = (0..<110).map { (r: Int) -> [UInt8] in
+            (0..<48).map { (c: Int) -> UInt8 in
+                let val = ((r * 5 + c * 11) % 160) + 40
+                return UInt8(val)
+            }
+        }
+        let stickyBottom: [[UInt8]] = (0..<56).map { (r: Int) -> [UInt8] in
+            (0..<48).map { (c: Int) -> UInt8 in
+                let val = ((r * 9 + c * 7) % 140) + 50
+                return UInt8(val)
+            }
+        }
+
+        let prev = makeSignature(from: doc, viewportStart: 0, viewportHeight: 400,
+                                 stickyTop: stickyTop, stickyBottom: stickyBottom)
+        let curr = makeSignature(from: doc, viewportStart: 94, viewportHeight: 400,
+                                 stickyTop: stickyTop, stickyBottom: stickyBottom)
+
+        let margins = ScrollAlignment.detectStickyMargins(prev, curr)
+        XCTAssertEqual(margins.top, 110)
+        XCTAssertEqual(margins.bottom, 56)
+
+        let result = ScrollAlignment.match(prev, curr)
+        guard case .forward(let join) = result else {
+            return XCTFail("Expected .forward with sticky chrome, got \(result)")
+        }
+        XCTAssertEqual(join.shift, 94)
+        XCTAssertGreaterThanOrEqual(join.seam, 110)
+    }
+
+
+    func testScrollAlignmentReverseDetection() {
+        let doc = makeSyntheticScrollDocument(totalRows: 800)
+        let prev = makeSignature(from: doc, viewportStart: 150, viewportHeight: 400)
+        let curr = makeSignature(from: doc, viewportStart: 60, viewportHeight: 400)
+        XCTAssertEqual(ScrollAlignment.match(prev, curr), .reverse)
+    }
+
+
+    func testScrollSignatureToleratesTinyLocalizedAnimation() {
+        let doc = makeSyntheticScrollDocument(totalRows: 400)
+        let base = makeSignature(from: doc, viewportStart: 0, viewportHeight: 400)
+        var mutatedSamples = base.samples
+        // Simulate a small 6-row × 2-column animated spinner/cursor (<1% pixels, <2% rows).
+        for y in 20..<26 {
+            for x in 10..<12 {
+                mutatedSamples[y * base.columns + x] = 255 &- mutatedSamples[y * base.columns + x]
+            }
+        }
+        let animated = ScrollSignature(rows: base.rows, columns: base.columns, samples: mutatedSamples, texture: base.texture)
+        XCTAssertTrue(base.resembles(animated))
+    }
+
+
+    @MainActor
+    func testImageDocumentUndoRedoAndColorSpacePreservation() throws {
+        let p3Image = makeTestImage(width: 200, height: 100, colorSpaceName: CGColorSpace.displayP3)
+        var doc = ImageDocument(sourceImage: p3Image, sourceScale: 2.0, sourceAppName: "Safari")
+        XCTAssertFalse(doc.canUndo)
+
+        doc.appendLayer(AnnotationLayer(shape: .rectangle(CGRect(x: 10, y: 10, width: 60, height: 40)), color: .red))
+        doc.appendLayer(AnnotationLayer(shape: .loupe(center: CGPoint(x: 100, y: 50), radius: 36, magnification: 2.0), color: .blue))
+        XCTAssertTrue(doc.canUndo)
+        XCTAssertEqual(doc.state.layers.count, 2)
+
+        let renderedP3 = try doc.renderComposite(scale: .original2x)
+        XCTAssertEqual(renderedP3.colorSpace?.name, CGColorSpace.displayP3)
+        XCTAssertEqual(renderedP3.width, 200)
+        XCTAssertEqual(renderedP3.height, 100)
+
+        // 1x Retina downsampling should halve dimensions on a 2x source.
+        let rendered1x = try doc.renderComposite(scale: .standard1x)
+        XCTAssertEqual(rendered1x.width, 100)
+        XCTAssertEqual(rendered1x.height, 50)
+
+        XCTAssertTrue(doc.undo())
+        XCTAssertEqual(doc.state.layers.count, 1)
+        XCTAssertTrue(doc.canRedo)
+
+        XCTAssertTrue(doc.redo())
+        XCTAssertEqual(doc.state.layers.count, 2)
+    }
+
+
+    func testCaptureSelectionGeometryClipsAndMapsViewPointsToSourcePixels() {
+        let view = CGRect(x: 40, y: 30, width: 200, height: 100)
+        let geometry = CaptureSelectionGeometry(sourceViewRect: view, imageBounds: CGRect(x: 0, y: 0, width: 400, height: 300))
+        XCTAssertEqual(geometry.toPixel(CGPoint(x: 55, y: 45)), CGPoint(x: 30, y: 45))
+        XCTAssertEqual(geometry.toPixel(CGRect(x: 20, y: 25, width: 45, height: 15)), CGRect(x: 0, y: 0, width: 50, height: 30))
+        XCTAssertEqual(geometry.toView(CGRect(x: 0, y: 0, width: 50, height: 30)), CGRect(x: 40, y: 30, width: 25, height: 10))
+
+        let selection = CGRect(x: 60, y: 50, width: 80, height: 40)
+        XCTAssertEqual(geometry.moved(selection, dx: -100, dy: 200), CGRect(x: 40, y: 90, width: 80, height: 40))
+        XCTAssertEqual(geometry.resized(selection, handle: .topLeft, to: CGPoint(x: 160, y: 90)), CGRect(x: 132, y: 82, width: 8, height: 8))
+    }
+
+
+    func testCaptureSelectionAspectAndWindowSnappingRespectBounds() {
+        let screen = CGRect(x: -200, y: -50, width: 400, height: 260)
+        let aspect = CGFloat(16) / 9
+        let wide = CaptureSelectionGeometry.draggedRect(from: CGPoint(x: 120, y: 160), to: CGPoint(x: -300, y: 300), in: screen, aspect: aspect)
+        XCTAssertTrue(screen.contains(wide))
+        XCTAssertEqual(wide.width / wide.height, aspect, accuracy: 0.0001)
+        XCTAssertEqual(wide.maxX, 120)
+        XCTAssertEqual(wide.maxY, 210)
+
+        let window = CGRect(x: 20, y: 30, width: 100, height: 80)
+        XCTAssertEqual(CaptureSelectionGeometry.snappedEndpoint(CGPoint(x: 117, y: 106), edges: [window]), CGPoint(x: 120, y: 110))
+        XCTAssertEqual(CaptureSelectionGeometry.snappedEndpoint(CGPoint(x: 117, y: 160), edges: [window]), CGPoint(x: 117, y: 160))
+        let geometry = CaptureSelectionGeometry(sourceViewRect: screen, imageBounds: CGRect(x: 0, y: 0, width: 800, height: 520))
+        let square = CGRect(x: 30, y: 30, width: 40, height: 40)
+        let resized = geometry.resized(square, handle: .right, to: CGPoint(x: 94, y: 55), aspect: 1)
+        XCTAssertEqual(resized, CGRect(x: 30, y: 18, width: 64, height: 64))
+    }
+
+
+    @MainActor
+    func testRemovingImageBandPreservesPixelsAnnotationsAndUndo() throws {
+        let image = makeTestImage(width: 80, height: 120) { context in
+            context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 90, width: 80, height: 30))
+            context.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 80, height: 30))
+        }
+        let below = AnnotationLayer(shape: .rectangle(CGRect(x: 10, y: 100, width: 20, height: 10)), color: .white, strokeWidth: 2)
+        let inside = AnnotationLayer(shape: .rectangle(CGRect(x: 10, y: 50, width: 20, height: 10)), color: .white, strokeWidth: 2)
+        var document = ImageDocument(sourceImage: image, sourceScale: 1, layers: [inside, below])
+        try document.removeDisplayedBand(0.25...0.75)
+        XCTAssertEqual(document.sourceImage.height, 60)
+        XCTAssertEqual(document.samplePixel(at: CGPoint(x: 2, y: 29))?.r, 255)
+        XCTAssertEqual(document.samplePixel(at: CGPoint(x: 2, y: 30))?.b, 255)
+        XCTAssertEqual(document.state.layers, [below.translated(dx: 0, dy: -60)])
+        XCTAssertTrue(document.undo())
+        XCTAssertTrue(document.sourceImage === image)
+        XCTAssertEqual(document.state.layers, [inside, below])
+        XCTAssertTrue(document.redo())
+        XCTAssertEqual(document.sourceImage.height, 60)
+
+        var crossing = ImageDocument(sourceImage: image, layers: [
+            AnnotationLayer(shape: .solidRedact(CGRect(x: 5, y: 20, width: 40, height: 40)), color: .black)
+        ])
+        XCTAssertThrowsError(try crossing.removeDisplayedBand(0.25...0.75)) { error in
+            XCTAssertTrue(error is ImageBandCutError)
+        }
+        XCTAssertFalse(crossing.canUndo)
+        XCTAssertTrue(crossing.sourceImage === image)
+        XCTAssertThrowsError(try crossing.removeDisplayedBand(0...0.75))
+    }
+
+
+    @MainActor
+    func testRemovingDisplayedBandHandlesAllRotationsAndAnExistingCrop() throws {
+        let image = makeTestImage(width: 160, height: 130) { context in
+            context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 80, height: 65))
+            context.setFillColor(CGColor(red: 0, green: 1, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 80, y: 65, width: 80, height: 65))
+        }
+        for turns in 0..<4 {
+            let state = ImageDocument.State(cropRect: CGRect(x: 20, y: 10, width: 120, height: 100), quarterTurns: turns)
+            var document = ImageDocument(sourceImage: image, sourceScale: 1, state: state)
+            let before = try document.renderComposite()
+            let original = ImageDocument(sourceImage: before)
+            let originalHeight = before.height
+            try document.removeDisplayedBand(0.2...0.5)
+            let rendered = try document.renderComposite()
+            let output = ImageDocument(sourceImage: rendered)
+            XCTAssertEqual(rendered.width, before.width)
+            XCTAssertEqual(rendered.height, originalHeight * 7 / 10)
+            for y in 0..<rendered.height {
+                let beforeY = y < originalHeight / 5 ? y : y + originalHeight * 3 / 10
+                let expected = original.samplePixel(at: CGPoint(x: before.width / 2 - 3, y: beforeY))
+                XCTAssertEqual(output.samplePixel(at: CGPoint(x: rendered.width / 2 - 3, y: y)), expected)
+            }
+        }
+    }
+
+
+    @MainActor
+    func testEditorCropMapsRotatedPreviewAndKeepsAnnotationsUndoable() throws {
+        let image = makeTestImage(width: 160, height: 120)
+        let initialCrop = CGRect(x: 20, y: 10, width: 120, height: 80)
+        let arrow = AnnotationLayer(shape: .arrow(start: CGPoint(x: 55, y: 45), tip: CGPoint(x: 75, y: 55)), color: .red)
+        let expected = [
+            CGRect(x: 50, y: 20, width: 60, height: 40),
+            CGRect(x: 35, y: 30, width: 60, height: 40),
+            CGRect(x: 50, y: 40, width: 60, height: 40),
+            CGRect(x: 65, y: 30, width: 60, height: 40)
+        ]
+        for turns in 0..<4 {
+            let state = ImageDocument.State(cropRect: initialCrop, quarterTurns: turns, layers: [arrow])
+            var document = ImageDocument(sourceImage: image, state: state)
+            document.trimDisplayedImage(to: CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.5))
+            XCTAssertEqual(document.state.cropRect, expected[turns])
+            XCTAssertEqual(document.state.layers, [arrow])
+            let output = try document.renderComposite()
+            XCTAssertEqual(output.width, turns.isMultiple(of: 2) ? 60 : 40)
+            XCTAssertEqual(output.height, turns.isMultiple(of: 2) ? 40 : 60)
+            XCTAssertTrue(document.undo())
+            XCTAssertEqual(document.state, state)
+        }
+    }
+
+
+    @MainActor
+    func testImageDocumentBeautifyRotateAndExportEncoders() throws {
+        let img = makeTestImage(width: 120, height: 80)
+        var doc = ImageDocument(sourceImage: img, sourceScale: 2.0)
+        doc.rotateClockwise()
+        let rotated = try doc.renderComposite(scale: .original2x)
+        XCTAssertEqual(rotated.width, 80)
+        XCTAssertEqual(rotated.height, 120)
+
+        doc.mutate {
+            $0.beautify.enabled = true
+            $0.beautify.padding = 20
+        }
+        let beautified = try doc.renderComposite(scale: .original2x)
+        XCTAssertEqual(beautified.width, 80 + 80)  // + 2 * 20 * 2x
+        XCTAssertEqual(beautified.height, 120 + 80)
+
+        let png = try ImageDocument.encode(beautified, format: .png)
+        XCTAssertEqual(Array(png.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
+
+        let jpg = try ImageDocument.encode(beautified, format: .jpeg)
+        XCTAssertEqual(Array(jpg.prefix(2)), [0xFF, 0xD8])
+
+        // Tall image multi-page PDF check.
+        let tall = makeTestImage(width: 200, height: 900)
+        let pdf = try ImageDocument.encode(tall, format: .pdf)
+        XCTAssertEqual(String(data: pdf.prefix(4), encoding: .ascii), "%PDF")
+    }
+
+
+    func testPixelSamplingAndFilenameTemplate() {
+        let img = makeTestImage(width: 20, height: 20, color: (1.0, 0.0, 0.5))
+        let doc = ImageDocument(sourceImage: img, sourceScale: 1.0)
+        let sampled = doc.samplePixel(at: CGPoint(x: 5, y: 5))
+        XCTAssertNotNil(sampled)
+        XCTAssertEqual(sampled?.r, 255)
+        XCTAssertEqual(sampled?.g, 0)
+        XCTAssertEqual(sampled?.b ?? 0, 128, accuracy: 2)
+
+        let name = ImageDocument.formatFilename(template: "拾屏-{app}-{date}", appName: "Xcode/Beta")
+        XCTAssertTrue(name.contains("Xcode-Beta"))
+        XCTAssertFalse(name.contains("/"))
+    }
+
+
+    func testImageDiffDetectsChangedRegionAndFiltersNoise() throws {
+        let base = makeTestImage(width: 100, height: 100, color: (0.5, 0.5, 0.5))
+        let same = makeTestImage(width: 100, height: 100, color: (0.5, 0.5, 0.5))
+        let zeroDiff = try ImageDiff.compare(baseline: base, current: same, tolerance: 0)
+        XCTAssertEqual(zeroDiff.changedPixels, 0)
+        XCTAssertNil(zeroDiff.changedBounds)
+
+        let modified = makeTestImage(width: 100, height: 100, color: (0.5, 0.5, 0.5)) { ctx in
+            ctx.setFillColor(CGColor(srgbRed: 0.9, green: 0.1, blue: 0.1, alpha: 1))
+            // CoreGraphics bottom-left coordinates: rect at (20, 30) size 10×10
+            ctx.fill(CGRect(x: 20, y: 30, width: 10, height: 10))
+        }
+        let diff = try ImageDiff.compare(baseline: base, current: modified, tolerance: 3)
+        XCTAssertEqual(diff.changedPixels, 100)
+        XCTAssertEqual(diff.changedBounds?.width, 10)
+        XCTAssertEqual(diff.changedBounds?.height, 10)
+    }
+
+
+    func testImageDiffScaleToBaselineAligns1xDesignAnd2xScreenshot() throws {
+        // 1x baseline design (100x80) with uniform blue fill + white center rect
+        let base1x = try makeTwoToneImage(width: 100, height: 80)
+        // 2x Retina screenshot (200x160) with identical proportional layout
+        let curr2x = try makeTwoToneImage(width: 200, height: 160)
+
+        let baseline = DiffBaseline(scaleFactor: 1.0, sourceName: "mockup.psd", image: base1x)
+        XCTAssertEqual(baseline.sourceName, "mockup.psd")
+
+        let scaledResult = try ImageDiff.compare(
+            baseline: baseline.image,
+            current: curr2x,
+            tolerance: 4,
+            alignment: .scaleToBaseline
+        )
+        XCTAssertTrue(scaledResult.sizeMismatch)
+        XCTAssertEqual(scaledResult.alignment, .scaleToBaseline)
+        XCTAssertEqual(scaledResult.alignedBaselineImage.width, 100)
+        XCTAssertEqual(scaledResult.alignedCurrentImage.width, 100)
+        XCTAssertEqual(scaledResult.alignedCurrentImage.height, 80)
+        XCTAssertEqual(scaledResult.changedPixels, 0)
+    }
+
+
+    @MainActor
+    func testImageCollageHorizontalVerticalAndGrid() throws {
+        let img1 = makeTestImage(width: 200, height: 100, color: (0.9, 0.2, 0.2))
+        let img2 = makeTestImage(width: 200, height: 100, color: (0.2, 0.2, 0.9))
+        let img3 = makeTestImage(width: 200, height: 100, color: (0.2, 0.8, 0.3))
+
+        let horiz = try ImageCollage.render(
+            items: [CollageItem(image: img1, label: "Before"), CollageItem(image: img2, label: "After")],
+            options: CollageOptions(layout: .horizontal, spacing: 20, padding: 30)
+        )
+        XCTAssertEqual(horiz.width, 30 * 2 + 200 * 2 + 20)
+        XCTAssertEqual(horiz.height, 30 * 2 + 100 + 42)
+
+        let vert = try ImageCollage.render(
+            items: [CollageItem(image: img1), CollageItem(image: img2)],
+            options: CollageOptions(layout: .vertical, spacing: 16, padding: 20)
+        )
+        XCTAssertEqual(vert.width, 20 * 2 + 200)
+        XCTAssertEqual(vert.height, 20 * 2 + 100 * 2 + 16)
+
+        let grid = try ImageCollage.render(
+            items: [CollageItem(image: img1), CollageItem(image: img2), CollageItem(image: img3)],
+            options: CollageOptions(layout: .grid2x2, spacing: 10, padding: 15)
+        )
+        XCTAssertEqual(grid.width, 15 * 2 + 200 * 2 + 10)
+        XCTAssertEqual(grid.height, 15 * 2 + 100 * 2 + 10)
+    }
+
+
+    @MainActor
+    func testWatermarkAutoContrastVisibleOnPureWhiteAndPureBlackImages() throws {
+        // Pure white canvas: auto contrast must draw dark ink so watermark is clearly visible.
+        let white = try makeSolidImage(width: 600, height: 400, r: 1, g: 1, b: 1)
+        var whiteDoc = ImageDocument(sourceImage: white, sourceScale: 2.0)
+        whiteDoc.mutate {
+            $0.watermark = WatermarkStyle(enabled: true, text: "CONFIDENTIAL", opacity: 0.45, tiled: true, colorMode: .auto)
+        }
+        let whiteOut = try whiteDoc.renderComposite(scale: .original2x, includeDecorations: true)
+        let whiteDiff = try ImageDiff.compare(baseline: white, current: whiteOut, tolerance: 8)
+        XCTAssertGreaterThan(whiteDiff.changedPixels, 500, "Tiled auto-contrast watermark must be clearly visible on white background")
+
+        // Pure black canvas: auto contrast must draw light ink so watermark is clearly visible.
+        let black = try makeSolidImage(width: 600, height: 400, r: 0, g: 0, b: 0)
+        var blackDoc = ImageDocument(sourceImage: black, sourceScale: 2.0)
+        blackDoc.mutate {
+            $0.watermark = WatermarkStyle(enabled: true, text: "CONFIDENTIAL", opacity: 0.45, tiled: false, colorMode: .auto)
+        }
+        let blackOut = try blackDoc.renderComposite(scale: .original2x, includeDecorations: true)
+        let blackDiff = try ImageDiff.compare(baseline: black, current: blackOut, tolerance: 8)
+        XCTAssertGreaterThan(blackDiff.changedPixels, 100, "Corner auto-contrast watermark must be clearly visible on dark background")
+    }
+
+
+    func testAnnotationToolDefaultColorsAndCapabilities() {
+        XCTAssertEqual(AnnotationTool.arrow.defaultColor, .red)
+        XCTAssertEqual(AnnotationTool.highlighter.defaultColor, .yellow)
+        XCTAssertEqual(AnnotationTool.solidRedact.defaultColor, .black)
+        XCTAssertEqual(AnnotationTool.brush.defaultColor, .blue)
+        XCTAssertTrue(AnnotationTool.arrow.supportsColor)
+        XCTAssertTrue(AnnotationTool.arrow.supportsStroke)
+        XCTAssertTrue(AnnotationTool.text.supportsColor)
+        XCTAssertTrue(AnnotationTool.text.supportsFontSize)
+        XCTAssertFalse(AnnotationTool.mosaic.supportsColor)
+        XCTAssertFalse(AnnotationTool.loupe.supportsColor)
+    }
+
+
+    @MainActor
+    func testSixteenAnnotationToolsRenderCapabilitiesAndTranslation() throws {
+        XCTAssertEqual(AnnotationTool.allCases.count, 16)
+        XCTAssertTrue(AnnotationTool.line.supportsColor && AnnotationTool.line.supportsStroke)
+        XCTAssertTrue(AnnotationTool.ellipse.supportsColor && AnnotationTool.ellipse.supportsStroke)
+        XCTAssertTrue(AnnotationTool.callout.supportsColor && AnnotationTool.callout.supportsFontSize && AnnotationTool.callout.isTextBased)
+        XCTAssertTrue(AnnotationTool.stamp.supportsColor)
+        XCTAssertEqual(AnnotationTool.stamp.defaultColor, .green)
+        XCTAssertFalse(AnnotationTool.blur.supportsColor)
+
+        let base = try makeTwoToneImage(width: 320, height: 240)
+        var doc = ImageDocument(sourceImage: base, sourceScale: 2.0)
+
+        let lineLayer = AnnotationLayer(shape: .line(start: CGPoint(x: 20, y: 20), end: CGPoint(x: 180, y: 40)), color: .red, strokeWidth: 5)
+        let ellipseLayer = AnnotationLayer(shape: .ellipse(CGRect(x: 30, y: 50, width: 100, height: 70)), color: .blue, strokeWidth: 5)
+        let blurLayer = AnnotationLayer(shape: .blur(rect: CGRect(x: 60, y: 50, width: 120, height: 90), radius: 18), color: .black, strokeWidth: 4)
+        let calloutLayer = AnnotationLayer(shape: .callout(content: "重点说明", origin: CGPoint(x: 40, y: 150), fontSize: 18), color: .orange, strokeWidth: 4)
+        let stampLayer = AnnotationLayer(shape: .stamp(kind: .check, center: CGPoint(x: 240, y: 120)), color: .green, strokeWidth: 4)
+
+        XCTAssertTrue(blurLayer.isRedaction)
+        XCTAssertFalse(calloutLayer.isRedaction)
+        XCTAssertFalse(stampLayer.isRedaction)
+
+        // Verify boundingBox & translation shift coordinates cleanly
+        let movedStamp = stampLayer.translated(dx: 15, dy: -10)
+        XCTAssertEqual(movedStamp.boundingBox.midX, stampLayer.boundingBox.midX + 15, accuracy: 0.5)
+        XCTAssertEqual(movedStamp.boundingBox.midY, stampLayer.boundingBox.midY - 10, accuracy: 0.5)
+
+        doc.appendLayer(lineLayer)
+        doc.appendLayer(ellipseLayer)
+        doc.appendLayer(blurLayer)
+        doc.appendLayer(calloutLayer)
+        doc.appendLayer(stampLayer)
+
+        let rendered = try doc.renderComposite(scale: .original2x, includeDecorations: false)
+        let diff = try ImageDiff.compare(baseline: base, current: rendered, tolerance: 5)
+        XCTAssertGreaterThan(diff.changedPixels, 500, "New annotation shapes (line, ellipse, blur, callout, stamp) must render visible pixels")
+
+        // Verify PixelEffectCache hits in O(1) for identical blur/mosaic regions and clears cleanly
+        ImageDocument.clearEffectCache()
+        let blurRect = CGRect(x: 40, y: 40, width: 100, height: 80)
+        let firstBlur = try XCTUnwrap(ImageDocument.makeBlurredPixels(from: base, rect: blurRect, radius: 14))
+        let secondBlur = try XCTUnwrap(ImageDocument.makeBlurredPixels(from: base, rect: blurRect, radius: 14))
+        XCTAssertTrue(firstBlur === secondBlur, "Repeated blur renders of identical region must hit PixelEffectCache")
+        let firstMosaic = try XCTUnwrap(ImageDocument.makeMosaicPixels(from: base, rect: blurRect, blockSize: 12))
+        let secondMosaic = try XCTUnwrap(ImageDocument.makeMosaicPixels(from: base, rect: blurRect, blockSize: 12))
+        XCTAssertTrue(firstMosaic === secondMosaic, "Repeated mosaic renders of identical region must hit PixelEffectCache")
+        ImageDocument.clearEffectCache()
+    }
+
+
+    func testAnnotationControlHandlesResizeAndRedactionStyleSwitching() {
+        // 1. Arrow endpoint handle hit-test & 45-degree shift snap
+        let arrow = AnnotationLayer(shape: .arrow(start: CGPoint(x: 10, y: 10), tip: CGPoint(x: 110, y: 10)), color: .red, strokeWidth: 4)
+        XCTAssertEqual(arrow.controlHandles.count, 2)
+        XCTAssertEqual(arrow.hitTestHandle(CGPoint(x: 108, y: 12), tolerance: 10), .end)
+        let snapped = arrow.resized(handle: .end, to: CGPoint(x: 110, y: 105), shiftSnap: true)
+        if case .arrow(let s, let t) = snapped.shape {
+            XCTAssertEqual(s.x, 10, accuracy: 0.1)
+            XCTAssertEqual(t.x - s.x, t.y - s.y, accuracy: 1.0, "Shift snap should lock arrow to 45° diagonal")
+        } else {
+            XCTFail("Expected arrow shape")
+        }
+
+        // 2. Redaction rect corner resize + non-destructive blur <-> mosaic <-> solid switching
+        let blur = AnnotationLayer(shape: .blur(rect: CGRect(x: 20, y: 30, width: 100, height: 60), radius: 18), color: .black, strokeWidth: 4)
+        XCTAssertEqual(blur.controlHandles.count, 4)
+        XCTAssertEqual(blur.redactionStyle, .blur)
+        let resizedBlur = blur.resized(handle: .bottomRight, to: CGPoint(x: 220, y: 130))
+        if case .blur(let r, _) = resizedBlur.shape {
+            XCTAssertEqual(r.width, 200, accuracy: 0.5)
+            XCTAssertEqual(r.height, 100, accuracy: 0.5)
+        } else {
+            XCTFail("Expected resized blur")
+        }
+
+        let asMosaic = resizedBlur.withRedactionStyle(.mosaic, sourceScale: 2.0)
+        XCTAssertEqual(asMosaic.redactionStyle, .mosaic)
+        let asSolid = asMosaic.withRedactionStyle(.solid, sourceScale: 2.0)
+        XCTAssertEqual(asSolid.redactionStyle, .solid)
+        let backToBlur = asSolid.withRedactionStyle(.blur, sourceScale: 2.0)
+        XCTAssertEqual(backToBlur.redactionStyle, .blur)
+
+        // 3. Loupe rim radius resize
+        let loupe = AnnotationLayer(shape: .loupe(center: CGPoint(x: 100, y: 100), radius: 50, magnification: 2.0), color: .blue, strokeWidth: 4)
+        XCTAssertEqual(loupe.hitTestHandle(CGPoint(x: 150, y: 100), tolerance: 8), .radius)
+        let bigLoupe = loupe.resized(handle: .radius, to: CGPoint(x: 200, y: 100))
+        if case .loupe(_, let radius, _) = bigLoupe.shape {
+            XCTAssertEqual(radius, 100, accuracy: 0.5)
+        } else {
+            XCTFail("Expected loupe shape")
+        }
+    }
+
+
+    func testMultiDisplayCompositorStitchesMixedDPIScreens() throws {
+        // Left Retina 2x display: frame (0, 0, 100, 80), image 200x160 solid red
+        let leftImg = try makeSolidImage(width: 200, height: 160, r: 0.95, g: 0.15, b: 0.15)
+        // Right external 1x display: frame (100, 0, 100, 80), image 100x80 solid blue
+        let rightImg = try makeSolidImage(width: 100, height: 80, r: 0.12, g: 0.35, b: 0.95)
+
+        let slices = [
+            MultiDisplayCompositor.DisplaySlice(screenFrame: CGRect(x: 0, y: 0, width: 100, height: 80), scaleFactor: 2.0, image: leftImg),
+            MultiDisplayCompositor.DisplaySlice(screenFrame: CGRect(x: 100, y: 0, width: 100, height: 80), scaleFactor: 1.0, image: rightImg)
+        ]
+
+        // Cross-screen selection spanning x: 50...150 (50pt on left 2x + 50pt on right 1x), y: 20...60 (40pt tall)
+        let composed = try MultiDisplayCompositor.compose(
+            displays: slices,
+            globalSelection: CGRect(x: 50, y: 20, width: 100, height: 40)
+        )
+        XCTAssertEqual(composed.displayCount, 2)
+        XCTAssertEqual(composed.scaleFactor, 2.0, accuracy: 0.01)
+        XCTAssertEqual(composed.image.width, 200)
+        XCTAssertEqual(composed.image.height, 80)
+
+        // Verify left quarter is red and right quarter is blue
+        let leftColor = try sampleRGB(in: composed.image, x: 40, y: 40)
+        let rightColor = try sampleRGB(in: composed.image, x: 160, y: 40)
+        XCTAssertGreaterThan(leftColor.r, 200)
+        XCTAssertLessThan(leftColor.b, 80)
+        XCTAssertGreaterThan(rightColor.b, 200)
+        XCTAssertLessThan(rightColor.r, 80)
+    }
+
+}

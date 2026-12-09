@@ -13,7 +13,7 @@ final class CaptureOutputDelivery {
     private let aiPanel: AIPanelController
     private let superActions: SuperActionsWindowController
     private let feedback: CaptureFeedback
-    private let quickOverlay = QuickOverlayController()
+    private let quickOverlay: QuickOverlayController
     private let recordingStudio = RecordingStudioWindowManager()
     private let screenshotOutput = ScreenshotOutput()
 
@@ -31,6 +31,13 @@ final class CaptureOutputDelivery {
         self.aiPanel = aiPanel
         self.superActions = superActions
         self.feedback = feedback
+        self.quickOverlay = QuickOverlayController(preferences: preferences)
+        self.editor.onPresentQuickOverlay = { [weak self] image, document, savedURL, asset, kitItem, subtitle in
+            self?.presentEditorQuickOverlay(
+                image: image, document: document, savedURL: savedURL,
+                asset: asset, kitItem: kitItem, subtitle: subtitle
+            )
+        }
     }
 
     func handle(
@@ -172,7 +179,7 @@ final class CaptureOutputDelivery {
             }
             if showOverlay, let subtitle, let dragURL = result.fileURL, let document {
                 self.presentQuickOverlayIfEnabled(
-                    image: image, document: document, dragURL: dragURL,
+                    image: image, document: document, dragFile: QuickOverlayDragFile(url: dragURL),
                     asset: result.archive?.asset, kit: kit, kitItem: result.archive?.kitItem, subtitle: subtitle
                 )
             } else if let subtitle, result.warning == nil {
@@ -182,10 +189,44 @@ final class CaptureOutputDelivery {
         }
     }
 
+    private func presentEditorQuickOverlay(
+        image: CGImage,
+        document: ImageDocument,
+        savedURL: URL?,
+        asset: LibraryAsset?,
+        kitItem: ProjectKitItem?,
+        subtitle: String
+    ) {
+        let dragFile: QuickOverlayDragFile? = {
+            guard preferences.quickOverlayEnabled else { return nil }
+            if let savedURL { return QuickOverlayDragFile(url: savedURL) }
+            if let asset, let store = archive.libraryStore {
+                let url = store.assetURL(for: asset)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    return QuickOverlayDragFile(url: url)
+                }
+            }
+            guard let png = try? ImageDocument.pngData(image) else { return nil }
+            let base = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: document.sourceAppName)
+            guard let url = try? ScreenshotOutput.save(png, in: FileManager.default.temporaryDirectory, baseName: base, extension: "png")
+            else { return nil }
+            return QuickOverlayDragFile(url: url, ownsFile: true)
+        }()
+        guard let dragFile else {
+            feedback.showToast(L10n.t("\(subtitle)（\(image.width) × \(image.height) px）", "\(subtitle) (\(image.width) × \(image.height) px)"))
+            return
+        }
+        presentQuickOverlayIfEnabled(
+            image: image, document: document, dragFile: dragFile,
+            asset: asset, kit: archive.activeKit, kitItem: kitItem,
+            subtitle: L10n.t("\(subtitle) · 拖动可发送", "\(subtitle) · Drag to share")
+        )
+    }
+
     private func presentQuickOverlayIfEnabled(
         image: CGImage,
         document: ImageDocument,
-        dragURL: URL,
+        dragFile: QuickOverlayDragFile,
         asset: LibraryAsset?,
         kit: ProjectKit?,
         kitItem: ProjectKitItem? = nil,
@@ -213,7 +254,7 @@ final class CaptureOutputDelivery {
 
         quickOverlay.present(
             image: image,
-            fileURL: dragURL,
+            dragFile: dragFile,
             subtitle: subtitle,
             kitContext: kitContext,
             onEdit: { [weak self] in self?.editor.openEditor(document: document, sourceAssetID: asset?.id) },

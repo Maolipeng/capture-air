@@ -1,31 +1,21 @@
-struct WhiteboardHistory {
-    private(set) var annotations: [WhiteboardAnnotation] = []
-    private var undoStack: [[WhiteboardAnnotation]] = []
-    private var redoStack: [[WhiteboardAnnotation]] = []
+import CaptureAirCore
 
-    var canUndo: Bool { !undoStack.isEmpty }
-    var canRedo: Bool { !redoStack.isEmpty }
+struct WhiteboardHistory {
+    private var stack = ValueHistoryStack<[WhiteboardAnnotation]>(initial: [], maxDepth: 60)
+
+    var annotations: [WhiteboardAnnotation] { stack.current }
+    var canUndo: Bool { stack.canUndo }
+    var canRedo: Bool { stack.canRedo }
 
     mutating func edit(recordUndo: Bool = true, _ change: (inout [WhiteboardAnnotation]) -> Void) {
-        if recordUndo {
-            undoStack.append(annotations)
-            if undoStack.count > 60 { undoStack.removeFirst() }
-            redoStack.removeAll()
-        }
-        change(&annotations)
+        stack.edit(recordUndo: recordUndo, change)
     }
 
     mutating func undo() -> Bool {
-        guard let previous = undoStack.popLast() else { return false }
-        redoStack.append(annotations)
-        annotations = previous
-        return true
+        stack.undo()
     }
 
     mutating func redo() -> Bool {
-        guard let next = redoStack.popLast() else { return false }
-        undoStack.append(annotations)
-        annotations = next
-        return true
+        stack.redo()
     }
 }

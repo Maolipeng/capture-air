@@ -2,33 +2,57 @@ import AppKit
 import CaptureAirCore
 import SwiftUI
 
+@MainActor
+final class QuickOverlayDragFile {
+    let url: URL
+    private let ownsFile: Bool
+
+    init(url: URL, ownsFile: Bool = false) {
+        self.url = url
+        self.ownsFile = ownsFile
+    }
+
+    func keepAvailableAfterDrop() {
+        guard ownsFile else { return }
+        // A receiving app can read the file URL asynchronously after accepting the drop.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
+            withExtendedLifetime(self) {}
+        }
+    }
+
+    deinit {
+        if ownsFile { try? FileManager.default.removeItem(at: url) }
+    }
+}
+
 /// AppKit NSDraggingSource thumbnail enabling direct file drag into browsers, IM, Finder, or Terminal.
 struct DraggableThumbnailView: NSViewRepresentable {
     let image: CGImage
-    let fileURL: URL
+    let dragFile: QuickOverlayDragFile
     let onPreview: () -> Void
     let onDragDelivered: () -> Void
 
     func makeNSView(context: Context) -> DraggableImageNSView {
-        DraggableImageNSView(image: image, fileURL: fileURL, onPreview: onPreview, onDragDelivered: onDragDelivered)
+        DraggableImageNSView(image: image, dragFile: dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
     }
 
     func updateNSView(_ nsView: DraggableImageNSView, context: Context) {
-        nsView.update(image: image, fileURL: fileURL, onPreview: onPreview, onDragDelivered: onDragDelivered)
+        nsView.update(image: image, dragFile: dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
     }
 }
 
 @MainActor
 final class DraggableImageNSView: NSView, NSDraggingSource {
     private var cgImage: CGImage
-    private var fileURL: URL
+    private var dragFile: QuickOverlayDragFile
     private var onPreview: () -> Void
     private var onDragDelivered: () -> Void
     private var dragStart: CGPoint?
+    private var activeDrag: (file: QuickOverlayDragFile, onDelivered: () -> Void)?
 
-    init(image: CGImage, fileURL: URL, onPreview: @escaping () -> Void, onDragDelivered: @escaping () -> Void) {
+    init(image: CGImage, dragFile: QuickOverlayDragFile, onPreview: @escaping () -> Void, onDragDelivered: @escaping () -> Void) {
         self.cgImage = image
-        self.fileURL = fileURL
+        self.dragFile = dragFile
         self.onPreview = onPreview
         self.onDragDelivered = onDragDelivered
         super.init(frame: .zero)
@@ -40,9 +64,9 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    func update(image: CGImage, fileURL: URL, onPreview: @escaping () -> Void, onDragDelivered: @escaping () -> Void) {
+    func update(image: CGImage, dragFile: QuickOverlayDragFile, onPreview: @escaping () -> Void, onDragDelivered: @escaping () -> Void) {
         self.cgImage = image
-        self.fileURL = fileURL
+        self.dragFile = dragFile
         self.onPreview = onPreview
         self.onDragDelivered = onDragDelivered
         needsDisplay = true
@@ -85,7 +109,8 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
         guard hypot(current.x - start.x, current.y - start.y) >= 4 else { return }
         dragStart = nil
 
-        let draggingItem = NSDraggingItem(pasteboardWriter: fileURL as NSURL)
+        activeDrag = (dragFile, onDragDelivered)
+        let draggingItem = NSDraggingItem(pasteboardWriter: dragFile.url as NSURL)
         let preview = NSImage(cgImage: cgImage, size: bounds.size)
         draggingItem.setDraggingFrame(bounds, contents: preview)
         beginDraggingSession(with: [draggingItem], event: event, source: self)
@@ -96,8 +121,10 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        if operation != [] {
-            onDragDelivered()
-        }
+        let completedDrag = activeDrag
+        activeDrag = nil
+        guard !operation.isEmpty, let completedDrag else { return }
+        completedDrag.file.keepAvailableAfterDrop()
+        completedDrag.onDelivered()
     }
 }

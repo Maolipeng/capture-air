@@ -33,7 +33,7 @@ enum ToolbarAction {
 @MainActor
 @Observable
 final class ToolbarState {
-    var tool: AnnotationTool = .arrow
+    var tool: AnnotationTool = .move
     var color: AnnotationColor = .red
     var stroke: StrokePreset = .medium
     var fontSize: FontSizePreset = .medium

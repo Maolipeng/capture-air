@@ -26,7 +26,7 @@ struct QuickOverlayPrimaryCardView: View {
             VStack(spacing: 8) {
                 ZStack(alignment: .topTrailing) {
                     ZStack(alignment: .bottomLeading) {
-                        DraggableThumbnailView(image: item.image, fileURL: item.fileURL, onPreview: onPreview, onDragDelivered: onDragDelivered)
+                        DraggableThumbnailView(image: item.image, dragFile: item.dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
                             .frame(height: 116)
                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                             .overlay(

@@ -13,7 +13,7 @@ struct QuickOverlayKitContext {
 final class QuickOverlayItem: Identifiable {
     let id = UUID()
     let image: CGImage
-    let fileURL: URL
+    let dragFile: QuickOverlayDragFile
     let subtitle: String
     let kitContext: QuickOverlayKitContext?
     var isPinnedOpen = false
@@ -24,7 +24,7 @@ final class QuickOverlayItem: Identifiable {
 
     init(
         image: CGImage,
-        fileURL: URL,
+        dragFile: QuickOverlayDragFile,
         subtitle: String,
         kitContext: QuickOverlayKitContext?,
         onEdit: @escaping () -> Void,
@@ -33,7 +33,7 @@ final class QuickOverlayItem: Identifiable {
         onOCR: @escaping () -> Void
     ) {
         self.image = image
-        self.fileURL = fileURL
+        self.dragFile = dragFile
         self.subtitle = subtitle
         self.kitContext = kitContext
         self.onEdit = onEdit

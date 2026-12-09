@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 @MainActor
@@ -15,11 +16,17 @@ final class QuickOverlayController {
     private var isHovering = false
     private var isEditingLabel = false
     private let stackState = QuickOverlayStackState()
+    private let preferences: AppPreferences
     private var currentScreenVisibleFrame: CGRect = CGRect(x: 0, y: 0, width: 1280, height: 800)
+
+    init(preferences: AppPreferences) {
+        self.preferences = preferences
+        observeDismissDuration()
+    }
 
     func present(
         image: CGImage,
-        fileURL: URL,
+        dragFile: QuickOverlayDragFile,
         subtitle: String,
         kitContext: QuickOverlayKitContext? = nil,
         onEdit: @escaping () -> Void,
@@ -35,7 +42,7 @@ final class QuickOverlayController {
 
         let item = QuickOverlayItem(
             image: image,
-            fileURL: fileURL,
+            dragFile: dragFile,
             subtitle: subtitle,
             kitContext: kitContext,
             onEdit: onEdit,
@@ -45,7 +52,7 @@ final class QuickOverlayController {
         )
         stackState.push(item)
         resizePanel()
-        scheduleDismiss(delay: stackState.items.count > 1 ? 8.5 : 5.5)
+        scheduleDismiss(for: .present)
     }
 
     func dismissItem(id: UUID) {
@@ -55,7 +62,7 @@ final class QuickOverlayController {
         } else {
             resizePanel()
             if !isHovering && !isEditingLabel {
-                scheduleDismiss(delay: 5.0)
+                scheduleDismiss(for: .resume)
             }
         }
     }
@@ -117,7 +124,7 @@ final class QuickOverlayController {
                 guard let self else { return }
                 self.isHovering = hovering
                 if !hovering && !self.isEditingLabel {
-                    self.scheduleDismiss(delay: self.stackState.items.count > 1 ? 6.5 : 4.5)
+                    self.scheduleDismiss(for: .resume)
                 } else {
                     self.dismissTask?.cancel()
                 }
@@ -148,7 +155,7 @@ final class QuickOverlayController {
                 if item.isPinnedOpen {
                     self.dismissTask?.cancel()
                 } else if !self.isHovering && !self.isEditingLabel && !self.hasAnyPinnedOpenItem {
-                    self.scheduleDismiss(delay: 4.5)
+                    self.scheduleDismiss(for: .resume)
                 }
             },
             onStashAll: { [weak self] in self?.stashAll() },
@@ -174,16 +181,48 @@ final class QuickOverlayController {
     private func previewItem(id: UUID) {
         guard let item = stackState.item(id: id) else { return }
         dismissTask?.cancel()
-        previewWindow.onClose = { [weak self] in self?.scheduleDismiss() }
+        previewWindow.onClose = { [weak self] in self?.scheduleDismiss(for: .resume) }
         previewWindow.present(image: item.image, on: currentScreenVisibleFrame)
     }
 
-    private func scheduleDismiss(delay: Double = 5.5) {
+    private enum DismissTrigger {
+        case present
+        case resume
+    }
+
+    private func observeDismissDuration() {
+        withObservationTracking {
+            _ = preferences.quickOverlayDuration
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.observeDismissDuration()
+                self.scheduleDismiss(for: .present)
+            }
+        }
+    }
+
+    private func scheduleDismiss(for trigger: DismissTrigger) {
+        let base = preferences.quickOverlayDuration.rawValue
+        let delay: Double = switch trigger {
+        case .present:
+            stackState.items.count > 1 ? base + 3.0 : base
+        case .resume:
+            max(4.5, stackState.items.count > 1 ? base * 0.75 : base * 0.6)
+        }
+        scheduleDismiss(delay: delay)
+    }
+
+    private func scheduleDismiss(delay: Double) {
         dismissTask?.cancel()
-        guard !hasAnyPinnedOpenItem, !previewWindow.isVisible else { return }
+        dismissTask = nil
+        let duration = preferences.quickOverlayDuration
+        guard duration != .manual, !stackState.items.isEmpty, !isHovering, !isEditingLabel,
+              !hasAnyPinnedOpenItem, !previewWindow.isVisible else { return }
         dismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
-            guard let self, !Task.isCancelled, !self.isHovering, !self.isEditingLabel, !self.hasAnyPinnedOpenItem, !self.previewWindow.isVisible else { return }
+            guard let self, !Task.isCancelled, self.preferences.quickOverlayDuration == duration,
+                  !self.isHovering, !self.isEditingLabel, !self.hasAnyPinnedOpenItem, !self.previewWindow.isVisible else { return }
             self.dismiss()
         }
     }

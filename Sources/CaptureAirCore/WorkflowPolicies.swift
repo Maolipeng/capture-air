@@ -295,3 +295,48 @@ public enum PixelSpacingScanner {
         )
     }
 }
+
+/// Pure bounded undo/redo history stack for value-typed canvas and editor states.
+public struct ValueHistoryStack<State> {
+    public private(set) var current: State
+    public let maxDepth: Int
+    private var undoStack: [State] = []
+    private var redoStack: [State] = []
+
+    public init(initial: State, maxDepth: Int = 60) {
+        self.current = initial
+        self.maxDepth = max(1, maxDepth)
+    }
+
+    public var canUndo: Bool { !undoStack.isEmpty }
+    public var canRedo: Bool { !redoStack.isEmpty }
+    public var undoCount: Int { undoStack.count }
+    public var redoCount: Int { redoStack.count }
+
+    public mutating func edit(recordUndo: Bool = true, _ change: (inout State) -> Void) {
+        if recordUndo {
+            undoStack.append(current)
+            if undoStack.count > maxDepth { undoStack.removeFirst() }
+            redoStack.removeAll()
+        }
+        change(&current)
+    }
+
+    @discardableResult
+    public mutating func undo() -> Bool {
+        guard let previous = undoStack.popLast() else { return false }
+        redoStack.append(current)
+        current = previous
+        return true
+    }
+
+    @discardableResult
+    public mutating func redo() -> Bool {
+        guard let next = redoStack.popLast() else { return false }
+        undoStack.append(current)
+        current = next
+        return true
+    }
+}
+
+extension ValueHistoryStack: Sendable where State: Sendable {}

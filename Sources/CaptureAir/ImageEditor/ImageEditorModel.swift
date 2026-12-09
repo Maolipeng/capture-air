@@ -6,6 +6,12 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class ImageEditorModel {
+    enum ExportAction {
+        case copy
+        case save(URL)
+        case markdownReference
+    }
+
     var document: ImageDocument
     var tool: AnnotationTool = .arrow
     var color: AnnotationColor = .red
@@ -45,8 +51,9 @@ final class ImageEditorModel {
     var diffResult: DiffResult?
     var diffBaseline: DiffBaseline?
     var diffErrorMessage: String?
+    private(set) var diffCopyMessage: String?
 
-    let onCopyImage: (CGImage) -> Void
+    private let onCopyImage: (CGImage) throws -> Void
     let onPinImage: (CGImage, CGFloat) -> Void
     let onQuickSave: (CGImage, ExportFormat, String?) -> URL?
     let onRecognize: (CGImage) -> Void
@@ -56,12 +63,12 @@ final class ImageEditorModel {
     let getBaseline: () -> DiffBaseline?
     let resolveToolColor: (AnnotationTool) -> AnnotationColor
     let onToolColorChanged: (AnnotationTool, AnnotationColor) -> Void
-    let onDidExportImage: (CGImage) -> Void
+    private let onDidExportImage: (CGImage, ExportAction) -> Void
 
     init(
         document: ImageDocument,
         defaultScale: ExportScale,
-        onCopyImage: @escaping (CGImage) -> Void,
+        onCopyImage: @escaping (CGImage) throws -> Void,
         onPinImage: @escaping (CGImage, CGFloat) -> Void,
         onQuickSave: @escaping (CGImage, ExportFormat, String?) -> URL?,
         onRecognize: @escaping (CGImage) -> Void,
@@ -71,7 +78,7 @@ final class ImageEditorModel {
         getBaseline: @escaping () -> DiffBaseline?,
         resolveToolColor: @escaping (AnnotationTool) -> AnnotationColor = { $0.defaultColor },
         onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in },
-        onDidExportImage: @escaping (CGImage) -> Void = { _ in }
+        onDidExportImage: @escaping (CGImage, ExportAction) -> Void
     ) {
         self.document = document
         self.exportScale = defaultScale
@@ -276,8 +283,22 @@ final class ImageEditorModel {
             statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
-        onCopyImage(image)
-        statusMessage = L10n.t("已复制到剪贴板（\(image.width) × \(image.height) px）。", "Copied to clipboard (\(image.width) × \(image.height) px).")
+        do {
+            try onCopyImage(image)
+            statusMessage = L10n.t("已复制到剪贴板（\(image.width) × \(image.height) px）。", "Copied to clipboard (\(image.width) × \(image.height) px).")
+            onDidExportImage(image, .copy)
+        } catch {
+            statusMessage = L10n.t("复制失败：\(error.localizedDescription)", "Copy failed: \(error.localizedDescription)")
+        }
+    }
+
+    func copyDiffImage(_ image: CGImage) {
+        do {
+            try onCopyImage(image)
+            diffCopyMessage = L10n.t("已复制差异图", "Diff image copied")
+        } catch {
+            diffCopyMessage = L10n.t("复制失败：\(error.localizedDescription)", "Copy failed: \(error.localizedDescription)")
+        }
     }
 
     func quickSave() {
@@ -287,6 +308,9 @@ final class ImageEditorModel {
         }
         if let url = onQuickSave(image, exportFormat, document.sourceAppName) {
             statusMessage = L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)")
+            onDidExportImage(image, .save(url))
+        } else {
+            statusMessage = L10n.t("无法写入预设目录，请改用另存为。", "Couldn't write to the default folder. Use Save As instead.")
         }
     }
 
@@ -308,8 +332,8 @@ final class ImageEditorModel {
             guard let self, result == .OK, let url = panel.url else { return }
             do {
                 try data.write(to: url, options: .atomic)
-                self.onDidExportImage(image)
                 self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
+                self.onDidExportImage(image, .save(url))
             } catch {
                 self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
             }
@@ -338,6 +362,7 @@ final class ImageEditorModel {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(md, forType: .string)
         statusMessage = L10n.t("已保存并复制 Markdown 引用。", "Saved and copied Markdown link.")
+        onDidExportImage(image, .markdownReference)
     }
 
     func pinCurrent() {
@@ -463,6 +488,7 @@ final class ImageEditorModel {
     }
 
     func recomputeDiff() {
+        diffCopyMessage = nil
         diffTask?.cancel()
         guard let baseline = diffBaseline,
               let current = try? document.renderForAnalysis() else {
