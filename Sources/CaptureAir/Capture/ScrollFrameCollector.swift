@@ -5,14 +5,36 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-struct ScrollProgress: @unchecked Sendable {
+enum ScrollCapturePhase: Sendable, Equatable {
+    case waiting, settling, ready, withinCapture, overlapLost, limit, storageFailure, interrupted
+
+    var blocksAutoScroll: Bool {
+        switch self {
+        case .withinCapture, .overlapLost, .limit, .storageFailure, .interrupted: true
+        case .waiting, .settling, .ready: false
+        }
+    }
+}
+
+enum ScrollCaptureEdge: Sendable, Equatable { case top, bottom }
+
+struct ScrollPreviewTile: Identifiable, Sendable {
+    let id: URL
+    let image: CGImage
+}
+
+struct ScrollProgress: Sendable {
     var status = L10n.t("正在等待首帧…", "Waiting for first frame…")
+    var phase: ScrollCapturePhase = .waiting
     var frames = 0
     var height = 0
+    var viewportHeight = 0
+    var latestEdge: ScrollCaptureEdge = .bottom
     var canUndo = false
     var seamRange: ClosedRange<Int>?
     var seam: Int?
     var seamPreview: CGImage?
+    var previewTiles: [ScrollPreviewTile] = []
 }
 
 // SCStream and all public commands use the same serial queue. State and pixel
@@ -20,10 +42,12 @@ struct ScrollProgress: @unchecked Sendable {
 final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private struct Frame {
         let file: URL
+        let preview: CGImage?
         let signature: ScrollSignature
         let offset: Int
         var seam: Int
-        let seamRange: ClosedRange<Int>?
+        var seamRange: ClosedRange<Int>?
+        var previewTile: ScrollPreviewTile? = nil
     }
 
     private enum Rejected: Error {
@@ -43,13 +67,22 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var context: CIContext { ImageDocument.sharedCIContext }
     private let onProgress: @Sendable (ScrollProgress) -> Void
     private var entries: [Frame] = []
+    private var addedEdges: [ScrollCaptureEdge] = []
+    private var latestEdge: ScrollCaptureEdge { addedEdges.last ?? .bottom }
+    private var latestSeamIndex: Int { latestEdge == .top ? 1 : entries.count - 1 }
     private var latest: (buffer: CVPixelBuffer, signature: ScrollSignature)?
+    private var bridgeCandidate: (buffer: CVPixelBuffer, signature: ScrollSignature, edge: ScrollCaptureEdge, join: ScrollAlignment.Join)?
     private var observed: ScrollSignature?
     private var firstPendingTime: CFAbsoluteTime?
+    private var lastStreamCheckTime: CFAbsoluteTime = 0
     private var settle: DispatchWorkItem?
     private var accepting = true
     private var atLimit = false
     private var status = L10n.t("正在等待首帧…", "Waiting for first frame…")
+    private var phase: ScrollCapturePhase = .waiting
+    private var previewTiles: [ScrollPreviewTile] = []
+    private var seamPreview: CGImage?
+    private var showsSeamPreview = false
 
     init(onProgress: @escaping @Sendable (ScrollProgress) -> Void) throws {
         self.onProgress = onProgress
@@ -63,31 +96,55 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, accepting, !atLimit,
+        guard type == .screen,
               let metadata = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]])?.first,
               let status = metadata[.status] as? Int, status == SCFrameStatus.complete.rawValue,
-              let buffer = sample.imageBuffer, let signature = Self.signature(for: buffer) else { return }
+              let buffer = sample.imageBuffer else { return }
+        consume(buffer)
+    }
 
+    func consume(_ buffer: CVPixelBuffer) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard accepting, !atLimit, let signature = Self.signature(for: buffer) else { return }
         if let observed, signature.resembles(observed) { return }
         observed = signature
         latest = (buffer, signature)
+        if phase != .settling {
+            publish(L10n.t("等待画面稳定…", "Waiting for the page to settle…"), phase: .settling)
+        }
 
         let now = CFAbsoluteTimeGetCurrent()
+        // While scrolling continuously or rapidly, opportunistically stitch
+        // intermediate frames (and maintain a rolling bridge candidate) so fast
+        // flicks don't overshoot overlap and the side preview updates live.
+        if !entries.isEmpty, now - lastStreamCheckTime >= 0.055 {
+            lastStreamCheckTime = now
+            evaluateStreamingFrame(buffer: buffer, signature: signature)
+            if atLimit || phase == .storageFailure {
+                settle?.cancel()
+                settle = nil
+                latest = nil
+                firstPendingTime = nil
+                return
+            }
+        }
+
         if firstPendingTime == nil { firstPendingTime = now }
 
         // Anti-stall: if a localized animation/spinner keeps changing pixels for >1.1s,
         // stop postponing the settle timer and attempt a commit on the current frame.
-        if let start = firstPendingTime, now - start >= 1.1 {
+        if let start = firstPendingTime, now - start >= 1.1, latest != nil {
             settle?.cancel()
-            commitStableFrame()
-            return
+            commitStableFrame(isSettled: false)
         }
+        guard phase == .settling else { return }
 
         settle?.cancel()
         let item = DispatchWorkItem { [weak self] in self?.commitStableFrame() }
         settle = item
-        queue.asyncAfter(deadline: .now() + .milliseconds(300), execute: item)
+        let settleDelayMs = entries.isEmpty ? 220 : 260
+        queue.asyncAfter(deadline: .now() + .milliseconds(settleDelayMs), execute: item)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
@@ -96,34 +153,53 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             accepting = false
             settle?.cancel()
             latest = nil
+            bridgeCandidate = nil
             firstPendingTime = nil
             publish(entries.isEmpty
                 ? L10n.t("采集已中断，请取消后重试。", "Capture interrupted. Cancel and try again.")
-                : L10n.t("采集已中断，可完成已拼接的部分。", "Capture interrupted. You can finish the stitched portion."))
+                : L10n.t("采集已中断，可完成已拼接的部分。", "Capture interrupted. You can finish the stitched portion."), phase: .interrupted)
         }
     }
 
     func undo() {
         queue.async { [self] in
-            guard entries.count > 1, let last = entries.popLast() else { return }
-            try? FileManager.default.removeItem(at: last.file)
+            guard entries.count > 1, let edge = addedEdges.popLast() else { return }
+            let removed = edge == .top ? entries.removeFirst() : entries.removeLast()
+            if edge == .top {
+                entries[0].seam = 0
+                entries[0].seamRange = nil
+            }
+            try? FileManager.default.removeItem(at: removed.file)
             settle?.cancel()
             latest = nil
+            bridgeCandidate = nil
             firstPendingTime = nil
             atLimit = false
-            publish(L10n.t("已撤回。回到上一段附近，再向下滚动。", "Undone. Return near the previous segment and scroll down."))
+            updatePreview(at: edge)
+            publish(L10n.t("已撤回。回到已拼接的边缘再继续滚动。", "Undone. Return to the edge of the capture to continue."),
+                    phase: accepting ? .overlapLost : .interrupted)
         }
     }
 
     func adjustSeam(_ delta: Int) {
         queue.async { [self] in
-            guard entries.count > 1, let range = entries.last?.seamRange else { return }
-            let index = entries.count - 1
+            guard entries.count > 1, let range = entries[latestSeamIndex].seamRange else { return }
+            let index = latestSeamIndex
             let current = entries[index].seam
             let updated = min(range.upperBound, max(range.lowerBound, current + delta))
             guard updated != current else { return }
             entries[index].seam = updated
-            publish(L10n.t("已调整最近接缝（\(updated) px）。", "Adjusted latest seam (\(updated) px)."))
+            updatePreview(at: latestEdge)
+            publish(L10n.t("已调整最近接缝（\(updated) px）。", "Adjusted latest seam (\(updated) px)."), phase: phase)
+        }
+    }
+
+    func setSeamPreviewEnabled(_ enabled: Bool) {
+        queue.async { [self] in
+            guard showsSeamPreview != enabled else { return }
+            showsSeamPreview = enabled
+            seamPreview = enabled ? renderLatestSeamPreview() : nil
+            publish(status, phase: phase)
         }
     }
 
@@ -132,54 +208,183 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             accepting = false
             settle?.cancel()
             latest = nil
+            bridgeCandidate = nil
             firstPendingTime = nil
         }
     }
 
-    func image() async throws -> CGImage {
+    enum FinishError: Error {
+        case tailNotCaptured
+    }
+
+    func image(allowPartial: Bool) async throws -> CGImage {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
-                continuation.resume(with: Result { try render() })
+                settle?.cancel()
+                commitStableFrame()
+                if !allowPartial, !entries.isEmpty,
+                   atLimit || [.overlapLost, .storageFailure, .limit, .interrupted].contains(phase) {
+                    continuation.resume(throwing: FinishError.tailNotCaptured)
+                    return
+                }
+                continuation.resume(with: Result {
+                    let output = try render()
+                    accepting = false
+                    return output
+                })
             }
         }
     }
 
-    private func commitStableFrame() {
-        settle = nil
-        firstPendingTime = nil
-        guard accepting, !atLimit, let frame = latest else { return }
-        latest = nil
-        let signature = frame.signature
-        let width = CVPixelBufferGetWidth(frame.buffer)
-        var offset = 0
-        var seam = 0
-        var seamRange: ClosedRange<Int>?
+    private enum FrameMatch {
+        case extending(ScrollCaptureEdge, ScrollAlignment.Join)
+        case aligned
+        case withinCapture
+        case uncertain
+    }
 
-        if let previous = entries.last {
-            if signature.resembles(previous.signature) { return }
-            switch ScrollAlignment.match(previous.signature, signature) {
-            case .reverse:
-                publish(L10n.t("已向上滚动。回到最后一段附近再向下。", "Scrolled up. Return near the last segment and scroll down."))
-                return
-            case .uncertain:
-                publish(L10n.t("无法确认重叠。回滚一点，停稳后再试。", "Overlap unclear. Scroll back slightly and pause."))
-                return
-            case .forward(let join):
-                offset = previous.offset + join.shift
-                let minimum = max(join.seamRange.lowerBound, previous.seam - join.shift + 1)
-                guard minimum <= join.seamRange.upperBound else {
-                    publish(L10n.t("接缝超出重叠范围。请回滚一点再试。", "Seam outside overlap range. Scroll back slightly and retry."))
-                    return
-                }
-                seamRange = minimum...join.seamRange.upperBound
-                seam = max(minimum, join.seam)
+    private func match(_ signature: ScrollSignature) -> FrameMatch {
+        guard let first = entries.first, let last = entries.last else { return .uncertain }
+        if signature.resembles(first.signature) || signature.resembles(last.signature) { return .aligned }
+
+        if entries.count == 1 {
+            switch ScrollAlignment.directionalMatch(first.signature, signature) {
+            case .forward(let join): return .extending(.bottom, join)
+            case .reverse(let join?): return .extending(.top, join)
+            case .reverse(nil), .uncertain: return .uncertain
             }
         }
 
+        let span = last.offset - first.offset
+        let edges: [ScrollCaptureEdge] = latestEdge == .top ? [.top, .bottom] : [.bottom, .top]
+        var withinCapture = false
+        for edge in edges {
+            let anchor = edge == .top ? first : last
+            switch (edge, ScrollAlignment.directionalMatch(anchor.signature, signature)) {
+            case (.top, .reverse(let join?)): return .extending(.top, join)
+            case (.bottom, .forward(let join)): return .extending(.bottom, join)
+            case (.top, .forward(let join)), (.bottom, .reverse(let join?)):
+                withinCapture = withinCapture || join.shift <= span
+            default: break
+            }
+        }
+        return withinCapture ? .withinCapture : .uncertain
+    }
+
+    /// Commit larger moves during the scroll and retain a smaller match as a bridge.
+    private func evaluateStreamingFrame(buffer: CVPixelBuffer, signature: ScrollSignature) {
+        var result = match(signature)
+        if case .uncertain = result, let bridge = bridgeCandidate {
+            bridgeCandidate = nil
+            guard appendFrame(buffer: bridge.buffer, signature: bridge.signature, edge: bridge.edge,
+                              join: bridge.join, phase: .settling) else { return }
+            firstPendingTime = nil
+            result = match(signature)
+        }
+
+        guard case .extending(let edge, let join) = result else {
+            bridgeCandidate = nil
+            return
+        }
+        guard seamRange(for: edge, join: join) != nil else { return }
+
+        if Double(join.shift) / Double(signature.rows) >= 0.34 {
+            bridgeCandidate = nil
+            if appendFrame(buffer: buffer, signature: signature, edge: edge, join: join, phase: .settling) {
+                latest = nil
+                firstPendingTime = nil
+            }
+        } else if bridgeCandidate?.edge != edge || join.shift >= (bridgeCandidate?.join.shift ?? 0) {
+            bridgeCandidate = (buffer, signature, edge, join)
+        }
+    }
+
+    private func commitStableFrame(isSettled: Bool = true) {
+        settle = nil
+        firstPendingTime = nil
+        guard accepting, !atLimit else {
+            bridgeCandidate = nil
+            return
+        }
+        guard let frame = latest else {
+            bridgeCandidate = nil
+            if isSettled, phase == .settling, !entries.isEmpty { publish(status, phase: .ready) }
+            return
+        }
+        latest = nil
+        let nextPhase: ScrollCapturePhase = isSettled ? .ready : .settling
+        let bridge = bridgeCandidate
+        bridgeCandidate = nil
+
+        guard !entries.isEmpty else {
+            appendFrame(buffer: frame.buffer, signature: frame.signature, edge: .bottom, join: nil, phase: nextPhase)
+            return
+        }
+
+        var result = match(frame.signature)
+        if case .uncertain = result, let bridge {
+            guard appendFrame(buffer: bridge.buffer, signature: bridge.signature, edge: bridge.edge,
+                              join: bridge.join, phase: .settling) else { return }
+            result = match(frame.signature)
+        }
+
+        switch result {
+        case .aligned:
+            publish(L10n.t("画面已对齐，可以继续滚动。", "Aligned with the captured image. Continue scrolling."), phase: nextPhase)
+        case .withinCapture:
+            publish(L10n.t("当前位置已截取，滚到长图边缘可继续拼接。", "This area is already captured. Scroll past either edge to extend it."), phase: .withinCapture)
+        case .uncertain:
+            publish(L10n.t("无法确认重叠，请滚回已拼接的边缘附近。", "Overlap unclear. Scroll back near an edge of the capture."), phase: .overlapLost)
+        case .extending(let edge, let join):
+            appendFrame(buffer: frame.buffer, signature: frame.signature, edge: edge, join: join, phase: nextPhase)
+        }
+    }
+
+    private func seamRange(for edge: ScrollCaptureEdge, join: ScrollAlignment.Join) -> ClosedRange<Int>? {
+        let minimum: Int
+        let maximum: Int
+        switch edge {
+        case .top:
+            minimum = join.seamRange.lowerBound
+            maximum = min(join.seamRange.upperBound, endRow(at: 0) - 1)
+        case .bottom:
+            guard let last = entries.last else { return nil }
+            minimum = max(join.seamRange.lowerBound, last.seam - join.shift + 1)
+            maximum = join.seamRange.upperBound
+        }
+        return minimum <= maximum ? minimum...maximum : nil
+    }
+
+    @discardableResult
+    private func appendFrame(
+        buffer: CVPixelBuffer,
+        signature: ScrollSignature,
+        edge: ScrollCaptureEdge,
+        join: ScrollAlignment.Join?,
+        phase nextPhase: ScrollCapturePhase
+    ) -> Bool {
+        let width = CVPixelBufferGetWidth(buffer)
+        let offset: Int
+        var seam = 0
+        var range: ClosedRange<Int>?
+        if let join {
+            guard let validRange = seamRange(for: edge, join: join) else {
+                publish(L10n.t("接缝超出重叠范围，请往回滚一点再试。", "Seam outside overlap range. Scroll back slightly and retry."), phase: .overlapLost)
+                return false
+            }
+            range = validRange
+            seam = min(validRange.upperBound, max(validRange.lowerBound, join.seam))
+            offset = edge == .top ? entries[0].offset - join.shift : entries[entries.count - 1].offset + join.shift
+        } else {
+            offset = 0
+        }
+
         do {
-            let height = offset + signature.rows
+            let top = min(offset, entries.first?.offset ?? offset)
+            let bottom = max(offset + signature.rows, entries.last.map { $0.offset + $0.signature.rows } ?? 0)
+            let height = bottom - top
             guard height <= 16_000, width * height <= 64_000_000, entries.count < 200 else { throw Rejected.limits }
-            let source = CIImage(cvPixelBuffer: frame.buffer)
+            let source = CIImage(cvPixelBuffer: buffer)
             guard let image = context.createCGImage(source, from: source.extent) else { throw Rejected.storage }
             let file = directory.appending(path: "\(UUID()).png")
             guard let output = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
@@ -190,34 +395,86 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                 try? FileManager.default.removeItem(at: file)
                 throw Rejected.storage
             }
-            entries.append(Frame(file: file, signature: signature, offset: offset, seam: seam, seamRange: seamRange))
+            let thumbnail = makeThumbnail(image)
+            if edge == .top, join != nil {
+                entries[0].seam = seam
+                entries[0].seamRange = range
+                entries.insert(Frame(file: file, preview: thumbnail, signature: signature, offset: offset, seam: 0, seamRange: nil), at: 0)
+            } else {
+                entries.append(Frame(file: file, preview: thumbnail, signature: signature, offset: offset, seam: seam, seamRange: range))
+            }
+            if join != nil { addedEdges.append(edge) }
+            updatePreview(at: edge)
             publish(entries.count == 1
-                ? L10n.t("首帧就绪，向下滚动一段后停一下。", "First frame ready. Scroll down a bit and pause.")
-                : L10n.t("已添加第 \(entries.count) 段，可继续向下滚动。", "Added segment \(entries.count). Keep scrolling down."))
+                ? L10n.t("首帧就绪，向上或向下滚动即可拼接。", "First frame ready. Scroll up or down to stitch.")
+                : L10n.t("已拼接第 \(entries.count) 段。", "Stitched segment \(entries.count)."), phase: nextPhase)
+            return true
         } catch let error as Rejected {
             if case .limits = error { atLimit = true }
-            publish(error.message)
+            publish(error.message, phase: atLimit ? .limit : .storageFailure)
+            return false
         } catch {
-            publish(Rejected.storage.message)
+            publish(Rejected.storage.message, phase: .storageFailure)
+            return false
         }
     }
 
-    private func publish(_ message: String) {
+    private func publish(_ message: String, phase: ScrollCapturePhase) {
         status = message
+        self.phase = phase
         let last = entries.last
-        let preview = renderLatestSeamPreview()
+        let top = entries.first?.offset ?? 0
+        let seam = entries.count > 1 ? entries[latestSeamIndex] : nil
         onProgress(ScrollProgress(
-            status: status, frames: entries.count, height: last.map { $0.offset + $0.signature.rows } ?? 0,
-            canUndo: entries.count > 1, seamRange: last?.seamRange, seam: last?.seam,
-            seamPreview: preview
+            status: status, phase: phase, frames: entries.count,
+            height: last.map { $0.offset + $0.signature.rows - top } ?? 0,
+            viewportHeight: last?.signature.rows ?? 0, latestEdge: latestEdge,
+            canUndo: entries.count > 1, seamRange: seam?.seamRange, seam: seam?.seam,
+            seamPreview: seamPreview, previewTiles: previewTiles
         ))
+    }
+
+    private func makeThumbnail(_ image: CGImage) -> CGImage? {
+        let scale = min(1, 420 / Double(image.width), 900 / Double(image.height))
+        let width = max(1, Int((Double(image.width) * scale).rounded()))
+        let height = max(1, Int((Double(image.height) * scale).rounded()))
+        guard let context = ImageDocument.bitmap(width: width, height: height,
+                                                 colorSpace: ImageDocument.compatibleColorSpace(for: image)) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
+
+    private func updatePreview(at edge: ScrollCaptureEdge) {
+        // Only the slices at the changed edge need to be regenerated.
+        let indexes = edge == .top ? entries.indices.prefix(2) : entries.indices.suffix(2)
+        for index in indexes {
+            guard let thumbnail = entries[index].preview else { continue }
+            let end = endRow(at: index)
+            let scale = Double(thumbnail.height) / Double(entries[index].signature.rows)
+            let top = min(thumbnail.height - 1, Int((Double(entries[index].seam) * scale).rounded()))
+            let bottom = min(thumbnail.height, max(top + 1, Int((Double(end) * scale).rounded())))
+            let file = entries[index].file
+            entries[index].previewTile = thumbnail
+                .cropping(to: CGRect(x: 0, y: top, width: thumbnail.width, height: bottom - top))
+                .map { ScrollPreviewTile(id: file, image: $0) }
+        }
+        previewTiles = entries.compactMap(\.previewTile)
+        seamPreview = showsSeamPreview ? renderLatestSeamPreview() : nil
+    }
+
+    private func endRow(at index: Int) -> Int {
+        let entry = entries[index]
+        guard index + 1 < entries.count else { return entry.signature.rows }
+        let next = entries[index + 1]
+        return next.offset - entry.offset + next.seam
     }
 
     /// Generates a compact live preview around the latest stitch seam so ↑/↓ adjustments are visible immediately.
     private func renderLatestSeamPreview() -> CGImage? {
         guard entries.count >= 2 else { return nil }
-        let prev = entries[entries.count - 2]
-        let curr = entries[entries.count - 1]
+        let prev = entries[latestSeamIndex - 1]
+        let curr = entries[latestSeamIndex]
         guard let prevImg = Self.load(prev.file), let currImg = Self.load(curr.file),
               prevImg.width == currImg.width else { return nil }
 
@@ -263,7 +520,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         guard let firstImage = Self.load(first.file) else { throw Rejected.storage }
         if entries.count == 1 { return firstImage }
         let width = firstImage.width
-        let height = last.offset + last.signature.rows
+        let height = last.offset + last.signature.rows - first.offset
         let colorSpace = ImageDocument.compatibleColorSpace(for: firstImage)
         guard let output = ImageDocument.bitmap(width: width, height: height, colorSpace: colorSpace) else {
             throw CaptureError.unableToRender
@@ -271,20 +528,14 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
         for (index, entry) in entries.enumerated() {
             try autoreleasepool {
-                let end: Int
-                if index + 1 < entries.count {
-                    let next = entries[index + 1]
-                    end = next.offset - entry.offset + next.seam
-                } else {
-                    end = entry.signature.rows
-                }
+                let end = endRow(at: index)
                 let length = end - entry.seam
                 guard length > 0, let image = (index == 0 ? firstImage : Self.load(entry.file)),
                       image.width == width, image.height == entry.signature.rows,
                       let slice = image.cropping(to: CGRect(x: 0, y: entry.seam, width: width, height: length)) else {
                     throw Rejected.storage
                 }
-                output.draw(slice, in: CGRect(x: 0, y: height - entry.offset - end, width: width, height: length))
+                output.draw(slice, in: CGRect(x: 0, y: height - (entry.offset - first.offset) - end, width: width, height: length))
             }
         }
         guard let image = output.makeImage() else { throw CaptureError.unableToRender }

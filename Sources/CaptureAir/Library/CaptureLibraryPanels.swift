@@ -24,6 +24,13 @@ final class CaptureLibraryPanels {
         self.floating = floating
 
         let copyImage: (CGImage) -> Void = { try? pasteboard.copyImageToClipboard($0) }
+        let copyText: (String) -> Void = { [weak feedback] text in
+            do {
+                try pasteboard.copyTextToClipboard(text)
+            } catch {
+                feedback?.showToast(error.localizedDescription)
+            }
+        }
         let openImage: (CGImage, CGFloat, String?) -> Void = { [weak editor] image, scale, appName in
             editor?.openEditor(document: ImageDocument(sourceImage: image, sourceScale: scale, sourceAppName: appName))
         }
@@ -32,7 +39,7 @@ final class CaptureLibraryPanels {
         }
 
         viewModel.onCopyImage = copyImage
-        viewModel.onCopyText = pasteboard.copyTextToClipboard
+        viewModel.onCopyText = copyText
         viewModel.onOpenEditor = openImage
         viewModel.onPinImage = pin
         viewModel.onOpenEditableDocument = { [weak editor] doc, assetID in

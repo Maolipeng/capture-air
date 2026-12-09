@@ -37,6 +37,7 @@ final class ScreenRecorder {
     private var markers: [StepMarker] = []
     private var isStopped = false
     private var micStreamOutputAttached = false
+    private var isTogglingPause = false
 
     var onFinished: ((RecordedMedia) -> Void)?
     var onCancelled: (() -> Void)?
@@ -326,7 +327,7 @@ final class ScreenRecorder {
     }
 
     func toggleMicrophone() {
-        guard options.format == .mp4, !hudState.isFinalizing, !hudState.isAudioToggling, !isStopped else { return }
+        guard options.format == .mp4, !hudState.isFinalizing, !hudState.isAudioToggling, !isTogglingPause, !isStopped else { return }
         guard #available(macOS 15.0, *) else {
             flashStatusNote(L10n.t("麦克风录制需 macOS 15+", "Microphone requires macOS 15+"))
             return
@@ -358,12 +359,14 @@ final class ScreenRecorder {
                 if !wasPaused {
                     await self.sink.finishCurrentSegment()
                 }
+                guard !self.isStopped else { return }
                 self.streamConfig.captureMicrophone = true
                 if !self.options.microphoneDeviceID.isEmpty {
                     self.streamConfig.microphoneCaptureDeviceID = self.options.microphoneDeviceID
                 }
                 try activeStream.addStreamOutput(self.sink, type: .microphone, sampleHandlerQueue: self.sink.queue)
                 try await activeStream.updateConfiguration(self.streamConfig)
+                guard !self.isStopped else { return }
                 self.micStreamOutputAttached = true
                 self.sink.enableMicrophoneTrack()
                 if !wasPaused {
@@ -379,11 +382,15 @@ final class ScreenRecorder {
     }
 
     func togglePause() {
-        guard !hudState.isFinalizing, !isStopped else { return }
+        guard !hudState.isFinalizing, !hudState.isAudioToggling, !isTogglingPause, !isStopped else { return }
+        isTogglingPause = true
         if hudState.isPaused {
             Task { @MainActor in
+                defer { isTogglingPause = false }
+                guard !isStopped else { return }
                 do {
                     try await sink.beginSegment(baseElapsed: accumulatedDuration)
+                    guard !isStopped else { return }
                     segmentResumeDate = Date()
                     hudState.isPaused = false
                     hudState.phase = options.format == .gif
@@ -402,6 +409,7 @@ final class ScreenRecorder {
             hudState.phase = L10n.t("已暂停", "Paused")
             Task { @MainActor in
                 await sink.finishCurrentSegment()
+                isTogglingPause = false
             }
         }
     }
@@ -470,34 +478,65 @@ final class ScreenRecorder {
                 )
                 onFinished?(media)
             } else {
-                let segments = await sink.collectMP4Segments()
-                guard !segments.isEmpty else {
-                    sink.cleanup()
-                    onCancelled?()
-                    return
-                }
-                let outURL = FileManager.default.temporaryDirectory
-                    .appending(path: "capture-air-recording-\(Int(Date().timeIntervalSince1970)).mp4")
-                do {
-                    let finalURL = try await MediaExporter.stitchSegments(segments, to: outURL)
-                    sink.cleanup()
-                    let media = RecordedMedia(
-                        payload: .mp4(
-                            url: finalURL,
-                            duration: accumulatedDuration,
-                            width: outputWidth,
-                            height: outputHeight,
-                            markers: markers,
-                            clickEvents: clickEvents
-                        ),
-                        sourceAppName: sourceAppName,
-                        thumbnail: thumb
+                let result = await sink.collectMP4Segments()
+                await deliverMP4(segments: result.urls, failure: result.failure, thumbnail: thumb)
+            }
+        }
+    }
+
+    private func deliverMP4(segments: [URL], failure: String?, thumbnail: CGImage?) async {
+        guard !segments.isEmpty else {
+            sink.cleanup()
+            let reason = failure ?? L10n.t("没有写入可播放的片段。", "No playable segments were written.")
+            CaptureFeedback.showAlert(L10n.t("无法交付录屏", "Couldn't deliver recording"), reason)
+            onCancelled?()
+            return
+        }
+
+        while true {
+            let output = FileManager.default.temporaryDirectory.appending(path: "capture-air-recording-\(UUID()).mp4")
+            do {
+                let finalURL = try await MediaExporter.stitchSegments(segments, to: output)
+                let duration: Double
+                if let failure {
+                    let actual = try? await AVURLAsset(url: finalURL).load(.duration).seconds
+                    duration = actual.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? accumulatedDuration
+                    CaptureFeedback.showAlert(
+                        L10n.t("已恢复部分录屏", "Partial recording recovered"),
+                        L10n.t("\(failure) 已导出可播放的内容。", "\(failure) Playable footage was exported.")
                     )
-                    onFinished?(media)
-                } catch {
-                    sink.cleanup()
-                    onCancelled?()
+                } else {
+                    duration = accumulatedDuration
                 }
+                sink.cleanup()
+                onFinished?(RecordedMedia(
+                    payload: .mp4(
+                        url: finalURL, duration: duration, width: outputWidth, height: outputHeight,
+                        markers: failure == nil ? markers : [], clickEvents: failure == nil ? clickEvents : []
+                    ),
+                    sourceAppName: sourceAppName,
+                    thumbnail: failure == nil ? thumbnail : nil
+                ))
+                return
+            } catch {
+                try? FileManager.default.removeItem(at: output)
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = L10n.t("无法合并录屏片段", "Couldn't combine recording segments")
+                alert.informativeText = L10n.t(
+                    "\(error.localizedDescription) 已保留可用片段。你可以重试，或在 Finder 中将片段复制到其他位置。",
+                    "\(error.localizedDescription) Playable segments are retained. Retry, or copy the segments to another location from Finder."
+                )
+                alert.addButton(withTitle: L10n.t("重试", "Retry"))
+                alert.addButton(withTitle: L10n.t("在 Finder 中显示", "Show in Finder"))
+                alert.addButton(withTitle: L10n.t("关闭", "Close"))
+                let choice = AirTheme.runAlert(alert)
+                if choice == .alertFirstButtonReturn { continue }
+                if choice == .alertSecondButtonReturn {
+                    NSWorkspace.shared.activateFileViewerSelecting(segments)
+                }
+                onCancelled?()
+                return
             }
         }
     }

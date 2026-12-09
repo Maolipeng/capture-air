@@ -25,6 +25,7 @@ struct CaptureCanvasRenderer {
     let stageHint: String?
     let topBadgeY: CGFloat
     let topSafeInset: CGFloat
+    var showGuides: Bool = false
 
     private var scaleX: CGFloat { geometry.scaleX }
     private var scaleY: CGFloat { geometry.scaleY }
@@ -115,6 +116,17 @@ struct CaptureCanvasRenderer {
                 let badgeY = aboveY >= minTopY ? aboveY : max(minTopY, outline.minY + 6)
                 drawBadge(label, x: outline.minX, y: badgeY)
             }
+        }
+
+        if showGuides, stage == .selecting || stage == .choosingWindow, let pt = mousePosition {
+            context.saveGState()
+            context.setStrokeColor(NSColor.white.withAlphaComponent(0.55).cgColor)
+            context.setLineWidth(1)
+            context.setLineDash(phase: 0, lengths: [4, 3])
+            context.move(to: CGPoint(x: bounds.minX, y: pt.y + 0.5)); context.addLine(to: CGPoint(x: bounds.maxX, y: pt.y + 0.5))
+            context.move(to: CGPoint(x: pt.x + 0.5, y: bounds.minY)); context.addLine(to: CGPoint(x: pt.x + 0.5, y: bounds.maxY))
+            context.strokePath()
+            context.restoreGState()
         }
 
         // Live pixel loupe during region selection.

@@ -70,6 +70,8 @@ struct QuickOverlayStackView: View {
                     onPin: { onDismissItem(newest.id); newest.onPin() },
                     onStash: { newest.onStash(); onDismissItem(newest.id) },
                     onOCR: { onDismissItem(newest.id); newest.onOCR() },
+                    onCopy: { newest.onCopy(); onDismissItem(newest.id) },
+                    onSave: { newest.onSave(); onDismissItem(newest.id) },
                     onClose: { onDismissItem(newest.id) }
                 )
             }

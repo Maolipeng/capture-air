@@ -6,7 +6,6 @@ struct CaptureAreaSelection {
     private let captureBounds: CGRect
     private let windowEdges: [CGRect]
     private let localWindowEdges: [CGRect]
-    private var globalStart: CGPoint?
     private var globalRect: CGRect?
 
     init(screenFrame: CGRect, captureBounds: CGRect, windowEdges: [CGRect], localWindowEdges: [CGRect]) {
@@ -16,17 +15,14 @@ struct CaptureAreaSelection {
         self.localWindowEdges = localWindowEdges
     }
 
-    mutating func begin(at point: CGPoint, allowsCrossScreen: Bool) {
-        globalStart = allowsCrossScreen ? screenPoint(point) : nil
-    }
-
     mutating func update(
         from start: CGPoint, to pointer: CGPoint, within bounds: CGRect,
         aspect: CGFloat?, snap: Bool, allowsCrossScreen: Bool
     ) -> (local: CGRect, global: CGRect?) {
         let bounded = bounds.clampedPoint(pointer)
         let snapping = snap && hypot(pointer.x - start.x, pointer.y - start.y) >= 3
-        if allowsCrossScreen, let globalStart {
+        if allowsCrossScreen {
+            let globalStart = screenPoint(start)
             let globalPointer = screenPoint(pointer)
             let end = snapping
                 ? CaptureSelectionGeometry.snappedEndpoint(globalPointer, edges: windowEdges) : globalPointer
@@ -41,10 +37,7 @@ struct CaptureAreaSelection {
     }
 
     mutating func end() -> CGRect? {
-        defer {
-            globalRect = nil
-            globalStart = nil
-        }
+        defer { globalRect = nil }
         return globalRect
     }
 

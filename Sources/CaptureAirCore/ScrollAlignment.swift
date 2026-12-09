@@ -71,6 +71,12 @@ public enum ScrollAlignment {
         case uncertain
     }
 
+    package enum DirectionalMatch {
+        case forward(Join)
+        case reverse(Join?)
+        case uncertain
+    }
+
     public struct StickyMargins: Sendable, Equatable {
         public let top: Int
         public let bottom: Int
@@ -129,6 +135,14 @@ public enum ScrollAlignment {
     }
 
     public static func match(_ previous: ScrollSignature, _ current: ScrollSignature) -> Match {
+        switch directionalMatch(previous, current) {
+        case .forward(let join): return .forward(join)
+        case .reverse: return .reverse
+        case .uncertain: return .uncertain
+        }
+    }
+
+    package static func directionalMatch(_ previous: ScrollSignature, _ current: ScrollSignature) -> DirectionalMatch {
         let height = current.rows
         guard height == previous.rows, current.columns == previous.columns else { return .uncertain }
 
@@ -172,7 +186,12 @@ public enum ScrollAlignment {
            alternative.error - best.error < max(0.65, best.error * 0.30) {
             return .uncertain
         }
-        guard best.shift > 0 else { return .reverse }
+        if best.shift < 0 {
+            let shift = -best.shift
+            let join = seam(current, previous, shift: shift, activeTop: activeTop, activeBottom: activeBottom)
+                .map { Join(shift: shift, seam: $0.start, seamRange: $0.range) }
+            return .reverse(join)
+        }
         guard let seam = seam(previous, current, shift: best.shift, activeTop: activeTop, activeBottom: activeBottom) else {
             return .uncertain
         }
@@ -272,5 +291,40 @@ public enum ScrollAlignment {
             }
         }
         return sum / ((cols + strideBy - 1) / strideBy)
+    }
+}
+
+/// Closed-loop step controller for auto-scrolling capture.
+/// Adjusts synthetic pixel scroll distance from the actual stitched shift so
+/// different apps (Safari, Electron, Xcode, Feishu) converge to a reliable
+/// ~35%–52% viewport advance per step.
+public struct ScrollAutoStepController: Sendable, Equatable {
+    public private(set) var stepPixels: Double
+    public let minStepPixels: Double
+    public let maxStepPixels: Double
+
+    public init(viewportPoints: Double) {
+        let clampedViewport = max(60, viewportPoints)
+        self.minStepPixels = max(16, clampedViewport * 0.08)
+        self.maxStepPixels = min(480, max(120, clampedViewport * 0.65))
+        self.stepPixels = min(max(clampedViewport * 0.32, self.minStepPixels), min(320, self.maxStepPixels))
+    }
+
+    public var currentStep: Int32 {
+        Int32(stepPixels.rounded())
+    }
+
+    /// Updates `stepPixels` based on the actual stitched pixel advance vs. viewport pixel height.
+    public mutating func recordAdvance(actualShiftPixels: Int, viewportPixels: Int) {
+        guard actualShiftPixels > 0, viewportPixels > 0 else { return }
+        let ratio = Double(actualShiftPixels) / Double(viewportPixels)
+        let target = 0.42
+        if ratio < 0.24 {
+            let factor = min(1.65, target / max(ratio, 0.08))
+            stepPixels = min(maxStepPixels, stepPixels * factor)
+        } else if ratio > 0.56 {
+            let factor = max(0.55, target / ratio)
+            stepPixels = max(minStepPixels, stepPixels * factor)
+        }
     }
 }

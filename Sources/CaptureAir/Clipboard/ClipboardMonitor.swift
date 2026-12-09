@@ -153,6 +153,7 @@ final class ClipboardMonitor {
         if let text = pb.string(forType: .string) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, text.utf8.count <= 512_000 else { return false }
+            if !ignorePolicy, skipSensitiveTypes, SmartRedactionDetector.containsCredential(in: text) { return false }
             _ = try? store.recordClipboardText(text)
             onUpdated?()
             return true

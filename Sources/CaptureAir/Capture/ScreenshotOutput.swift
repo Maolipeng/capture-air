@@ -13,14 +13,14 @@ final class ScreenshotOutput: Sendable {
 
     struct Delivery: Sendable {
         let archive: Archive?
-        let fileURL: URL?
+        let dragFile: QuickOverlayDragFile?
         let warning: String?
     }
 
     func deliver(
         _ image: CGImage, png: Data, document: ImageDocument?, title: String,
         store: LibraryStore?, kitID: UUID?, shouldArchive: Bool,
-        savedURL: URL?, saveDirectory: URL?, needsDragFile: Bool,
+        savedURL: URL?, saveDirectory: URL?, saveFormat: ExportFormat, needsDragFile: Bool,
         completion: @escaping @MainActor @Sendable (Delivery) -> Void
     ) {
         queue.async {
@@ -29,7 +29,8 @@ final class ScreenshotOutput: Sendable {
             var outputURL = savedURL
             if let saveDirectory {
                 do {
-                    outputURL = try Self.save(png, in: saveDirectory, baseName: title, extension: "png")
+                    let data = saveFormat == .png ? png : try ImageDocument.encode(image, format: saveFormat)
+                    outputURL = try Self.save(data, in: saveDirectory, baseName: title, extension: saveFormat.fileExtension)
                 } catch {
                     warning = L10n.t("已复制截图，自动保存失败。", "Screenshot copied, but automatic saving failed.")
                 }
@@ -44,15 +45,18 @@ final class ScreenshotOutput: Sendable {
                     warning = L10n.t("成品已交付，写入截图历史失败。", "Screenshot delivered, but saving to History failed.")
                 }
             }
-            if needsDragFile, outputURL == nil {
-                if let asset = archive?.asset, let store, FileManager.default.fileExists(atPath: store.assetURL(for: asset).path) {
-                    outputURL = store.assetURL(for: asset)
-                } else {
-                    let url = FileManager.default.temporaryDirectory.appending(path: "capture-air-drag-\(UUID()).png")
-                    if (try? png.write(to: url, options: .atomic)) != nil { outputURL = url }
+            let dragFile: QuickOverlayDragFile? = {
+                guard needsDragFile else { return nil }
+                if let outputURL { return QuickOverlayDragFile(url: outputURL) }
+                if let asset = archive?.asset, let store {
+                    let url = store.assetURL(for: asset)
+                    if FileManager.default.fileExists(atPath: url.path) { return QuickOverlayDragFile(url: url) }
                 }
-            }
-            let result = Delivery(archive: archive, fileURL: outputURL, warning: warning ?? archive?.warning)
+                let url = FileManager.default.temporaryDirectory.appending(path: "capture-air-drag-\(UUID()).png")
+                guard (try? png.write(to: url, options: .atomic)) != nil else { return nil }
+                return QuickOverlayDragFile(url: url, ownsFile: true)
+            }()
+            let result = Delivery(archive: archive, dragFile: dragFile, warning: warning ?? archive?.warning)
             DispatchQueue.main.async { completion(result) }
         }
     }

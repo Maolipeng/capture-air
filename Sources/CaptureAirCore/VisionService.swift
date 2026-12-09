@@ -364,10 +364,21 @@ public enum SmartRedactionDetector {
         }
     }
 
-    private static let patterns: [(RedactionSuggestion.Kind, String)] = [
-        // API keys & secrets
-        (.secret, #"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z\-_]{30,})\b"#),
-        (.secret, #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"#),
+    private static let credentialPatterns = [
+        #"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z\-_]{30,})\b"#,
+        #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"#,
+        #"-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED |DSA )?PRIVATE KEY-----"#
+    ]
+
+    private static let credentialExpressions = credentialPatterns.compactMap { try? NSRegularExpression(pattern: $0) }
+
+    /// Checks for recognizable credentials before persisting clipboard text.
+    public static func containsCredential(in text: String) -> Bool {
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return credentialExpressions.contains { $0.firstMatch(in: text, range: range) != nil }
+    }
+
+    private static let patterns: [(RedactionSuggestion.Kind, String)] = credentialPatterns.map { (.secret, $0) } + [
         (.secret, #"(?i)(?:bearer|token|api[_-]?key|secret)\s*[:=]\s*[A-Za-z0-9_\-\.]{12,}"#),
         // Emails
         (.email, #"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"#),

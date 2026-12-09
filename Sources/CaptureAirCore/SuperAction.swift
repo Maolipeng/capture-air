@@ -218,7 +218,7 @@ public final class SuperActionRunContext {
 @MainActor
 public struct SuperActionCallbacks {
     public var copyImage: (CGImage) throws -> Void
-    public var copyText: (String) -> Void
+    public var copyText: (String) throws -> Void
     public var saveImage: (CGImage, String?) throws -> URL
     public var pinImage: (CGImage, CGFloat) -> Void
     public var stashImage: (CGImage, String?) throws -> Void
@@ -226,7 +226,7 @@ public struct SuperActionCallbacks {
 
     public init(
         copyImage: @escaping (CGImage) throws -> Void,
-        copyText: @escaping (String) -> Void,
+        copyText: @escaping (String) throws -> Void,
         saveImage: @escaping (CGImage, String?) throws -> URL,
         pinImage: @escaping (CGImage, CGFloat) -> Void,
         stashImage: @escaping (CGImage, String?) throws -> Void,
@@ -312,7 +312,7 @@ public enum SuperActionRunner {
                         onProgress(results)
                         return results
                     }
-                    callbacks.copyText(text)
+                    try callbacks.copyText(text)
                     results[idx].status = .succeeded(L10n.t("已复制 \(text.count) 字", "Copied \(text.count) chars"))
 
                 case .saveImage:

@@ -22,7 +22,7 @@ struct LibrarySettingsView: View {
                 ))
                 .font(AirType.rowTitle)
                 Divider()
-                Toggle(L10n.t("自动跳过密码管理器敏感 / 临时剪贴板标记", "Skip sensitive & transient password-manager items"), isOn: Binding(
+                Toggle(L10n.t("自动跳过带敏感标记的内容和可识别的密钥", "Skip sensitive items and recognizable credentials"), isOn: Binding(
                     get: { preferences.skipSensitiveClipboard },
                     set: { enabled in
                         preferences.skipSensitiveClipboard = enabled

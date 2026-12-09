@@ -18,7 +18,7 @@ final class ImageEditorModel {
     var stroke: StrokePreset = .medium
     var fontSize: FontSizePreset = .medium
     var stampKind: StampKind = .check
-    var exportFormat: ExportFormat = .png
+    var exportFormat: ExportFormat
     var exportScale: ExportScale
     var jpegQuality: Double = 0.88
     var zoomMode: PreviewZoomMode = .fitWindow
@@ -68,6 +68,7 @@ final class ImageEditorModel {
     init(
         document: ImageDocument,
         defaultScale: ExportScale,
+        defaultFormat: ExportFormat,
         onCopyImage: @escaping (CGImage) throws -> Void,
         onPinImage: @escaping (CGImage, CGFloat) -> Void,
         onQuickSave: @escaping (CGImage, ExportFormat, String?) -> URL?,
@@ -82,6 +83,7 @@ final class ImageEditorModel {
     ) {
         self.document = document
         self.exportScale = defaultScale
+        self.exportFormat = defaultFormat
         self.onCopyImage = onCopyImage
         self.onPinImage = onPinImage
         self.onQuickSave = onQuickSave
@@ -315,22 +317,27 @@ final class ImageEditorModel {
     }
 
     func saveAs() {
-        guard let image = try? document.renderComposite(scale: exportScale),
-              let data = try? ImageDocument.encode(image, format: exportFormat, jpegQuality: jpegQuality) else {
-            statusMessage = L10n.t("无法编码导出文件。", "Unable to encode export file.")
+        guard let image = try? document.renderComposite(scale: exportScale) else {
+            statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
         let panel = NSSavePanel()
         panel.title = L10n.t("导出图片", "Export Image")
-        panel.allowedContentTypes = [exportFormat.contentType]
+        let defaultFormat = exportFormat
+        let quality = jpegQuality
+        panel.allowedContentTypes = [defaultFormat.contentType]
+            + ExportFormat.allCases.filter { $0 != defaultFormat }.map(\.contentType)
+        panel.isExtensionHidden = false
         panel.nameFieldStringValue = ImageDocument.formatFilename(
             template: L10n.t("拾屏 {date} {time} {app}", "CaptureAir {date} {time} {app}"),
             appName: document.sourceAppName
-        ) + "." + exportFormat.fileExtension
+        ) + "." + defaultFormat.fileExtension
         panel.canCreateDirectories = true
         AirTheme.presentDialog(panel) { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }
             do {
+                let format = ExportFormat(fileExtension: url.pathExtension) ?? defaultFormat
+                let data = try ImageDocument.encode(image, format: format, jpegQuality: quality)
                 try data.write(to: url, options: .atomic)
                 self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
                 self.onDidExportImage(image, .save(url))

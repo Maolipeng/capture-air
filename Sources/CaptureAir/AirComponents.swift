@@ -138,6 +138,7 @@ struct AirPrimaryCTA: View {
     var icon: String? = nil
     var height: CGFloat = 32
     var compact: Bool = false
+    var iconOnly = false
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -147,18 +148,21 @@ struct AirPrimaryCTA: View {
         let fontSize: CGFloat = height >= 33 ? 14 : 13
         let iconSize: CGFloat = height >= 33 ? 13.5 : 12.5
         let radius: CGFloat = height >= 33 ? 9.5 : 8
+        let showsOnlyIcon = iconOnly && icon != nil
         Button(action: action) {
             HStack(spacing: 5) {
                 if let icon {
                     Image(systemName: icon)
                         .font(.system(size: iconSize, weight: .semibold))
                 }
-                Text(title)
-                    .font(.system(size: fontSize, weight: .semibold))
+                if !showsOnlyIcon {
+                    Text(title)
+                        .font(.system(size: fontSize, weight: .semibold))
+                }
             }
             .foregroundStyle(AirTheme.selectedPillInk(scheme))
-            .padding(.horizontal, compact ? 13 : 15)
-            .frame(height: height)
+            .padding(.horizontal, showsOnlyIcon ? 0 : (compact ? 13 : 15))
+            .frame(width: showsOnlyIcon ? height : nil, height: height)
             .background(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(fillGradient)
@@ -176,6 +180,7 @@ struct AirPrimaryCTA: View {
             )
         }
         .buttonStyle(AirPressButtonStyle())
+        .accessibilityLabel(title)
         .onHover { hovering in
             withAnimation(AirTheme.gentleEase) { isHovered = hovering }
         }

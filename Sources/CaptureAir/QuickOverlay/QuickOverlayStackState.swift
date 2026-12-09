@@ -21,6 +21,8 @@ final class QuickOverlayItem: Identifiable {
     let onPin: () -> Void
     let onStash: () -> Void
     let onOCR: () -> Void
+    let onCopy: () -> Void
+    let onSave: () -> Void
 
     init(
         image: CGImage,
@@ -30,7 +32,9 @@ final class QuickOverlayItem: Identifiable {
         onEdit: @escaping () -> Void,
         onPin: @escaping () -> Void,
         onStash: @escaping () -> Void,
-        onOCR: @escaping () -> Void
+        onOCR: @escaping () -> Void,
+        onCopy: @escaping () -> Void = {},
+        onSave: @escaping () -> Void = {}
     ) {
         self.image = image
         self.dragFile = dragFile
@@ -40,6 +44,8 @@ final class QuickOverlayItem: Identifiable {
         self.onPin = onPin
         self.onStash = onStash
         self.onOCR = onOCR
+        self.onCopy = onCopy
+        self.onSave = onSave
     }
 }
 

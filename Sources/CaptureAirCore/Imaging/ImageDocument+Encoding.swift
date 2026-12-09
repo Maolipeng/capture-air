@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 public enum ExportFormat: String, CaseIterable, Codable, Sendable, Identifiable {
     case png, jpeg, pdf
 
+    package init?(fileExtension: String) {
+        let suffix = fileExtension.lowercased()
+        self.init(rawValue: suffix == "jpg" ? "jpeg" : suffix)
+    }
+
     public var id: String { rawValue }
 
     public var title: String {

@@ -31,6 +31,8 @@ final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var lastMicAudioPTS: CMTime?
     private var segmentURLs: [URL] = []
     private var currentSegmentURL: URL?
+    private var recordingFailure: String?
+    private var segmentFinishWaiters: [CheckedContinuation<Void, Never>] = []
 
     private let gifArchive: GIFFrameArchive?
     private var gifFrames: [GIFFrameArchive.Frame] = []
@@ -116,12 +118,16 @@ final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @un
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
                 accepting = false
+                if !segmentFinishWaiters.isEmpty {
+                    segmentFinishWaiters.append(cont)
+                    return
+                }
                 guard format == .mp4, let activeWriter = writer else {
                     cont.resume()
                     return
                 }
                 let finishedURL = currentSegmentURL
-                let hadFrames = sessionStarted
+                let hadFrames = lastVideoPTS != nil
                 writer = nil
                 videoInput = nil
                 sysAudioInput = nil
@@ -134,17 +140,25 @@ final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 lastMicAudioPTS = nil
 
                 if hadFrames, activeWriter.status == .writing {
+                    segmentFinishWaiters.append(cont)
                     let box = WriterBox(activeWriter)
                     activeWriter.inputs.forEach { $0.markAsFinished() }
                     box.writer.finishWriting { [self, box] in
                         queue.async {
                             if box.writer.status == .completed, let finishedURL {
                                 self.segmentURLs.append(finishedURL)
+                            } else {
+                                self.reportMP4FailureLocked(box.writer.error)
                             }
-                            cont.resume()
+                            let waiters = self.segmentFinishWaiters
+                            self.segmentFinishWaiters.removeAll()
+                            for waiter in waiters { waiter.resume() }
                         }
                     }
                 } else {
+                    if activeWriter.status == .failed || activeWriter.status == .cancelled {
+                        reportMP4FailureLocked(activeWriter.error)
+                    }
                     activeWriter.cancelWriting()
                     if let finishedURL { try? FileManager.default.removeItem(at: finishedURL) }
                     cont.resume()
@@ -166,9 +180,9 @@ final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @un
         }
     }
 
-    func collectMP4Segments() async -> [URL] {
+    func collectMP4Segments() async -> (urls: [URL], failure: String?) {
         await withCheckedContinuation { cont in
-            queue.async { [self] in cont.resume(returning: segmentURLs) }
+            queue.async { [self] in cont.resume(returning: (segmentURLs, recordingFailure)) }
         }
     }
 
@@ -213,11 +227,19 @@ final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @un
             guard pts.isValid, pts >= startPTS else { return }
             if type == .audio, !systemAudioMuted, let input = sysAudioInput, input.isReadyForMoreMediaData {
                 if let last = lastSysAudioPTS, pts <= last { return }
-                if input.append(sample) { lastSysAudioPTS = pts }
+                if input.append(sample) {
+                    lastSysAudioPTS = pts
+                } else {
+                    stopAfterMP4FailureLocked(writer?.error)
+                }
             } else if #available(macOS 15.0, *), type == .microphone, !microphoneMuted,
                       let input = micAudioInput, input.isReadyForMoreMediaData {
                 if let last = lastMicAudioPTS, pts <= last { return }
-                if input.append(sample) { lastMicAudioPTS = pts }
+                if input.append(sample) {
+                    lastMicAudioPTS = pts
+                } else {
+                    stopAfterMP4FailureLocked(writer?.error)
+                }
             }
         }
     }
@@ -225,8 +247,27 @@ final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @un
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
         queue.async { [self] in
             accepting = false
-            onError?(L10n.t("采集流已中断：\(error.localizedDescription)", "Capture stream interrupted: \(error.localizedDescription)"))
+            let message = L10n.t("采集流已中断：\(error.localizedDescription)", "Capture stream interrupted: \(error.localizedDescription)")
+            onError?(message)
+            if format == .mp4 {
+                recordingFailure = recordingFailure ?? message
+                onAutoStop?()
+            }
         }
+    }
+
+    private func reportMP4FailureLocked(_ error: Error?) {
+        guard recordingFailure == nil else { return }
+        let reason = error?.localizedDescription ?? L10n.t("写入器未完成当前片段。", "The writer could not finish the current segment.")
+        let message = L10n.t("录屏片段写入失败：\(reason)", "Recording segment write failed: \(reason)")
+        recordingFailure = message
+        onError?(message)
+    }
+
+    private func stopAfterMP4FailureLocked(_ error: Error?) {
+        accepting = false
+        reportMP4FailureLocked(error)
+        onAutoStop?()
     }
 
     private func setupWriterLocked() throws {
@@ -288,7 +329,11 @@ final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @un
     }
 
     private func handleMP4VideoLocked(_ sample: CMSampleBuffer) {
-        guard let writer, let videoInput, writer.status == .writing else { return }
+        guard let writer, let videoInput else { return }
+        guard writer.status == .writing else {
+            stopAfterMP4FailureLocked(writer.error)
+            return
+        }
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         guard pts.isValid else { return }
 
@@ -302,6 +347,8 @@ final class RecordingStreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @un
         guard videoInput.isReadyForMoreMediaData else { return }
         if videoInput.append(sample) {
             lastVideoPTS = pts
+        } else {
+            stopAfterMP4FailureLocked(writer.error)
         }
     }
 

@@ -5,18 +5,8 @@ import ScreenCaptureKit
 import SwiftUI
 
 @MainActor
-@Observable
-final class ScrollControlsState {
-    var progress = ScrollProgress()
-    var isFinishing = false
-    var isAutoScrolling = false
-    var needsAccessibilityPrompt = false
-    var autoScrollNotice: String? = nil
-    var isCollapsed = false
-}
-
-@MainActor
 final class ScrollingCapture {
+    private static let autoScrollEventMarker: Int64 = 0x434149525343
     let state = ScrollControlsState()
     let displayID: CGDirectDisplayID
     let scaleFactor: CGFloat
@@ -26,6 +16,7 @@ final class ScrollingCapture {
     private var stream: SCStream?
     private let border: NSPanel
     private let controls: NSPanel
+    private let preview: NSPanel
     private var started = false
     private var cancelled = false
     private var autoScrollTask: Task<Void, Never>?
@@ -47,7 +38,16 @@ final class ScrollingCapture {
 
         let status = state
         collector = try ScrollFrameCollector { [weak status] progress in
-            Task { @MainActor in status?.progress = progress }
+            DispatchQueue.main.async {
+                guard let status else { return }
+                if progress.phase == .ready, status.progress.phase != .ready {
+                    status.finishAcceptedOnly = false
+                    if !status.isAutoScrolling, !status.needsAccessibilityPrompt {
+                        status.autoScrollNotice = nil
+                    }
+                }
+                status.progress = progress
+            }
         }
 
         let config = SCStreamConfiguration()
@@ -55,8 +55,8 @@ final class ScrollingCapture {
         config.width = Int(pixelSize.width)
         config.height = Int(pixelSize.height)
         config.pixelFormat = kCVPixelFormatType_32BGRA
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 10)
-        config.queueDepth = 3
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 24)
+        config.queueDepth = 6
         config.showsCursor = false
         self.config = config
 
@@ -64,40 +64,50 @@ final class ScrollingCapture {
         border.ignoresMouseEvents = true
         border.contentView = ScrollCaptureBorder(frame: CGRect(origin: .zero, size: border.frame.size))
 
-        let initialSize = Self.expandedControlsSize
-        controls = Self.panel(at: Self.controlsFrame(size: initialSize, around: desktopRegion, visible: visibleFrame))
+        let placement = ScrollPanelPlacement(selection: desktopRegion, visibleFrame: visibleFrame)
+        controls = Self.panel(at: placement.controls)
+        preview = Self.panel(at: placement.previewOnRequest)
+        state.showsPreview = placement.preview != nil
         controls.isMovable = true
-        controls.isMovableByWindowBackground = true
+        preview.isMovable = true
         controls.hasShadow = true
+        preview.hasShadow = true
 
-        let view = NSHostingView(rootView: ScrollControls(
-            state: state,
-            finish: { [weak self] in
-                self?.stopAutoScroll(notice: nil)
-                onFinish()
-            },
+        let toolbar = NSHostingView(rootView: ScrollCaptureToolbar(
+            state: state, size: placement.controls.size,
+            finish: onFinish,
             cancel: onCancel,
             undo: { [weak self, weak collector] in
                 self?.stopAutoScroll(notice: nil)
                 collector?.undo()
             },
-            moveSeam: { [weak collector] in collector?.adjustSeam($0) },
             toggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
-            toggleCollapse: { [weak self] in self?.toggleCollapsed() },
+            togglePreview: { [weak self] in self?.togglePreview() },
             requestAccessibility: { [weak self] in self?.requestAccessibilityPermission() }
         ))
-        view.sizingOptions = []
-        view.frame = CGRect(origin: .zero, size: initialSize)
-        controls.contentView = view
+        toolbar.sizingOptions = []
+        toolbar.frame = CGRect(origin: .zero, size: placement.controls.size)
+        controls.contentView = toolbar
+
+        let previewContent = NSHostingView(rootView: ScrollPreviewPanel(
+            state: state, size: placement.previewOnRequest.size,
+            close: { [weak self] in self?.togglePreview() },
+            moveSeam: { [weak collector] in collector?.adjustSeam($0) },
+            setSeamPreviewEnabled: { [weak collector] in collector?.setSeamPreviewEnabled($0) }
+        ))
+        previewContent.sizingOptions = []
+        previewContent.frame = CGRect(origin: .zero, size: placement.previewOnRequest.size)
+        preview.contentView = previewContent
     }
 
-    private static let expandedControlsSize = CGSize(width: 446, height: 214)
-    private static let collapsedControlsSize = CGSize(width: 280, height: 46)
-
-    func toggleCollapsed() {
-        let next = !state.isCollapsed
-        state.isCollapsed = next
-        AirTheme.resizeFloatingPanel(controls, to: next ? Self.collapsedControlsSize : Self.expandedControlsSize)
+    private func togglePreview() {
+        state.showsPreview.toggle()
+        if state.showsPreview {
+            preview.orderFrontRegardless()
+            controls.orderFrontRegardless()
+        } else {
+            preview.orderOut(nil)
+        }
     }
 
     func start() async throws {
@@ -105,6 +115,7 @@ final class ScrollingCapture {
         // Order panels onto screen first, then build a fresh SCContentFilter so
         // Capture Air's own border and controls are guaranteed excluded from capture.
         border.orderFrontRegardless()
+        if state.showsPreview { preview.orderFrontRegardless() }
         controls.orderFrontRegardless()
 
         let filter = try await ScreenCapture.freshDisplayFilter(for: displayID)
@@ -131,6 +142,10 @@ final class ScrollingCapture {
 
     private func startAutoScroll() {
         guard !cancelled, !state.isFinishing else { return }
+        guard !state.progress.phase.blocksAutoScroll else {
+            state.autoScrollNotice = nil
+            return
+        }
         guard AXIsProcessTrusted() else {
             state.needsAccessibilityPrompt = true
             state.autoScrollNotice = L10n.t("开启「辅助功能」权限后即可自动滚动，当前仍可手动滚轮拼接", "Enable Accessibility for auto-scroll; manual scrolling still works.")
@@ -139,62 +154,112 @@ final class ScrollingCapture {
 
         state.needsAccessibilityPrompt = false
         state.isAutoScrolling = true
-        state.autoScrollNotice = L10n.t("自动滚动中 · 随时点「停止」或按 Esc 暂停", "Auto-scrolling · Click Stop or press Esc to pause")
+        state.autoScrollNotice = nil
 
         installAutoScrollInterruptMonitor()
 
         let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
             ?? NSScreen.main?.frame.height ?? 900
-        let targetCGPoint = CGPoint(
-            x: desktopRegion.midX,
-            y: primaryHeight - desktopRegion.midY
-        )
-        let stepPixels = Int32(min(max(desktopRegion.height * 0.42, 160), 420))
+        let positions = [(0.5, 0.5), (0.5, 0.25), (0.5, 0.75), (0.25, 0.5), (0.75, 0.5)]
+        let target = positions.map { x, y in
+            CGPoint(x: desktopRegion.minX + desktopRegion.width * x, y: desktopRegion.minY + desktopRegion.height * y)
+        }.first { !controls.frame.contains($0) && (!preview.isVisible || !preview.frame.contains($0)) }
+        guard let target else {
+            stopAutoScroll(notice: L10n.t("请先将浮窗拖出选区，再开启自动滚动。", "Move the controls outside the selection to auto-scroll."))
+            return
+        }
+        let targetCGPoint = CGPoint(x: target.x, y: primaryHeight - target.y)
+        let scrollsUp = state.progress.latestEdge == .top
+        var stepController = ScrollAutoStepController(viewportPoints: desktopRegion.height)
 
         autoScrollTask?.cancel()
         autoScrollTask = Task { @MainActor [weak self] in
+            guard await self?.waitForReadyFrame() == true else { return }
             // Move cursor once into the captured region so wheel events target the right scroll view.
             CGWarpMouseCursorPosition(targetCGPoint)
             try? await Task.sleep(for: .milliseconds(140))
 
-            // Wait briefly for the initial frame to be captured before sending scroll pulses.
-            var waitCount = 0
-            while let self, !Task.isCancelled, !self.cancelled, self.state.isAutoScrolling,
-                  self.state.progress.frames == 0, waitCount < 20 {
-                try? await Task.sleep(for: .milliseconds(100))
-                waitCount += 1
-            }
-
-            var stagnantRounds = 0
+            var unchangedSteps = 0
             while let self, !Task.isCancelled, !self.cancelled,
                   self.state.isAutoScrolling, !self.state.isFinishing {
+                guard await self.waitForReadyFrame() else { return }
                 let beforeFrames = self.state.progress.frames
                 let beforeHeight = self.state.progress.height
+                let stepPixels = stepController.currentStep
 
                 // Break each scroll step into 4 smooth sub-pulses so momentum pages don't overshoot.
                 let pulses = 4
-                let perPulse = max(Int32(28), stepPixels / Int32(pulses))
+                let perPulse = max(Int32(1), stepPixels / Int32(pulses))
                 for _ in 0..<pulses {
-                    guard !Task.isCancelled, !self.cancelled, self.state.isAutoScrolling else { break }
-                    Self.postPixelScroll(deltaY: -perPulse)
+                    guard !Task.isCancelled, !self.cancelled, self.state.isAutoScrolling,
+                          !self.state.progress.phase.blocksAutoScroll else { break }
+                    Self.postPixelScroll(deltaY: scrollsUp ? perPulse : -perPulse)
                     try? await Task.sleep(for: .milliseconds(42))
                 }
 
-                // Wait for page scroll animation + ScrollFrameCollector 300ms settle window.
-                try? await Task.sleep(for: .milliseconds(580))
-                guard !Task.isCancelled, !self.cancelled, self.state.isAutoScrolling else { break }
-
-                if self.state.progress.frames > beforeFrames || self.state.progress.height > beforeHeight {
-                    stagnantRounds = 0
+                guard let advanced = await self.waitForAutoStep(after: beforeFrames) else { return }
+                if advanced {
+                    unchangedSteps = 0
+                    let actualShift = self.state.progress.height - beforeHeight
+                    stepController.recordAdvance(
+                        actualShiftPixels: actualShift,
+                        viewportPixels: self.state.progress.viewportHeight
+                    )
                 } else {
-                    stagnantRounds += 1
-                    if stagnantRounds >= 2 {
-                        self.stopAutoScroll(notice: L10n.t("已自动滚至页面底部，点击「完成」即可合成", "Reached page bottom. Click Done to stitch."))
-                        break
+                    unchangedSteps += 1
+                    if unchangedSteps >= 2 {
+                        self.stopAutoScroll(notice: scrollsUp
+                            ? L10n.t("画面没有继续移动，可能已到顶。可以完成或手动继续。", "The page stopped moving. It may be the top. Finish or continue manually.")
+                            : L10n.t("画面没有继续移动，可能已到底。可以完成或手动继续。", "The page stopped moving. It may be the end. Finish or continue manually."))
+                        return
                     }
                 }
             }
         }
+    }
+
+    private func waitForReadyFrame() async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        while !Task.isCancelled, !cancelled, state.isAutoScrolling {
+            switch state.progress.phase {
+            case .ready: return state.progress.frames > 0
+            case .withinCapture, .overlapLost, .limit, .storageFailure, .interrupted:
+                stopAutoScroll(notice: nil)
+                return false
+            case .waiting, .settling:
+                guard clock.now < deadline else {
+                    stopAutoScroll(notice: L10n.t("还没有稳定画面，等页面加载后可重试。", "No stable frame yet. Retry after the page loads."))
+                    return false
+                }
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+        }
+        return false
+    }
+
+    /// The collector can update the preview before marking the page settled.
+    /// Wait for both an accepted frame and the end of that motion.
+    private func waitForAutoStep(after frames: Int) async -> Bool? {
+        let clock = ContinuousClock()
+        let quietDeadline = clock.now + .milliseconds(900)
+        let settleDeadline = clock.now + .seconds(3)
+        while !Task.isCancelled, !cancelled, state.isAutoScrolling {
+            switch state.progress.phase {
+            case .ready where state.progress.frames > frames: return true
+            case .ready where clock.now >= quietDeadline: return false
+            case .withinCapture, .overlapLost, .limit, .storageFailure, .interrupted:
+                stopAutoScroll(notice: nil)
+                return nil
+            default: break
+            }
+            if clock.now >= settleDeadline {
+                stopAutoScroll(notice: L10n.t("页面仍在变化，等加载完成后可继续。", "The page is still changing. Continue once it settles."))
+                return nil
+            }
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+        return nil
     }
 
     private func stopAutoScroll(notice: String?) {
@@ -202,14 +267,14 @@ final class ScrollingCapture {
         autoScrollTask = nil
         removeAutoScrollInterruptMonitor()
         state.isAutoScrolling = false
-        if let notice {
-            state.autoScrollNotice = notice
-        }
+        state.autoScrollNotice = notice
     }
 
     private func installAutoScrollInterruptMonitor() {
         removeAutoScrollInterruptMonitor()
-        autoScrollInterruptMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] _ in
+        let marker = Self.autoScrollEventMarker
+        autoScrollInterruptMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
+            if event.type == .scrollWheel, event.cgEvent?.getIntegerValueField(.eventSourceUserData) == marker { return }
             Task { @MainActor [weak self] in
                 guard let self, self.state.isAutoScrolling else { return }
                 self.stopAutoScroll(notice: L10n.t("检测到手动操作，已自动暂停滚动", "Manual input detected. Auto-scroll paused."))
@@ -234,6 +299,7 @@ final class ScrollingCapture {
                 wheel2: 0,
                 wheel3: 0
               ) else { return }
+        event.setIntegerValueField(.eventSourceUserData, value: autoScrollEventMarker)
         event.post(tap: .cghidEventTap)
     }
 
@@ -247,12 +313,22 @@ final class ScrollingCapture {
     }
 
     func result() async throws -> CGImage {
+        guard !cancelled, !state.isFinishing else { throw CancellationError() }
         stopAutoScroll(notice: nil)
         state.isFinishing = true
         do {
-            let image = try await collector.image()
+            // Give the last animation and current screen stream time to deliver
+            // a frame, then drain it on the same queue as alignment and rendering.
+            try await Task.sleep(for: .milliseconds(350))
+            guard !cancelled else { throw CancellationError() }
+            let image = try await collector.image(allowPartial: state.finishAcceptedOnly)
             cancel()
             return image
+        } catch ScrollFrameCollector.FinishError.tailNotCaptured {
+            state.isFinishing = false
+            state.finishAcceptedOnly = true
+            state.autoScrollNotice = L10n.t("尾段未能拼接。可回滚重试，或仅完成已拼接部分。", "The tail couldn't be stitched. Scroll back to retry, or finish the captured portion.")
+            throw ScrollFrameCollector.FinishError.tailNotCaptured
         } catch {
             state.isFinishing = false
             state.progress.status = L10n.t("暂时无法合成，可重试或撤回最近一段。", "Unable to stitch right now. Retry or undo the last segment.")
@@ -266,6 +342,7 @@ final class ScrollingCapture {
         stopAutoScroll(notice: nil)
         border.orderOut(nil)
         controls.orderOut(nil)
+        preview.orderOut(nil)
         collector.stopAccepting()
         if started, let stream {
             self.stream = nil
@@ -288,22 +365,6 @@ final class ScrollingCapture {
         return panel
     }
 
-    private static func controlsFrame(size: CGSize, around region: CGRect, visible: CGRect) -> CGRect {
-        let gap: CGFloat = 8
-        let centerX = min(max(visible.minX + gap, region.midX - size.width / 2), visible.maxX - size.width - gap)
-        let centerY = min(max(visible.minY + gap, region.midY - size.height / 2), visible.maxY - size.height - gap)
-        let above = region.maxY + gap
-        let below = region.minY - size.height - gap
-        if above + size.height <= visible.maxY { return CGRect(origin: CGPoint(x: centerX, y: above), size: size) }
-        if below >= visible.minY { return CGRect(origin: CGPoint(x: centerX, y: below), size: size) }
-        if region.maxX + gap + size.width <= visible.maxX {
-            return CGRect(origin: CGPoint(x: region.maxX + gap, y: centerY), size: size)
-        }
-        if region.minX - gap - size.width >= visible.minX {
-            return CGRect(origin: CGPoint(x: region.minX - gap - size.width, y: centerY), size: size)
-        }
-        return CGRect(origin: CGPoint(x: centerX, y: visible.maxY - size.height - gap), size: size)
-    }
 }
 
 private final class ScrollCaptureBorder: NSView {
@@ -312,193 +373,5 @@ private final class ScrollCaptureBorder: NSView {
         let line = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
         line.lineWidth = 2
         line.stroke()
-    }
-}
-
-private struct ScrollControls: View {
-    let state: ScrollControlsState
-    let finish: () -> Void
-    let cancel: () -> Void
-    let undo: () -> Void
-    let moveSeam: (Int) -> Void
-    let toggleAutoScroll: () -> Void
-    let toggleCollapse: () -> Void
-    let requestAccessibility: () -> Void
-
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        if state.isCollapsed {
-            collapsedBody
-        } else {
-            expandedBody
-        }
-    }
-
-    private var collapsedBody: some View {
-        AirFloatingChrome(cornerRadius: 23, padding: 7) {
-            ZStack {
-                AirWindowDragArea(onDoubleClick: toggleCollapse)
-                HStack(spacing: 7) {
-                    AirPanelDragGrip(height: 30, onDoubleClick: toggleCollapse)
-                    AirLiveDot(
-                        color: state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue,
-                        pulsing: !state.isFinishing
-                    )
-                    .allowsHitTesting(false)
-                    Text(state.progress.frames > 0
-                         ? L10n.t("\(state.progress.frames) 段 · \(state.progress.height) px", "\(state.progress.frames) segs · \(state.progress.height) px")
-                         : L10n.t("滚动长截图", "Scrolling Capture"))
-                        .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(AirTheme.floatingInk(scheme))
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
-                    Spacer(minLength: 2)
-                    AirIconButton(
-                        icon: "chevron.down.circle",
-                        title: L10n.t("展开长截图面板", "Expand Scrolling Panel"),
-                        size: CGSize(width: 28, height: 28),
-                        iconSize: 14,
-                        action: toggleCollapse
-                    )
-                    AirPrimaryCTA(title: L10n.t("完成", "Done"), height: 28, compact: true, action: finish)
-                        .disabled(state.progress.frames == 0 || state.isFinishing)
-                        .opacity(state.progress.frames == 0 ? 0.45 : 1)
-                }
-            }
-            .frame(width: 266, height: 32)
-        }
-        .fixedSize()
-    }
-
-    private var expandedBody: some View {
-        AirFloatingChrome(cornerRadius: 14, padding: 13) {
-            VStack(alignment: .leading, spacing: 9) {
-                ZStack {
-                    AirWindowDragArea(onDoubleClick: toggleCollapse)
-                    HStack(spacing: 6) {
-                        AirPanelDragGrip(height: 26, onDoubleClick: toggleCollapse)
-                        AirLiveDot(
-                            color: state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue,
-                            pulsing: !state.isFinishing
-                        )
-                        .allowsHitTesting(false)
-                        Text(L10n.t("滚动长截图", "Scrolling Capture"))
-                            .font(AirType.panelTitle)
-                            .foregroundStyle(AirTheme.floatingInk(scheme))
-                            .allowsHitTesting(false)
-                        Spacer()
-                        if state.progress.frames > 0 {
-                            Text(L10n.t("\(state.progress.frames) 段 · \(state.progress.height) px", "\(state.progress.frames) segs · \(state.progress.height) px"))
-                                .font(AirType.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(AirTheme.trayFill(scheme), in: Capsule())
-                                .allowsHitTesting(false)
-                        }
-                        Button(action: toggleAutoScroll) {
-                            Label(
-                                state.isAutoScrolling ? L10n.t("停止自动", "Stop Auto") : L10n.t("自动滚动", "Auto-Scroll"),
-                                systemImage: state.isAutoScrolling ? "stop.circle.fill" : "play.circle.fill"
-                            )
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue)
-                            .padding(.horizontal, 9)
-                            .frame(height: 25)
-                            .background(
-                                (state.isAutoScrolling ? AirTheme.adaptiveAmber : AirTheme.glacialBlue)
-                                    .opacity(scheme == .dark ? 0.22 : 0.13),
-                                in: Capsule()
-                            )
-                        }
-                        .buttonStyle(AirPressButtonStyle())
-                        .disabled(state.isFinishing)
-                        .help(state.isAutoScrolling
-                              ? L10n.t("停止自动滚动", "Stop auto-scrolling")
-                              : L10n.t("自动向下滚动并拼接，滚到底部自动停止", "Auto-scroll downward and stitch; stops at page bottom"))
-
-                        AirIconButton(
-                            icon: "minus",
-                            title: L10n.t("收起为迷你胶囊（可拖动）", "Collapse to Mini Pill (Draggable)"),
-                            size: CGSize(width: 24, height: 24),
-                            iconSize: 12,
-                            action: toggleCollapse
-                        )
-                    }
-                }
-                .frame(height: 26)
-
-                HStack(spacing: 6) {
-                    let statusText = state.isFinishing
-                        ? L10n.t("正在合成长图…", "Stitching long image…")
-                        : (state.autoScrollNotice ?? state.progress.status)
-                    Text(statusText)
-                        .font(AirType.caption)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .foregroundStyle(state.needsAccessibilityPrompt ? AirTheme.adaptiveAmber : .secondary)
-                    Spacer(minLength: 4)
-                    if state.needsAccessibilityPrompt {
-                        Button(L10n.t("去授权", "Authorize")) {
-                            requestAccessibility()
-                        }
-                        .controlSize(.mini)
-                    }
-                }
-                .frame(height: 18)
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                    if let preview = state.progress.seamPreview {
-                        Image(decorative: preview, scale: 2)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: 58)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    } else {
-                        Text(L10n.t("滚动拼接 2 段后在此显示实时接缝预览", "Live seam preview appears after 2 stitched segments"))
-                            .font(AirType.caption)
-                            .foregroundStyle(.secondary.opacity(0.80))
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 58)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(
-                            state.progress.seamPreview != nil ? AirTheme.glacialBlue.opacity(0.35) : Color.primary.opacity(0.08),
-                            lineWidth: 1
-                        )
-                )
-
-                HStack(spacing: 6) {
-                    AirIconButton(icon: "arrow.up", title: L10n.t("上移最近接缝 4 px", "Nudge Latest Seam Up 4 px"), isDisabled: !canMoveSeam(-4), size: CGSize(width: 26, height: 26)) {
-                        moveSeam(-4)
-                    }
-                    AirIconButton(icon: "arrow.down", title: L10n.t("下移最近接缝 4 px", "Nudge Latest Seam Down 4 px"), isDisabled: !canMoveSeam(4), size: CGSize(width: 26, height: 26)) {
-                        moveSeam(4)
-                    }
-                    Button(L10n.t("撤回一段", "Undo Last"), action: undo)
-                        .controlSize(.small)
-                        .disabled(!state.progress.canUndo)
-                    Spacer()
-                    Button(L10n.t("取消", "Cancel"), action: cancel)
-                        .controlSize(.small)
-                    AirPrimaryCTA(title: L10n.t("完成", "Done"), height: 28, compact: true, action: finish)
-                        .disabled(state.progress.frames == 0)
-                        .opacity(state.progress.frames == 0 ? 0.45 : 1)
-                }
-                .disabled(state.isFinishing)
-            }
-            .frame(width: 420)
-        }
-        .fixedSize()
-    }
-
-    private func canMoveSeam(_ delta: Int) -> Bool {
-        guard let seam = state.progress.seam, let range = state.progress.seamRange else { return false }
-        return delta < 0 ? seam > range.lowerBound : seam < range.upperBound
     }
 }

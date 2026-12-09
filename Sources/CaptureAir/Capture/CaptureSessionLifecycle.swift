@@ -28,6 +28,7 @@ final class CaptureSessionLifecycle {
         let reuseArea = initialSelection != nil && (mode == .recordRegion || mode == .recordGIF)
         let needsRecordingSetup = mode == .recordFullScreen || reuseArea
         isActive = true
+        let includeCursor = preferences.captureIncludeCursor
 
         request = Task { @MainActor [weak self] in
             await Task.yield()
@@ -42,7 +43,7 @@ final class CaptureSessionLifecycle {
 
             do {
                 if needsRecordingSetup {
-                    let snapshot = try await ScreenCapture.snapshot(on: screen, includeWindows: false)
+                    let snapshot = try await ScreenCapture.snapshot(on: screen, includeWindows: false, includeCursor: includeCursor)
                     try Task.checkCancellation()
                     let bounds = CGRect(origin: .zero, size: snapshot.screenFrame.size)
                     let region = initialSelection?.intersection(bounds) ?? bounds
@@ -56,7 +57,7 @@ final class CaptureSessionLifecycle {
                         previousApp: previousApp
                     )
                 } else {
-                    let snapshots = try await ScreenCapture.snapshotAllDisplays(preferredScreen: screen, includeWindows: true)
+                    let snapshots = try await ScreenCapture.snapshotAllDisplays(preferredScreen: screen, includeWindows: true, includeCursor: includeCursor)
                     try Task.checkCancellation()
                     let overlay = CaptureSession(
                         snapshots: snapshots, mode: mode, previousApp: previousApp,

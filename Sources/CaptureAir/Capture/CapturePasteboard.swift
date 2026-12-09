@@ -4,6 +4,7 @@ import CaptureAirCore
 @MainActor
 struct CapturePasteboard {
     let clipboardMonitor: ClipboardMonitor?
+    var changeCount: Int { NSPasteboard.general.changeCount }
 
     func copyImageToClipboard(_ image: CGImage) throws {
         try copyPNGToClipboard(ImageDocument.pngData(image))
@@ -19,13 +20,13 @@ struct CapturePasteboard {
         clipboardMonitor?.ignoreCurrentChangeCount()
     }
 
-    func copyTextToClipboard(_ text: String) {
+    func copyTextToClipboard(_ text: String) throws {
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         item.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
         let clipboard = NSPasteboard.general
         clipboard.clearContents()
-        clipboard.writeObjects([item])
+        guard clipboard.writeObjects([item]) else { throw CaptureError.unableToCopy }
         clipboardMonitor?.ignoreCurrentChangeCount()
     }
 }

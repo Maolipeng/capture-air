@@ -12,6 +12,8 @@ struct QuickOverlayPrimaryCardView: View {
     let onPin: () -> Void
     let onStash: () -> Void
     let onOCR: () -> Void
+    let onCopy: () -> Void
+    let onSave: () -> Void
     let onClose: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -26,7 +28,14 @@ struct QuickOverlayPrimaryCardView: View {
             VStack(spacing: 8) {
                 ZStack(alignment: .topTrailing) {
                     ZStack(alignment: .bottomLeading) {
-                        DraggableThumbnailView(image: item.image, dragFile: item.dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
+                        DraggableThumbnailView(image: item.image, dragFile: item.dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered) { command in
+                            switch command {
+                            case .copy: onCopy()
+                            case .save: onSave()
+                            case .edit: onEdit()
+                            case .close: onClose()
+                            }
+                        }
                             .frame(height: 116)
                             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                             .overlay(
@@ -77,10 +86,12 @@ struct QuickOverlayPrimaryCardView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer()
-                    AirIconButton(icon: "slider.horizontal.3", title: L10n.t("编辑", "Edit"), size: CGSize(width: 26, height: 26), action: onEdit)
-                    AirIconButton(icon: "pin", title: L10n.t("置顶", "Pin"), size: CGSize(width: 26, height: 26), action: onPin)
-                    AirIconButton(icon: "tray.and.arrow.down", title: L10n.t("收纳到晾衣架", "Save to Stash"), size: CGSize(width: 26, height: 26), action: onStash)
-                    AirIconButton(icon: "text.viewfinder", title: L10n.t("识别文字", "OCR Text"), size: CGSize(width: 26, height: 26), action: onOCR)
+                    AirIconButton(icon: "doc.on.doc", title: L10n.t("复制 (⌘C)", "Copy (⌘C)"), size: CGSize(width: 24, height: 24), action: onCopy)
+                    AirIconButton(icon: "square.and.arrow.down", title: L10n.t("保存 (⌘S)", "Save (⌘S)"), size: CGSize(width: 24, height: 24), action: onSave)
+                    AirIconButton(icon: "slider.horizontal.3", title: L10n.t("编辑 (⌘E)", "Edit (⌘E)"), size: CGSize(width: 24, height: 24), action: onEdit)
+                    AirIconButton(icon: "pin", title: L10n.t("置顶", "Pin"), size: CGSize(width: 24, height: 24), action: onPin)
+                    AirIconButton(icon: "tray.and.arrow.down", title: L10n.t("收纳到晾衣架", "Save to Stash"), size: CGSize(width: 24, height: 24), action: onStash)
+                    AirIconButton(icon: "text.viewfinder", title: L10n.t("识别文字", "OCR Text"), size: CGSize(width: 24, height: 24), action: onOCR)
                 }
 
                 if let kitContext = item.kitContext {

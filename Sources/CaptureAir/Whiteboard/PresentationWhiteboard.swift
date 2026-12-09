@@ -18,6 +18,7 @@ final class PresentationWhiteboard {
     private var toolbarPanel: NSPanel?
     private var targetScreen: NSScreen?
 
+    var includeCursorInSnapshot: () -> Bool = { false }
     var onSnapshot: ((CGImage, CGFloat) -> Void)?
     var onQuickSave: ((CGImage) -> Void)?
     var onSaveError: (() -> Void)?
@@ -148,6 +149,7 @@ final class PresentationWhiteboard {
         canvas.finishText(commit: true)
         state.isSaving = true
         let strokes = canvas.exportStrokes()
+        let includeCursor = includeCursorInSnapshot()
         let scale = max(1, screen.backingScaleFactor)
         Task { @MainActor [weak self] in
             guard let self, self.overlayView === canvas else { return }
@@ -155,7 +157,7 @@ final class PresentationWhiteboard {
                 if self.overlayView === canvas { self.state.isSaving = false }
             }
             do {
-                let snap = try await ScreenCapture.snapshot(on: screen, includeWindows: false)
+                let snap = try await ScreenCapture.snapshot(on: screen, includeWindows: false, includeCursor: includeCursor)
                 guard self.overlayView === canvas else { return }
                 guard let composite = WhiteboardSnapshot.composite(base: snap.image, strokes: strokes, viewSize: screen.frame.size) else {
                     self.onSaveError?()

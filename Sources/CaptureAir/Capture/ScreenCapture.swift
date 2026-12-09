@@ -49,6 +49,7 @@ enum ScreenCapture {
         let scaleFactor: CGFloat
         let screenFrame: CGRect
         let topSafeInset: CGFloat
+        let includesCursor: Bool
         let image: CGImage
         let windows: [WindowTarget]
         let displayFilter: SCContentFilter
@@ -63,7 +64,7 @@ enum ScreenCapture {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
-    static func snapshot(on screen: NSScreen, includeWindows: Bool) async throws -> Snapshot {
+    static func snapshot(on screen: NSScreen, includeWindows: Bool, includeCursor: Bool) async throws -> Snapshot {
         guard let displayID = displayID(for: screen) else {
             throw CaptureError.displayUnavailable
         }
@@ -78,7 +79,7 @@ enum ScreenCapture {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let ownApps = content.applications.filter { $0.processID == ownPID }
         let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
-        let image = try await capture(filter, fallbackSize: screenFrame.size)
+        let image = try await capture(filter, fallbackSize: screenFrame.size, includeCursor: includeCursor)
         let targets = includeWindows ? windowTargets(content.windows, displayBounds: displayBounds, ownPID: ownPID) : []
         let scale = max(1, screen.backingScaleFactor)
         let menuBarHeight = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
@@ -90,6 +91,7 @@ enum ScreenCapture {
             scaleFactor: scale,
             screenFrame: screenFrame,
             topSafeInset: topSafeInset,
+            includesCursor: includeCursor,
             image: image,
             windows: targets,
             displayFilter: filter
@@ -105,7 +107,7 @@ enum ScreenCapture {
 
     /// Captures all connected displays in parallel using a single SCShareableContent lookup.
     /// The display matching `preferredScreen` is ordered first.
-    static func snapshotAllDisplays(preferredScreen: NSScreen?, includeWindows: Bool) async throws -> [Snapshot] {
+    static func snapshotAllDisplays(preferredScreen: NSScreen?, includeWindows: Bool, includeCursor: Bool) async throws -> [Snapshot] {
         let screens = NSScreen.screens
         guard !screens.isEmpty else { throw CaptureError.displayUnavailable }
 
@@ -165,7 +167,7 @@ enum ScreenCapture {
                 let box = FilterBox(filter: entry.filter)
                 let fallback = entry.meta.screenFrame.size
                 group.addTask {
-                    let img = try await Self.captureBoxed(box, fallbackSize: fallback)
+                    let img = try await Self.captureBoxed(box, fallbackSize: fallback, includeCursor: includeCursor)
                     return (idx, ImageBox(image: img))
                 }
             }
@@ -185,6 +187,7 @@ enum ScreenCapture {
                 scaleFactor: entry.meta.scaleFactor,
                 screenFrame: entry.meta.screenFrame,
                 topSafeInset: entry.meta.topSafeInset,
+                includesCursor: includeCursor,
                 image: image,
                 windows: entry.targets,
                 displayFilter: entry.filter
@@ -226,24 +229,24 @@ enum ScreenCapture {
         return SCContentFilter(display: display, excludingWindows: excluded)
     }
 
-    static func captureWindow(_ target: WindowTarget) async throws -> CGImage {
+    static func captureWindow(_ target: WindowTarget, includeCursor: Bool) async throws -> CGImage {
         let filter = SCContentFilter(desktopIndependentWindow: target.window)
-        return try await capture(filter, fallbackSize: target.window.frame.size, window: true)
+        return try await capture(filter, fallbackSize: target.window.frame.size, includeCursor: includeCursor, window: true)
     }
 
-    private static func capture(_ filter: SCContentFilter, fallbackSize: CGSize, window: Bool = false) async throws -> CGImage {
+    private static func capture(_ filter: SCContentFilter, fallbackSize: CGSize, includeCursor: Bool, window: Bool = false) async throws -> CGImage {
         let box = FilterBox(filter: filter)
-        return try await captureBoxed(box, fallbackSize: fallbackSize, window: window)
+        return try await captureBoxed(box, fallbackSize: fallbackSize, includeCursor: includeCursor, window: window)
     }
 
-    nonisolated private static func captureBoxed(_ box: FilterBox, fallbackSize: CGSize, window: Bool = false) async throws -> CGImage {
+    nonisolated private static func captureBoxed(_ box: FilterBox, fallbackSize: CGSize, includeCursor: Bool, window: Bool = false) async throws -> CGImage {
         let filter = box.filter
         let configuration = SCStreamConfiguration()
         let size = filter.contentRect.isEmpty ? fallbackSize : filter.contentRect.size
         let scale = max(1, CGFloat(filter.pointPixelScale))
         configuration.width = max(1, Int((size.width * scale).rounded()))
         configuration.height = max(1, Int((size.height * scale).rounded()))
-        configuration.showsCursor = false
+        configuration.showsCursor = includeCursor
         configuration.ignoreShadowsSingleWindow = window
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
     }

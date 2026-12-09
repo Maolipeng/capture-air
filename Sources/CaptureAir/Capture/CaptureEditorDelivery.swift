@@ -57,6 +57,7 @@ final class CaptureEditorDelivery {
         let model = ImageEditorModel(
             document: document,
             defaultScale: preferences.copyScale,
+            defaultFormat: preferences.saveFormat,
             onCopyImage: { [pasteboard] img in
                 try pasteboard.copyImageToClipboard(img)
             },

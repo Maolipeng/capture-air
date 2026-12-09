@@ -132,6 +132,29 @@ final class AppPreferences {
         didSet { defaults.set(closeEditorAfterCopyOrSave, forKey: "closeEditorAfterCopyOrSave") }
     }
 
+    // Screenshot behaviour
+    var saveFormat: ExportFormat {
+        didSet { defaults.set(saveFormat.rawValue, forKey: "screenshotSaveFormat") }
+    }
+    var captureIncludeCursor: Bool {
+        didSet { defaults.set(captureIncludeCursor, forKey: "captureIncludeCursor") }
+    }
+    var captureShutterSound: Bool {
+        didSet { defaults.set(captureShutterSound, forKey: "captureShutterSound") }
+    }
+    var captureCrosshairGuides: Bool {
+        didSet { defaults.set(captureCrosshairGuides, forKey: "captureCrosshairGuides") }
+    }
+    var windowCaptureShadow: Bool {
+        didSet { defaults.set(windowCaptureShadow, forKey: "windowCaptureShadow") }
+    }
+    var windowClickToOutput: Bool {
+        didSet { defaults.set(windowClickToOutput, forKey: "windowClickToOutput") }
+    }
+    var captureDelaySeconds: Int {
+        didSet { defaults.set(captureDelaySeconds, forKey: "captureDelaySeconds") }
+    }
+
     var colorFormat: ColorCopyFormat {
         didSet { defaults.set(colorFormat.rawValue, forKey: "colorCopyFormat") }
     }
@@ -270,6 +293,13 @@ final class AppPreferences {
             quickOverlayDuration = .seconds10
         }
         closeEditorAfterCopyOrSave = defaults.object(forKey: "closeEditorAfterCopyOrSave") as? Bool ?? true
+        saveFormat = ExportFormat(rawValue: defaults.string(forKey: "screenshotSaveFormat") ?? "") ?? .png
+        captureIncludeCursor = defaults.bool(forKey: "captureIncludeCursor")
+        captureShutterSound = defaults.bool(forKey: "captureShutterSound")
+        captureCrosshairGuides = defaults.bool(forKey: "captureCrosshairGuides")
+        windowCaptureShadow = defaults.object(forKey: "windowCaptureShadow") as? Bool ?? true
+        windowClickToOutput = defaults.bool(forKey: "windowClickToOutput")
+        captureDelaySeconds = defaults.object(forKey: "captureDelaySeconds") as? Int ?? 3
         colorFormat = ColorCopyFormat(rawValue: defaults.string(forKey: "colorCopyFormat") ?? "") ?? .hex
         showCaptureModeDock = defaults.object(forKey: "showCaptureModeDock") as? Bool ?? true
         captureModeDockPosition = CaptureModeDockPosition(rawValue: defaults.string(forKey: "captureModeDockPosition") ?? "") ?? .topCenter

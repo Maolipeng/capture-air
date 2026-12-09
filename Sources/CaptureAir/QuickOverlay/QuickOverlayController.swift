@@ -32,6 +32,8 @@ final class QuickOverlayController {
         onEdit: @escaping () -> Void,
         onPin: @escaping () -> Void,
         onStash: @escaping () -> Void,
+        onCopy: @escaping () -> Void = {},
+        onSave: @escaping () -> Void = {},
         onOCR: @escaping () -> Void
     ) {
         dismissTask?.cancel()
@@ -48,7 +50,9 @@ final class QuickOverlayController {
             onEdit: onEdit,
             onPin: onPin,
             onStash: onStash,
-            onOCR: onOCR
+            onOCR: onOCR,
+            onCopy: onCopy,
+            onSave: onSave
         )
         stackState.push(item)
         resizePanel()

@@ -74,6 +74,46 @@ final class ImagingTests: XCTestCase {
     }
 
 
+    func testScrollAutoStepControllerAdaptsToAppScrollSpeed() {
+        var controller = ScrollAutoStepController(viewportPoints: 800)
+        let initial = controller.currentStep
+        XCTAssertEqual(initial, 256)
+
+        // Slow app (only moved 12% of viewport height) should scale step up.
+        controller.recordAdvance(actualShiftPixels: 192, viewportPixels: 1600)
+        let afterSlow = controller.currentStep
+        XCTAssertGreaterThan(afterSlow, initial)
+
+        // Sweet spot (~42% of viewport height) should keep step stable.
+        controller.recordAdvance(actualShiftPixels: 672, viewportPixels: 1600)
+        XCTAssertEqual(controller.currentStep, afterSlow)
+
+        // Overly fast app (moved 70% of viewport height) should scale step down.
+        controller.recordAdvance(actualShiftPixels: 1120, viewportPixels: 1600)
+        XCTAssertLessThan(controller.currentStep, afterSlow)
+        XCTAssertGreaterThanOrEqual(controller.stepPixels, controller.minStepPixels)
+        XCTAssertLessThanOrEqual(controller.stepPixels, controller.maxStepPixels)
+    }
+
+
+    func testScrollAlignmentFastScrollBridgingAcrossFullViewport() {
+        let doc = makeSyntheticScrollDocument(totalRows: 1400)
+        let frame0 = makeSignature(from: doc, viewportStart: 0, viewportHeight: 400)
+        let bridge = makeSignature(from: doc, viewportStart: 120, viewportHeight: 400)
+        let fastEnd = makeSignature(from: doc, viewportStart: 350, viewportHeight: 400)
+
+        // Direct jump of 350px on a 400px viewport exceeds maxShift (76%) -> uncertain.
+        XCTAssertEqual(ScrollAlignment.match(frame0, fastEnd), .uncertain)
+
+        // Bridging through intermediate frame (120px) recovers the exact 350px total shift.
+        guard case .forward(let join1) = ScrollAlignment.match(frame0, bridge),
+              case .forward(let join2) = ScrollAlignment.match(bridge, fastEnd) else {
+            return XCTFail("Expected bridged fast scroll to align cleanly")
+        }
+        XCTAssertEqual(join1.shift + join2.shift, 350)
+    }
+
+
     @MainActor
     func testImageDocumentUndoRedoAndColorSpacePreservation() throws {
         let p3Image = makeTestImage(width: 200, height: 100, colorSpaceName: CGColorSpace.displayP3)

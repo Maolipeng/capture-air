@@ -7,6 +7,32 @@ struct CaptureAndRecordingSettingsView: View {
 
     var body: some View {
         VStack(spacing: 14) {
+            AirInspectorSection(title: L10n.t("截图行为", "Screenshot Behavior"), icon: "camera.viewfinder") {
+                Toggle(L10n.t("截图中包含鼠标指针", "Include mouse pointer in screenshots"), isOn: $preferences.captureIncludeCursor)
+                    .font(AirType.rowTitle)
+                Divider()
+                Toggle(L10n.t("截图完成时播放快门声", "Play shutter sound after capture"), isOn: $preferences.captureShutterSound)
+                    .font(AirType.rowTitle)
+                Divider()
+                Toggle(L10n.t("框选时显示全屏十字辅助线", "Show full-screen crosshair guides while selecting"), isOn: $preferences.captureCrosshairGuides)
+                    .font(AirType.rowTitle)
+                Divider()
+                Toggle(L10n.t("窗口截图保留阴影（透明背景）", "Keep window shadow in window screenshots"), isOn: $preferences.windowCaptureShadow)
+                    .font(AirType.rowTitle)
+                Divider()
+                Toggle(L10n.t("单击窗口后直接复制（跳过确认步骤）", "Copy immediately after clicking a window"), isOn: $preferences.windowClickToOutput)
+                    .font(AirType.rowTitle)
+                Divider()
+                SettingsRow(L10n.t("延时截图秒数", "Delayed capture seconds")) {
+                    Picker(L10n.t("延时截图秒数", "Delayed capture seconds"), selection: $preferences.captureDelaySeconds) {
+                        ForEach([3, 5, 10], id: \.self) { Text("\($0)s").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 160)
+                }
+            }
+
             AirInspectorSection(title: L10n.t("截图模式切换条与多屏", "Mode Bar & Multi-Display"), icon: "dock.rectangle") {
                 Toggle(L10n.t("截图时显示快捷模式切换条", "Show quick mode bar while capturing"), isOn: $preferences.showCaptureModeDock)
                     .font(AirType.rowTitle)

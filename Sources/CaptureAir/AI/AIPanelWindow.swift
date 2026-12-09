@@ -147,8 +147,9 @@ final class AIPanelModel {
             KeychainStore.deleteKey(account: provider.id.uuidString)
             hasAPIKey = false
         } else {
-            _ = KeychainStore.saveKey(trimmed, account: provider.id.uuidString)
-            hasAPIKey = true
+            let saved = KeychainStore.saveKey(trimmed, account: provider.id.uuidString)
+            hasAPIKey = saved || hasSavedKey()
+            errorMessage = saved ? nil : L10n.t("无法将密钥保存到钥匙串。", "Couldn't save the key to Keychain.")
         }
     }
 

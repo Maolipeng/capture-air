@@ -12,10 +12,18 @@ public enum KeychainStore {
             kSecAttrService: service,
             kSecAttrAccount: account
         ]
-        SecItemDelete(query as CFDictionary)
+        let attributes = [kSecValueData: data] as CFDictionary
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributes)
+        if updateStatus == errSecSuccess { return true }
+        guard updateStatus == errSecItemNotFound else { return false }
+
         var addQuery = query
         addQuery[kSecValueData] = data
-        return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
+        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+        if addStatus == errSecDuplicateItem {
+            return SecItemUpdate(query as CFDictionary, attributes) == errSecSuccess
+        }
+        return addStatus == errSecSuccess
     }
 
     public static func readKey(account: String) -> String? {

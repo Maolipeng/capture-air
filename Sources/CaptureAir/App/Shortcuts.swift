@@ -12,6 +12,7 @@ enum ShortcutAction: UInt32, CaseIterable {
     case pinClipboard = 6
     case whiteboard = 7
     case reuseLastSelection = 8
+    case fullScreen = 9
 
     var title: String {
         switch self {
@@ -23,6 +24,7 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .pinClipboard: L10n.t("剪贴板图片一键贴图", "Pin Clipboard Image")
         case .whiteboard: L10n.t("演示画板开关 / 切回绘制", "Toggle Screen Whiteboard")
         case .reuseLastSelection: L10n.t("重用上次选区截图", "Reuse Last Selection")
+        case .fullScreen: L10n.t("全屏截图", "Capture Full Screen")
         }
     }
 
@@ -36,6 +38,7 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .pinClipboard: "P"
         case .whiteboard: "D"
         case .reuseLastSelection: "R"
+        case .fullScreen: "F"
         }
     }
 
@@ -49,6 +52,7 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .pinClipboard: "pinClipboardShortcut"
         case .whiteboard: "whiteboardShortcut"
         case .reuseLastSelection: "reuseLastSelectionShortcut"
+        case .fullScreen: "fullScreenShortcut"
         }
     }
 
@@ -56,9 +60,36 @@ enum ShortcutAction: UInt32, CaseIterable {
         switch self {
         case .region: .region
         case .window: .window
+        case .fullScreen: .fullScreen
         case .scrolling: .scrolling
         case .silentOCR: .silentOCR
         case .clipboardPanel, .pinClipboard, .whiteboard, .reuseLastSelection: nil
+        }
+    }
+}
+
+enum ShortcutModifier: String, CaseIterable, Identifiable {
+    case optShift, ctrlOpt, ctrlShift, cmdShift, ctrlOptShift
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .optShift: "⌥⇧"
+        case .ctrlOpt: "⌃⌥"
+        case .ctrlShift: "⌃⇧"
+        case .cmdShift: "⌘⇧"
+        case .ctrlOptShift: "⌃⌥⇧"
+        }
+    }
+
+    var carbonFlags: UInt32 {
+        switch self {
+        case .optShift: UInt32(optionKey | shiftKey)
+        case .ctrlOpt: UInt32(controlKey | optionKey)
+        case .ctrlShift: UInt32(controlKey | shiftKey)
+        case .cmdShift: UInt32(cmdKey | shiftKey)
+        case .ctrlOptShift: UInt32(controlKey | optionKey | shiftKey)
         }
     }
 }
@@ -80,6 +111,9 @@ final class Shortcuts {
     private(set) var choices: [ShortcutAction: String] = [:]
     private(set) var unavailable: Set<ShortcutAction> = []
     private(set) var feedback: String?
+    private(set) var modifier: ShortcutModifier = ShortcutModifier(
+        rawValue: UserDefaults.standard.string(forKey: "shortcutModifierRaw") ?? ""
+    ) ?? .optShift
     @ObservationIgnored private var eventHandler: EventHandlerRef?
     @ObservationIgnored private var registrations: [ShortcutAction: EventHotKeyRef] = [:]
     @ObservationIgnored private var onAction: ((ShortcutAction) -> Void)?
@@ -92,7 +126,7 @@ final class Shortcuts {
     }
 
     func key(for action: ShortcutAction) -> String { choices[action] ?? action.defaultKey }
-    func hint(for action: ShortcutAction) -> String { "⌥⇧" + key(for: action) }
+    func hint(for action: ShortcutAction) -> String { modifier.symbol + key(for: action) }
 
     func start(_ onAction: @escaping (ShortcutAction) -> Void) {
         guard eventHandler == nil else { return }
@@ -123,7 +157,7 @@ final class Shortcuts {
 
     func change(_ action: ShortcutAction, to key: String) {
         if choices.contains(where: { $0.key != action && $0.value == key }) {
-            feedback = L10n.t("⌥⇧\(key) 已用于另一项截图操作。", "⌥⇧\(key) is already assigned to another action.")
+            feedback = L10n.t("\(modifier.symbol)\(key) 已用于另一项截图操作。", "\(modifier.symbol)\(key) is already assigned to another action.")
             return
         }
         if key == self.key(for: action), registrations[action] != nil {
@@ -131,7 +165,7 @@ final class Shortcuts {
             return
         }
         guard let registration = register(action, key: key) else {
-            feedback = L10n.t("无法注册 ⌥⇧\(key)，请试试其他按键。", "Couldn't register ⌥⇧\(key). Please try another key.")
+            feedback = L10n.t("无法注册 \(modifier.symbol)\(key)，请试试其他按键。", "Couldn't register \(modifier.symbol)\(key). Please try another key.")
             return
         }
         if let previous = registrations.updateValue(registration, forKey: action) {
@@ -141,6 +175,39 @@ final class Shortcuts {
         choices[action] = key
         UserDefaults.standard.set(key, forKey: action.preferenceKey)
         feedback = nil
+    }
+
+    /// Switches the global modifier combination and re-registers every hotkey.
+    func changeModifier(_ next: ShortcutModifier) {
+        guard next != modifier, eventHandler != nil else {
+            modifier = next
+            UserDefaults.standard.set(next.rawValue, forKey: "shortcutModifierRaw")
+            return
+        }
+        let previous = modifier
+        modifier = next
+        registrations.values.forEach { UnregisterEventHotKey($0) }
+        registrations.removeAll()
+        unavailable.removeAll()
+        for action in ShortcutAction.allCases {
+            if let registration = register(action, key: key(for: action)) {
+                registrations[action] = registration
+            } else {
+                unavailable.insert(action)
+            }
+        }
+        if unavailable.count == ShortcutAction.allCases.count {
+            // Nothing could be registered with the new combination: roll back.
+            modifier = previous
+            unavailable.removeAll()
+            for action in ShortcutAction.allCases {
+                if let registration = register(action, key: key(for: action)) { registrations[action] = registration } else { unavailable.insert(action) }
+            }
+            feedback = L10n.t("无法使用该修饰键组合。", "Couldn't use that modifier combination.")
+            return
+        }
+        feedback = nil
+        UserDefaults.standard.set(next.rawValue, forKey: "shortcutModifierRaw")
     }
 
     func stop() {
@@ -156,7 +223,7 @@ final class Shortcuts {
         let identifier = EventHotKeyID(signature: captureAirSignature, id: (UInt32(index) << 8) | action.rawValue)
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(
-            Self.keyCodes[index], UInt32(optionKey | shiftKey), identifier,
+            Self.keyCodes[index], modifier.carbonFlags, identifier,
             GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &reference
         )
         return status == noErr ? reference : nil

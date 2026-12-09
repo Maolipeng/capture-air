@@ -44,6 +44,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     private let showModeDock: Bool
     private let modeDockPosition: CaptureModeDockPosition
     var measureStart: CGPoint?
+    /// Behaviour toggles supplied by preferences (set by the session coordinator).
+    var windowShadow = false
+    var windowClickOutputs = false
+    var showCrosshairGuides = false
+    var spaceMoving = false
+    var lastSelectPoint: CGPoint?
     var measureEnd: CGPoint?
     private let initialModeDockOrigin: CGPoint?
     lazy var controls = CaptureCanvasControls(
@@ -166,9 +172,19 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         }
         addCursorRect(bounds, cursor: cursor)
         if mode.stage == .editing, let selection {
-            for (_, center) in selectionGeometry.handlePoints(of: selection) {
+            let band: CGFloat = 5
+            addCursorRect(CGRect(x: selection.minX - band, y: selection.minY + band, width: band * 2, height: max(0, selection.height - band * 2)).intersection(bounds), cursor: .resizeLeftRight)
+            addCursorRect(CGRect(x: selection.maxX - band, y: selection.minY + band, width: band * 2, height: max(0, selection.height - band * 2)).intersection(bounds), cursor: .resizeLeftRight)
+            addCursorRect(CGRect(x: selection.minX + band, y: selection.minY - band, width: max(0, selection.width - band * 2), height: band * 2).intersection(bounds), cursor: .resizeUpDown)
+            addCursorRect(CGRect(x: selection.minX + band, y: selection.maxY - band, width: max(0, selection.width - band * 2), height: band * 2).intersection(bounds), cursor: .resizeUpDown)
+            for (kind, center) in selectionGeometry.handlePoints(of: selection) {
                 let handle = CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)
-                addCursorRect(handle.intersection(bounds), cursor: .crosshair)
+                let cursor: NSCursor = switch kind {
+                case .left, .right: .resizeLeftRight
+                case .top, .bottom: .resizeUpDown
+                default: .crosshair
+                }
+                addCursorRect(handle.intersection(bounds), cursor: cursor)
             }
         }
         if let frame = controls.toolbarFrame { addCursorRect(frame, cursor: .arrow) }
@@ -202,7 +218,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             selectedLayerID: selectedLayerID, editingTextLayerID: textEditor.layerID,
             pendingSuggestions: redactionReview.suggestions, mousePosition: mousePosition,
             measureStart: measureStart, measureEnd: measureEnd, colorFormat: colorFormat,
-            message: message, stageHint: stageHint, topBadgeY: controls.topBadgeY, topSafeInset: topSafeInset
+            message: message, stageHint: stageHint, topBadgeY: controls.topBadgeY, topSafeInset: topSafeInset,
+            showGuides: showCrosshairGuides
         ).draw()
     }
 
@@ -268,7 +285,6 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         switch mode.stage {
         case .selecting:
             drag = .select(point)
-            areaSelection.begin(at: point, allowsCrossScreen: mode.purpose.allowsCrossDisplay)
             selection = CGRect(origin: point, size: .zero)
         case .choosingWindow:
             updateHoveredWindow(at: point)
@@ -290,6 +306,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
 
             if let resize = resizeDrag(at: point, selection: selection) {
                 drag = resize
+            } else if event.modifierFlags.contains(.command), selection.contains(point) {
+                drag = .move(point, selection)
             } else if selection.contains(point) {
                 let px = toPixel(point)
                 let hitTolerance = 14 * document.sourceScale
@@ -370,6 +388,15 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                     toolbarState.hasSelectedLayer = false
                     drag = .mark(startPixel: px, points: [px])
                 }
+            } else if mode.purpose == .capture {
+                // Clicking outside the current selection starts a fresh one (system screenshot behaviour).
+                restoreDesktopSourceIfNeeded()
+                selectedLayerID = nil
+                toolbarState.hasSelectedLayer = false
+                controls.resetToolbarPosition()
+                mode.stage = .selecting
+                self.selection = CGRect(origin: point, size: .zero)
+                drag = .select(point)
             }
         }
         refresh()
@@ -386,7 +413,6 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
                 window?.makeFirstResponder(self)
             }
             drag = .select(pt)
-            areaSelection.begin(at: pt, allowsCrossScreen: mode.purpose.allowsCrossDisplay)
             selection = CGRect(origin: pt, size: .zero)
             refresh()
             return
@@ -425,6 +451,8 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         }
 
         self.drag = nil
+        spaceMoving = false
+        lastSelectPoint = nil
         previewLayer = nil
         refresh()
     }
@@ -437,7 +465,23 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         super.flagsChanged(with: event)
     }
 
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49, spaceMoving {
+            spaceMoving = false
+            if let mousePosition { updateDrag(to: mousePosition, modifiers: event.modifierFlags) }
+            return
+        }
+        super.keyUp(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49, let drag, case .select = drag, selection != nil {
+            if !spaceMoving {
+                spaceMoving = true
+                if let mousePosition { updateDrag(to: mousePosition, modifiers: event.modifierFlags) }
+            }
+            return
+        }
         if let input = CaptureKeyboardInput(event), handleKeyboardInput(input) { return }
         super.keyDown(with: event)
     }
@@ -480,7 +524,15 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         selection = rect
         hoveredWindow = nil
         mode.stage = .editing
+        if windowShadow {
+            document.mutate {
+                $0.beautify = BeautifyStyle(
+                    enabled: true, padding: 56, cornerRadius: 0, shadowRadius: 28, background: .transparent
+                )
+            }
+        }
         refresh()
+        if windowClickOutputs { perform(.output(.copy)) }
     }
 
     func windowFailed(_ message: String) {

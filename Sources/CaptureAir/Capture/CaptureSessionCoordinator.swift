@@ -24,6 +24,7 @@ final class CaptureSessionCoordinator {
     private let liveMirror: LiveMirrorSession
     private let feedback: CaptureFeedback
     private let actions: Actions
+    private var silentOCRRequest: UUID?
 
     init(
         preferences: AppPreferences,
@@ -62,6 +63,9 @@ final class CaptureSessionCoordinator {
             let snapshot = entry.snapshot
             canvas.handlers = makeHandlers(for: session, entry: entry, snapshot: snapshot)
             canvas.toolbarState.color = preferences.preferredColor(for: canvas.toolbarState.tool)
+            canvas.windowShadow = preferences.windowCaptureShadow
+            canvas.windowClickOutputs = preferences.windowClickToOutput
+            canvas.showCrosshairGuides = preferences.captureCrosshairGuides
         }
     }
 
@@ -113,7 +117,7 @@ final class CaptureSessionCoordinator {
                 Task { @MainActor in
                     guard let self, let session, let canvas, self.actions.currentSession() === session else { return }
                     do {
-                        let image = try await ScreenCapture.captureWindow(target)
+                        let image = try await ScreenCapture.captureWindow(target, includeCursor: snapshot.includesCursor)
                         guard self.actions.currentSession() === session else { return }
                         canvas.showWindow(image, at: target)
                     } catch {
@@ -264,7 +268,13 @@ final class CaptureSessionCoordinator {
             sourceAppName: appName,
             sourceAppVersion: appVersion
         )
-        try? pasteboard.copyImageToClipboard(composed.image)
+        let copiedToClipboard: Bool
+        do {
+            try pasteboard.copyImageToClipboard(composed.image)
+            copiedToClipboard = true
+        } catch {
+            copiedToClipboard = false
+        }
         let recorded = archive.recordCaptureAsset(composed.image, kind: .screenshot, appName: appName)
         actions.finish(false)
         editor.openEditor(
@@ -272,34 +282,50 @@ final class CaptureSessionCoordinator {
             title: L10n.t("拾屏 · 跨屏拼接（\(composed.displayCount) 屏 · \(composed.image.width) × \(composed.image.height) px）", "Capture Air · Cross-Display (\(composed.displayCount) displays · \(composed.image.width) × \(composed.image.height) px)"),
             sourceAssetID: recorded.asset?.id
         )
-        feedback.showToast(L10n.t("已跨 \(composed.displayCount) 屏拼接并复制 · 已在编辑器打开", "Stitched \(composed.displayCount) displays, copied & opened in Editor"))
+        feedback.showToast(
+            copiedToClipboard
+                ? L10n.t("已跨 \(composed.displayCount) 屏拼接并复制 · 已在编辑器打开", "Stitched \(composed.displayCount) displays, copied & opened in Editor")
+                : L10n.t("跨屏截图已在编辑器打开 · 无法写入剪贴板", "Cross-display capture opened in Editor · Clipboard write failed")
+        )
     }
 
     private func runSilentOCR(on image: CGImage, isCrossDisplay: Bool) {
+        let request = UUID()
+        silentOCRRequest = request
+        let clipboardVersion = pasteboard.changeCount
         feedback.showToast(
             isCrossDisplay
                 ? L10n.t("正在跨屏静默识别文字…", "Recognizing text across displays…")
                 : L10n.t("正在识别文字…", "Recognizing text…")
         )
         Task { @MainActor [weak self] in
-            let text = await Task.detached(priority: .userInitiated) {
-                (try? VisionService.analyze(image).formattedText(mode: .standard)) ?? ""
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try VisionService.analyze(image).formattedText(mode: .standard) }
             }.value
-            guard let self else { return }
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty {
-                self.feedback.showToast(
-                    isCrossDisplay
-                        ? L10n.t("跨屏选区内未识别到文字", "No text found in cross-display selection")
-                        : L10n.t("选区内未识别到文字", "No text found in selection")
-                )
-            } else {
-                self.pasteboard.copyTextToClipboard(trimmed)
+            guard let self, self.silentOCRRequest == request else { return }
+            self.silentOCRRequest = nil
+            do {
+                let trimmed = try result.get().trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    self.feedback.showToast(
+                        isCrossDisplay
+                            ? L10n.t("跨屏选区内未识别到文字", "No text found in cross-display selection")
+                            : L10n.t("选区内未识别到文字", "No text found in selection")
+                    )
+                    return
+                }
+                guard self.pasteboard.changeCount == clipboardVersion else {
+                    self.feedback.showToast(L10n.t("识别完成，已保留剪贴板中的新内容", "Text recognized. Newer clipboard content was kept."))
+                    return
+                }
+                try self.pasteboard.copyTextToClipboard(trimmed)
                 self.feedback.showToast(
                     isCrossDisplay
                         ? L10n.t("已跨屏静默识别并复制 \(trimmed.count) 字", "Copied \(trimmed.count) characters across displays")
                         : L10n.t("已静默识别并复制 \(trimmed.count) 字", "Copied \(trimmed.count) characters via Silent OCR")
                 )
+            } catch {
+                self.feedback.showToast(L10n.t("静默 OCR 失败：\(error.localizedDescription)", "Silent OCR failed: \(error.localizedDescription)"))
             }
         }
     }

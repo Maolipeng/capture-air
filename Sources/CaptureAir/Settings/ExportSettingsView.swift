@@ -27,6 +27,15 @@ struct ExportSettingsView: View {
                     .frame(width: 240)
                 }
                 Divider()
+                SettingsRow(L10n.t("保存格式", "Save Format")) {
+                    Picker(L10n.t("保存格式", "Save Format"), selection: $preferences.saveFormat) {
+                        ForEach(ExportFormat.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 240)
+                }
+                Divider()
                 Toggle(L10n.t("复制截图时同时快速保存到预设目录", "Also quick-save to folder when copying"), isOn: $preferences.copyAlsoSaves)
                     .font(AirType.rowTitle)
             }

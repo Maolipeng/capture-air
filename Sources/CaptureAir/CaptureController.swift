@@ -66,7 +66,7 @@ final class CaptureController: NSObject {
                     self.isWhiteboardActive = true
                 }
             },
-            startDelayedRegion3s: { [weak self] in self?.startDelayed(.region, seconds: 3) },
+            startDelayedRegion3s: { [weak self] in self?.startDelayed(.region, seconds: self?.preferences.captureDelaySeconds ?? 3) },
             openLibrary: { [weak self] in self?.openLibrary(tab: .history) },
             showSettings: { [weak self] in self?.showSettings() }
         )
@@ -114,6 +114,7 @@ final class CaptureController: NSObject {
             self?.ocrPanel.presentForImage(image)
         }
 
+        whiteboard.includeCursorInSnapshot = { [weak self] in self?.preferences.captureIncludeCursor ?? false }
         whiteboard.onSnapshot = { [weak self] image, scale in
             guard let self else { return }
             let wbName = L10n.t("演示画板", "Whiteboard")
@@ -126,7 +127,7 @@ final class CaptureController: NSObject {
         whiteboard.onQuickSave = { [weak self] image in
             guard let self else { return }
             let name = L10n.t("演示画板", "Whiteboard")
-            if let url = self.editor.quickSaveImage(image, format: .png, appName: name) {
+            if let url = self.editor.quickSaveImage(image, format: self.preferences.saveFormat, appName: name) {
                 self.showToast(L10n.t("画板已保存到 \(url.lastPathComponent)", "Whiteboard saved as \(url.lastPathComponent)"))
             } else {
                 self.showToast(L10n.t("无法写入预设目录，请检查保存设置", "Couldn't write to the default folder. Check save settings."))
@@ -156,7 +157,7 @@ final class CaptureController: NSObject {
 
         superActions.viewModel.callbacks = SuperActionCallbacks(
             copyImage: { [weak self] img in try self?.pasteboard.copyImageToClipboard(img) },
-            copyText: { [weak self] text in self?.pasteboard.copyTextToClipboard(text) },
+            copyText: { [weak self] text in try self?.pasteboard.copyTextToClipboard(text) },
             saveImage: { [weak self] img, app in
                 guard let self, let url = self.editor.quickSaveImage(img, format: .png, appName: app) else {
                     throw CaptureError.unableToRender
@@ -395,6 +396,7 @@ final class CaptureController: NSObject {
         case .pinClipboard: pinImageFromClipboard()
         case .whiteboard: handleWhiteboardHotkey()
         case .reuseLastSelection: startReuseLastSelection()
+        case .fullScreen: start(.fullScreen)
         }
     }
 

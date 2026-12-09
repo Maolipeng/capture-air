@@ -2,8 +2,7 @@ import AppKit
 import CaptureAirCore
 import SwiftUI
 
-@MainActor
-final class QuickOverlayDragFile {
+final class QuickOverlayDragFile: Sendable {
     let url: URL
     private let ownsFile: Bool
 
@@ -25,19 +24,25 @@ final class QuickOverlayDragFile {
     }
 }
 
+enum QuickOverlayKeyCommand { case copy, save, edit, close }
+
 /// AppKit NSDraggingSource thumbnail enabling direct file drag into browsers, IM, Finder, or Terminal.
 struct DraggableThumbnailView: NSViewRepresentable {
     let image: CGImage
     let dragFile: QuickOverlayDragFile
     let onPreview: () -> Void
     let onDragDelivered: () -> Void
+    var onCommand: ((QuickOverlayKeyCommand) -> Void)?
 
     func makeNSView(context: Context) -> DraggableImageNSView {
-        DraggableImageNSView(image: image, dragFile: dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
+        let view = DraggableImageNSView(image: image, dragFile: dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
+        view.onCommand = onCommand
+        return view
     }
 
     func updateNSView(_ nsView: DraggableImageNSView, context: Context) {
         nsView.update(image: image, dragFile: dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
+        nsView.onCommand = onCommand
     }
 }
 
@@ -47,6 +52,14 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
     private var dragFile: QuickOverlayDragFile
     private var onPreview: () -> Void
     private var onDragDelivered: () -> Void
+    var onCommand: ((QuickOverlayKeyCommand) -> Void)? {
+        didSet {
+            toolTip = onCommand == nil
+                ? L10n.t("拖动发送，点选后按空格预览", "Drag to send, or click and press Space to preview")
+                : L10n.t("点选后可使用空格预览、⌘C 复制、⌘S 保存、⌘E 编辑、⌘W 或 Esc 关闭",
+                         "Click to focus, then Space to preview, ⌘C to copy, ⌘S to save, ⌘E to edit, or ⌘W or Esc to close")
+        }
+    }
     private var dragStart: CGPoint?
     private var activeDrag: (file: QuickOverlayDragFile, onDelivered: () -> Void)?
 
@@ -95,8 +108,25 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
         window?.makeFirstResponder(self)
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.isKeyWindow == true, window?.firstResponder === self, let onCommand,
+              event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else {
+            return super.performKeyEquivalent(with: event)
+        }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "c": onCommand(.copy)
+        case "s": onCommand(.save)
+        case "e": onCommand(.edit)
+        case "w": onCommand(.close)
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 49, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+        if event.keyCode == 53, let onCommand {
+            onCommand(.close)
+        } else if event.keyCode == 49, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
             onPreview()
         } else {
             super.keyDown(with: event)

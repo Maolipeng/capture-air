@@ -8,13 +8,26 @@ struct ShortcutSettingsView: View {
     var body: some View {
         VStack(spacing: 14) {
             AirInspectorSection(title: L10n.t("全局截图快捷键", "Global Shortcuts"), icon: "command") {
+                HStack {
+                    Text(L10n.t("修饰键组合", "Modifier Keys")).font(AirType.rowTitle)
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { shortcuts.modifier },
+                        set: { shortcuts.changeModifier($0) }
+                    )) {
+                        ForEach(ShortcutModifier.allCases) { Text($0.symbol).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 96)
+                }
+                Divider()
                 ForEach(Array(ShortcutAction.allCases.enumerated()), id: \.element) { idx, action in
                     if idx > 0 { Divider() }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(action.title).font(AirType.rowTitle)
                             Spacer()
-                            AirKeycap(text: "⌥⇧")
+                            AirKeycap(text: shortcuts.modifier.symbol)
                             Picker("", selection: Binding(
                                 get: { shortcuts.key(for: action) },
                                 set: { shortcuts.change(action, to: $0) }
@@ -45,6 +58,14 @@ struct ShortcutSettingsView: View {
                 shortcutHintRow(L10n.t("确认复制并完成截图", "Copy and finish capture"), keys: "Return  /  ⌘C")
                 Divider()
                 shortcutHintRow(L10n.t("区域 / 窗口快速切换", "Toggle Area / Window mode"), keys: "Space")
+                Divider()
+                shortcutHintRow(L10n.t("拖选时整体移动选区", "Move the whole area while dragging"), keys: L10n.t("按住 Space", "Hold Space"))
+                Divider()
+                shortcutHintRow(L10n.t("拖选时以起点为中心缩放", "Resize from center while dragging"), keys: L10n.t("按住 ⌥", "Hold ⌥"))
+                Divider()
+                shortcutHintRow(L10n.t("编辑中移动选区 / 在选区外重新框选", "Move area / click outside to reselect"), keys: L10n.t("⌘ + 拖动 / 点击外部", "⌘ + Drag / Click outside"))
+                Divider()
+                shortcutHintRow(L10n.t("点选快捷浮窗主卡片后：复制 / 保存 / 编辑 / 关闭", "After clicking the main overlay thumbnail: Copy / Save / Edit / Close"), keys: L10n.t("⌘C  /  ⌘S  /  ⌘E  /  ⌘W 或 Esc", "⌘C  /  ⌘S  /  ⌘E  /  ⌘W or Esc"))
                 Divider()
                 shortcutHintRow(L10n.t("微调选区或标注位置（+Shift 10px）", "Nudge area or layer (+Shift for 10px)"), keys: "← ↑ → ↓")
                 Divider()

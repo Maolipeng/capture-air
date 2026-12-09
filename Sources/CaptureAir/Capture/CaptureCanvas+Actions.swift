@@ -165,9 +165,33 @@ extension CaptureCanvas {
         switch drag {
         case .select(let start):
             let aspect = modeDockState.selectionAspect.ratio ?? (modifiers.contains(.shift) ? 1 : nil)
+            if spaceMoving, let current = selection {
+                // Holding Space while dragging repositions the whole selection.
+                let last = lastSelectPoint ?? point
+                let moved = selectionGeometry.moved(current, dx: point.x - last.x, dy: point.y - last.y)
+                self.drag = .select(CGPoint(x: start.x + moved.minX - current.minX, y: start.y + moved.minY - current.minY))
+                selection = moved
+                lastSelectPoint = point
+                if areaSelection.end() != nil { displaySync.onGlobalSelectionChanged?(nil) }
+                break
+            }
+            lastSelectPoint = point
+            if modifiers.contains(.option) {
+                // Holding Option grows the selection symmetrically from its starting point.
+                let center = sourceViewRect.clampedPoint(start)
+                let halfWidth = min(center.x - sourceViewRect.minX, sourceViewRect.maxX - center.x)
+                let halfHeight = min(center.y - sourceViewRect.minY, sourceViewRect.maxY - center.y)
+                let symmetricBounds = CGRect(x: center.x - halfWidth, y: center.y - halfHeight,
+                                             width: halfWidth * 2, height: halfHeight * 2)
+                let quadrant = CaptureSelectionGeometry.draggedRect(from: center, to: bounded, in: symmetricBounds, aspect: aspect)
+                selection = CGRect(x: center.x - quadrant.width, y: center.y - quadrant.height,
+                                   width: quadrant.width * 2, height: quadrant.height * 2)
+                if areaSelection.end() != nil { displaySync.onGlobalSelectionChanged?(nil) }
+                break
+            }
             let result = areaSelection.update(
                 from: start, to: point, within: sourceViewRect, aspect: aspect,
-                snap: modeDockState.selectionSnapping && !modifiers.contains(.option),
+                snap: modeDockState.selectionSnapping,
                 allowsCrossScreen: mode.purpose.allowsCrossDisplay
             )
             selection = result.local
@@ -210,10 +234,18 @@ extension CaptureCanvas {
     }
 
     func resizeDrag(at point: CGPoint, selection: CGRect) -> Drag? {
-        guard let hit = selectionGeometry.handlePoints(of: selection).first(where: { hypot(point.x - $0.1.x, point.y - $0.1.y) <= 8 }) else {
-            return nil
+        if let hit = selectionGeometry.handlePoints(of: selection).first(where: { hypot(point.x - $0.1.x, point.y - $0.1.y) <= 8 }) {
+            return .resize(handle: hit.0, original: selection)
         }
-        return .resize(handle: hit.0, original: selection)
+        // Whole edges are draggable, not only the eight dots.
+        let band: CGFloat = 5
+        let insideX = point.x > selection.minX && point.x < selection.maxX
+        let insideY = point.y > selection.minY && point.y < selection.maxY
+        if insideX, abs(point.y - selection.minY) <= band { return .resize(handle: .top, original: selection) }
+        if insideX, abs(point.y - selection.maxY) <= band { return .resize(handle: .bottom, original: selection) }
+        if insideY, abs(point.x - selection.minX) <= band { return .resize(handle: .left, original: selection) }
+        if insideY, abs(point.x - selection.maxX) <= band { return .resize(handle: .right, original: selection) }
+        return nil
     }
 
     func beginEditingExistingTextLayer(_ text: AnnotationTextEditor.ExistingText) {
@@ -437,7 +469,7 @@ extension CaptureCanvas {
         }
     }
 
-    private func restoreDesktopSourceIfNeeded() {
+    func restoreDesktopSourceIfNeeded() {
         guard capturedWindowImage != nil else { return }
         capturedWindowImage = nil
         sourceViewRect = bounds

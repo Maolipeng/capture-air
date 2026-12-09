@@ -327,15 +327,13 @@ struct CaptureToolbar: View {
             .fixedSize()
             .help(L10n.t("智能遮盖、AI、超级动作与更多导出", "Smart Redact, AI, Super Actions & More"))
 
-            AirPrimaryCTA(
-                title: state.exportScale == .standard1x ? L10n.t("复制 1x", "Copy 1x") : L10n.t("复制", "Copy"),
-                icon: "doc.on.doc",
-                height: 31,
-                compact: true
-            ) {
+            let copyTitle = state.exportScale == .standard1x
+                ? L10n.t("复制 1x 截图并完成", "Copy 1x Screenshot and Finish")
+                : L10n.t("复制截图并完成", "Copy Screenshot and Finish")
+            AirPrimaryCTA(title: copyTitle, icon: "checkmark", height: 31, iconOnly: true) {
                 perform(.output(.copy))
             }
-            .help(L10n.t("复制截图 (Return / ⌘C)", "Copy Screenshot (Return / ⌘C)"))
+            .help("\(copyTitle) (Return / ⌘C)")
 
             AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 31, height: 31), iconSize: 13.5) {
                 perform(.cancel)

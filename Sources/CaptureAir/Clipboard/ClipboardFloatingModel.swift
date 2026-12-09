@@ -33,7 +33,7 @@ final class ClipboardFloatingModel {
     var needsAccessibilityPrompt = false
 
     @ObservationIgnored var onCopyImage: ((CGImage) -> Void)?
-    @ObservationIgnored var onCopyText: ((String) -> Void)?
+    @ObservationIgnored var onCopyText: ((String) throws -> Void)?
     @ObservationIgnored var onOpenEditor: ((CGImage, CGFloat, String?) -> Void)?
     @ObservationIgnored var onPinImage: ((CGImage, CGFloat) -> Void)?
     @ObservationIgnored var onRecognizeImage: ((CGImage) -> Void)?
@@ -99,19 +99,21 @@ final class ClipboardFloatingModel {
         return try? ImageDocument.loadNormalizedImage(from: url)
     }
 
-    func copyEntry(_ entry: ClipboardEntry, silent: Bool = false) {
+    @discardableResult
+    func copyEntry(_ entry: ClipboardEntry, silent: Bool = false) -> Bool {
         selectedID = entry.id
         if entry.kind == .text, let text = entry.textContent {
-            onCopyText?(text)
-            if !silent { flashStatus(L10n.t("已复制文本", "Copied text")) }
+            return copyText(text, message: silent ? nil : L10n.t("已复制文本", "Copied text"))
         } else if let img = loadCGImage(for: entry) {
             onCopyImage?(img)
             if !silent { flashStatus(L10n.t("已复制图片", "Copied image")) }
+            return true
         }
+        return false
     }
 
     func pasteEntry(_ entry: ClipboardEntry) {
-        copyEntry(entry, silent: true)
+        guard copyEntry(entry, silent: true) else { return }
         if AXIsProcessTrusted() {
             needsAccessibilityPrompt = false
             flashStatus(L10n.t("已粘贴到光标处", "Pasted at cursor"))
@@ -155,14 +157,25 @@ final class ClipboardFloatingModel {
 
     func copyCollapsedLine(_ text: String) {
         let joined = ClipboardTextTransform.collapseLineBreaks(text)
-        onCopyText?(joined)
-        flashStatus(L10n.t("已合并断行并复制", "Joined lines & copied"))
+        copyText(joined, message: L10n.t("已合并断行并复制", "Joined lines & copied"))
     }
 
     func copyPrettyJSON(_ text: String) {
         guard let pretty = ClipboardTextTransform.prettyPrintedJSON(text) else { return }
-        onCopyText?(pretty)
-        flashStatus(L10n.t("已格式化 JSON 并复制", "Formatted JSON & copied"))
+        copyText(pretty, message: L10n.t("已格式化 JSON 并复制", "Formatted JSON & copied"))
+    }
+
+    @discardableResult
+    private func copyText(_ text: String, message: String?) -> Bool {
+        guard let onCopyText else { return false }
+        do {
+            try onCopyText(text)
+            if let message { flashStatus(message) }
+            return true
+        } catch {
+            flashStatus(error.localizedDescription)
+            return false
+        }
     }
 
     func stashEntry(_ entry: ClipboardEntry) {

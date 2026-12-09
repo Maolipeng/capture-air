@@ -1,0 +1,146 @@
+import CaptureAirCore
+import SwiftUI
+
+@MainActor
+@Observable
+final class ScrollControlsState {
+    var progress = ScrollProgress()
+    var isFinishing = false
+    var finishAcceptedOnly = false
+    var isAutoScrolling = false
+    var needsAccessibilityPrompt = false
+    var autoScrollNotice: String? = nil
+    var showsPreview = false
+}
+
+struct ScrollCaptureToolbar: View {
+    let state: ScrollControlsState
+    let size: CGSize
+    let finish: () -> Void
+    let cancel: () -> Void
+    let undo: () -> Void
+    let toggleAutoScroll: () -> Void
+    let togglePreview: () -> Void
+    let requestAccessibility: () -> Void
+
+    private var status: String {
+        state.isFinishing ? L10n.t("正在合成长图…", "Stitching long image…")
+            : state.autoScrollNotice ?? state.progress.status
+    }
+
+    private var autoScrollHelp: String {
+        if state.isAutoScrolling { return L10n.t("暂停自动滚动", "Pause automatic scrolling") }
+        return state.progress.latestEdge == .top
+            ? L10n.t("自动向上滚动并拼接", "Automatically scroll up and stitch")
+            : L10n.t("自动向下滚动并拼接", "Automatically scroll down and stitch")
+    }
+
+    private var finishTitle: String {
+        state.finishAcceptedOnly ? L10n.t("完成已拼接部分", "Finish Captured Portion")
+            : L10n.t("完成长截图", "Finish Scrolling Capture")
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            AirPanelDragGrip(height: 28)
+            AirIconButton(
+                icon: state.isAutoScrolling ? "pause.fill" : "play.fill",
+                title: autoScrollHelp,
+                isSelected: state.isAutoScrolling,
+                isDisabled: state.isFinishing, size: CGSize(width: 28, height: 28), action: toggleAutoScroll
+            )
+            if state.needsAccessibilityPrompt {
+                AirIconButton(icon: "lock", title: L10n.t("授权自动滚动", "Authorize Auto-Scroll"),
+                              size: CGSize(width: 26, height: 28), action: requestAccessibility)
+            }
+            previewButton
+            AirIconButton(icon: "arrow.uturn.backward", title: L10n.t("撤回上一段", "Undo Last Segment"),
+                          isDisabled: !state.progress.canUndo || state.isFinishing,
+                          size: CGSize(width: 26, height: 28), action: undo)
+            Divider().frame(height: 18)
+            Text(status)
+                .font(AirType.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(status)
+            AirIconButton(icon: "xmark", title: L10n.t("取消", "Cancel"),
+                          isDisabled: state.isFinishing, size: CGSize(width: 26, height: 28), action: cancel)
+            AirPrimaryCTA(title: finishTitle, icon: "checkmark", height: 28, compact: true,
+                          iconOnly: !state.finishAcceptedOnly, action: finish)
+            .disabled(state.progress.frames == 0 || state.isFinishing)
+            .help(finishTitle)
+        }
+        .padding(.horizontal, 7)
+        .frame(width: size.width, height: size.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
+        .overlay {
+            RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false)
+        }
+    }
+
+    private var previewButton: some View {
+        let title = state.showsPreview ? L10n.t("隐藏预览", "Hide Preview") : L10n.t("显示预览", "Show Preview")
+        return Button(action: togglePreview) {
+            if !state.showsPreview, let tile = state.progress.latestEdge == .top
+                ? state.progress.previewTiles.first : state.progress.previewTiles.last {
+                Image(decorative: tile.image, scale: 1)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 20, height: 24)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .frame(width: 28, height: 28)
+            } else {
+                Image(systemName: "rectangle.on.rectangle")
+                    .font(AirType.control)
+                    .foregroundStyle(state.showsPreview ? AirTheme.glacialBlue : Color.primary)
+                    .frame(width: 28, height: 28)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+}
+
+struct ScrollPreviewPanel: View {
+    let state: ScrollControlsState
+    let size: CGSize
+    let close: () -> Void
+    let moveSeam: (Int) -> Void
+    let setSeamPreviewEnabled: (Bool) -> Void
+    @State private var showSeam = false
+
+    var body: some View {
+        VStack(spacing: 5) {
+            ScrollCapturePreview(progress: state.progress, showSeam: $showSeam,
+                                 previewHeight: size.height - (showSeam ? 68 : 42), onClose: close)
+            if showSeam {
+                HStack {
+                    AirIconButton(icon: "arrow.up", title: L10n.t("接缝上移 4 px", "Move Seam Up 4 px"),
+                                  isDisabled: !canMoveSeam(-4), size: CGSize(width: 24, height: 22)) { moveSeam(-4) }
+                    AirIconButton(icon: "arrow.down", title: L10n.t("接缝下移 4 px", "Move Seam Down 4 px"),
+                                  isDisabled: !canMoveSeam(4), size: CGSize(width: 24, height: 22)) { moveSeam(4) }
+                }
+                .frame(height: 21)
+                .disabled(state.isFinishing)
+            }
+        }
+        .padding(8)
+        .frame(width: size.width, height: size.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
+        .overlay {
+            RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false)
+        }
+        .onChange(of: showSeam) { _, active in setSeamPreviewEnabled(active) }
+        .onChange(of: state.showsPreview) { _, visible in
+            if !visible { showSeam = false }
+        }
+    }
+
+    private func canMoveSeam(_ delta: Int) -> Bool {
+        guard let seam = state.progress.seam, let range = state.progress.seamRange else { return false }
+        return delta < 0 ? seam > range.lowerBound : seam < range.upperBound
+    }
+}
