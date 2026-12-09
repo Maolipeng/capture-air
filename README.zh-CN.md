@@ -11,12 +11,12 @@
 
 **需要 macOS 14 Sonoma 或更高版本。** M 系列 Mac 请选择 Apple Silicon 版，Intel Mac 请选择通用版。两个版本也可从[官网下载页](https://maolipeng.github.io/capture-air/#download)获取。
 
-| v0.4.3 | LZMA DMG | ZIP |
+| v0.4.4 | LZMA DMG | ZIP |
 | --- | --- | --- |
-| Apple Silicon（M 系列） | [1.67 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.3/CaptureAir-v0.4.3-arm64.dmg) | [2.03 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.3/CaptureAir-v0.4.3-arm64.zip) |
-| 通用版（Apple Silicon + Intel） | [3.25 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.3/CaptureAir-v0.4.3-universal.dmg) | [4.13 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.3/CaptureAir-v0.4.3-universal.zip) |
+| Apple Silicon（M 系列） | [1.74 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.dmg) | [2.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.zip) |
+| 通用版（Apple Silicon + Intel） | [3.37 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.dmg) | [4.33 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.zip) |
 
-打开 DMG 或解压 ZIP，再将拾屏拖到「应用程序」。[版本说明](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.3) · [SHA-256 校验和](https://github.com/Maolipeng/capture-air/releases/download/v0.4.3/SHA256SUMS.txt) · [全部版本](https://github.com/Maolipeng/capture-air/releases)
+打开 DMG 或解压 ZIP，再将拾屏拖到「应用程序」。[版本说明](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.4) · [SHA-256 校验和](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/SHA256SUMS.txt) · [全部版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
