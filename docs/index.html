@@ -67,7 +67,7 @@
         <div class="hero__head">
           <div class="hero__badge">
             <span class="live-dot" aria-hidden="true"></span>
-            <span><span data-i18n="heroBadgePrefix">macOS 原生开源 · M 系列 DMG </span><strong data-arch-size="arm64">1.74 MiB</strong><span data-i18n="heroBadgeSuffix"> · 支持 M 系列与 Intel</span></span>
+            <span><span data-i18n="heroBadgePrefix">macOS 原生开源 · M 系列 DMG </span><strong data-arch-size="arm64">1.76 MiB</strong><span data-i18n="heroBadgeSuffix"> · 支持 M 系列与 Intel</span></span>
           </div>
 
           <h1 class="hero__title" data-i18n="heroTitle">一个原生工具，搞定 Mac <em>全部</em> 截屏与录屏</h1>
@@ -79,11 +79,11 @@
             <div class="arch-switch" role="group" aria-label="Select Mac Architecture">
               <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="false">
                 <span data-i18n="archArm">Apple Silicon (M 系列)</span>
-                <span class="arch-switch__tag" data-arch-size="arm64">1.74 MiB</span>
+                <span class="arch-switch__tag" data-arch-size="arm64">1.76 MiB</span>
               </button>
               <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="true">
                 <span data-i18n="archUni">通用版 (M + Intel)</span>
-                <span class="arch-switch__tag" data-arch-size="universal">3.37 MiB</span>
+                <span class="arch-switch__tag" data-arch-size="universal">3.46 MiB</span>
               </button>
             </div>
             <p class="arch-detect-hint" data-arch-hint hidden>
@@ -95,14 +95,14 @@
               <a
                 class="btn btn--primary"
                 data-download-dmg
-                href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.dmg"
+                href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.dmg"
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                   <polyline points="7 10 12 15 17 10"/>
                   <line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                <span data-download-dmg-label>下载 通用版 DMG（v0.4.4）</span>
+                <span data-download-dmg-label>下载 通用版 DMG（v0.4.5）</span>
               </a>
               <a class="btn" href="https://github.com/Maolipeng/capture-air" target="_blank" rel="noopener" data-i18n="ctaGithub">查看 GitHub 源码</a>
             </div>
@@ -299,16 +299,16 @@
                   <div class="hud-pill-demo">
                     <span data-i18n="scrollHud1">自动滚动中 · 12 帧</span>
                     <span class="hud-tag" data-i18n="scrollHud2">暂停 / 接管</span>
-                    <span class="hud-tag" data-i18n="scrollHud3">可拖动 / 收起小胶囊</span>
+                    <span class="hud-tag" data-i18n="scrollHud3">实时长图预览</span>
                     <span class="hud-tag" data-i18n="scrollHud4">完成拼接</span>
                   </div>
                 </div>
                 <div class="stage-panel__info">
                   <h3 data-i18n="scrollH3">网页、长文档与聊天记录，一键自动滚到底</h3>
-                  <p data-i18n="scrollP">框选好目标区域后点击「自动滚动」，拾屏以丝滑节奏自动翻页拼接，触底即停；也支持随时手动滚轮接管、撤回尾帧，长图导出后仍可 1:1 清晰浏览标注。</p>
+                  <p data-i18n="scrollP">框选区域后一键启动自适应自动滚动，闭环步长适配不同应用速度、触底即停；支持上下双向手动滚轮接管与快速滚动桥接，侧边实时预览拼接长图与接缝。</p>
                   <ul class="stage-bullets">
                     <li data-i18n="scrollB1">智能过滤顶部悬浮导航与底部吸底栏，拒绝拼接重影</li>
-                    <li data-i18n="scrollB2">悬浮控制条支持任意拖动与一键折叠成迷你胶囊，绝不遮挡正文</li>
+                    <li data-i18n="scrollB2">智能避让选区的实时长图预览面板，支持一键切换接缝检查</li>
                     <li data-i18n="scrollB3">自动按 1:1 宽适配打开编辑器，长图清晰可读不缩成蚂蚁</li>
                   </ul>
                 </div>
@@ -440,10 +440,10 @@
               </svg>
               <span data-i18n="f3Title">一键自动滚动长截图</span>
             </h3>
-            <p data-i18n="f3Desc">框选区域后一键自动滚动拼接，智能过滤吸顶/吸底栏；可随时接管微调、撤回尾帧，折叠小胶囊不挡内容。</p>
+            <p data-i18n="f3Desc">框选区域后一键自适应自动滚动拼接，支持上下双向手动滚动与快速滚动桥接，智能过滤吸顶/吸底栏并实时预览长图与接缝。</p>
             <ul class="feature-card__list">
-              <li data-i18n="f3L1">自动触底停止</li>
-              <li data-i18n="f3L2">实时 ±4px 接缝微调</li>
+              <li data-i18n="f3L1">闭环自适应滚动 · 自动触底停止</li>
+              <li data-i18n="f3L2">实时长图预览与接缝检查</li>
             </ul>
           </article>
 
@@ -566,8 +566,8 @@
               <div class="spec-row">
                 <span class="spec-row__label" data-i18n="sp2L">DMG 下载大小</span>
                 <span class="spec-row__val">
-                  Apple Silicon <span data-arch-size="arm64">1.74 MiB</span> /
-                  <span data-i18n="sp2Universal">通用版</span> <span data-arch-size="universal">3.37 MiB</span>
+                  Apple Silicon <span data-arch-size="arm64">1.76 MiB</span> /
+                  <span data-i18n="sp2Universal">通用版</span> <span data-arch-size="universal">3.46 MiB</span>
                 </span>
               </div>
               <div class="spec-row">
@@ -579,8 +579,8 @@
                 <span class="spec-row__val" data-i18n="sp4V">macOS 14+ 系统音与摄像头画中画 · macOS 15+ 麦克风单轨立体声混音</span>
               </div>
               <div class="spec-row">
-                <span class="spec-row__label" data-i18n="sp5L">密码管理器保护</span>
-                <span class="spec-row__val" data-i18n="sp5V">自动跳过敏感剪贴板标记，按键提示绝不采集明文输入</span>
+                <span class="spec-row__label" data-i18n="sp5L">密码与密钥保护</span>
+                <span class="spec-row__val" data-i18n="sp5V">自动跳过敏感剪贴板标记与可识别密钥（API Key / JWT / 私钥），按键提示不采集明文</span>
               </div>
               <div class="spec-row">
                 <span class="spec-row__label" data-i18n="sp6L">开源协议</span>
@@ -590,15 +590,15 @@
           </div>
 
           <div class="spec-panel">
-            <h3 data-i18n="specRightH3">默认全局快捷键（均可在设置自定义）</h3>
+            <h3 data-i18n="specRightH3">默认全局快捷键（修饰键与按键均可自定义）</h3>
             <div class="spec-rows">
               <div class="spec-row">
                 <span class="spec-row__label" data-i18n="sk1">区域 / 跨屏截图（空格切窗口 · 回车复制）</span>
                 <span class="spec-row__val"><kbd class="kbd">⌥⇧A</kbd></span>
               </div>
               <div class="spec-row">
-                <span class="spec-row__label" data-i18n="sk2">智能窗口截图 / 重用上次选区</span>
-                <span class="spec-row__val"><kbd class="kbd">⌥⇧W</kbd> / <kbd class="kbd">⌥⇧R</kbd></span>
+                <span class="spec-row__label" data-i18n="sk2">窗口截图 / 全屏截图 / 重用上次选区</span>
+                <span class="spec-row__val"><kbd class="kbd">⌥⇧W</kbd> / <kbd class="kbd">⌥⇧F</kbd> / <kbd class="kbd">⌥⇧R</kbd></span>
               </div>
               <div class="spec-row">
                 <span class="spec-row__label" data-i18n="sk3">滚动长截图（一键自动滚）</span>
@@ -632,11 +632,11 @@
           <div class="arch-switch" role="group" aria-label="Select Installer Architecture">
             <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="false">
               <span data-i18n="archArm">Apple Silicon (M 系列)</span>
-              <span class="arch-switch__tag" data-arch-size="arm64">1.74 MiB</span>
+              <span class="arch-switch__tag" data-arch-size="arm64">1.76 MiB</span>
             </button>
             <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="true">
               <span data-i18n="archUni">通用版 (M + Intel)</span>
-              <span class="arch-switch__tag" data-arch-size="universal">3.37 MiB</span>
+              <span class="arch-switch__tag" data-arch-size="universal">3.46 MiB</span>
             </button>
           </div>
           <p class="arch-detect-hint" data-arch-hint hidden>
@@ -648,12 +648,12 @@
             <a
               class="btn btn--primary"
               data-download-dmg
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.dmg"
-            ><span data-download-dmg-label>下载 通用版 DMG（v0.4.4）</span></a>
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.dmg"
+            ><span data-download-dmg-label>下载 通用版 DMG（v0.4.5）</span></a>
             <a
               class="btn"
               data-download-zip
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.zip"
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.zip"
               data-i18n="dlZip"
             >下载 ZIP 免挂载版</a>
           </div>
@@ -760,20 +760,20 @@
 
       // Dual-Architecture Download Switcher + Auto Mac Chip Detection + Live Latest Release Hydration
       var state = {
-        version: 'v0.4.4',
+        version: 'v0.4.5',
         arch: 'universal',
         detectedChip: null, // 'arm64' | 'intel' | null
         userSelected: false,
         urls: {
           arm64: {
-            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.dmg',
-            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.zip',
-            size: '1.74 MiB'
+            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.dmg',
+            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.zip',
+            size: '1.76 MiB'
           },
           universal: {
-            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.dmg',
-            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.zip',
-            size: '3.37 MiB'
+            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.dmg',
+            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.zip',
+            size: '3.46 MiB'
           }
         }
       };

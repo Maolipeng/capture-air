@@ -11,12 +11,12 @@ Capture across displays, annotate with 16 non-destructive tools, stitch scrollin
 
 **macOS 14 Sonoma or later.** Choose Apple Silicon for M-series Macs or Universal for Intel Macs. Both architectures are available on the [official download page](https://maolipeng.github.io/capture-air/#download).
 
-| v0.4.4 | LZMA DMG | ZIP |
+| v0.4.5 | LZMA DMG | ZIP |
 | --- | --- | --- |
-| Apple Silicon (M-series) | [1.74 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.dmg) | [2.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.zip) |
-| Universal (Apple Silicon + Intel) | [3.37 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.dmg) | [4.33 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.zip) |
+| Apple Silicon (M-series) | [1.76 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.dmg) | [2.17 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.zip) |
+| Universal (Apple Silicon + Intel) | [3.46 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.dmg) | [4.44 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.zip) |
 
-Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.4) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
+Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.5) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -35,11 +35,11 @@ Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Relea
 
 | Area | Highlights |
 | --- | --- |
-| **Instant & Cross-Display Capture** | `⌥⇧A` freezes **all connected displays in parallel** — capture directly on any secondary screen or **drag seamlessly across displays with automatic mixed-DPI stitching** (2× Retina + 1× external). `Space` toggles Area/Window, arrow keys nudge 1pt/10pt (`⌥+arrows` resize), `Return` copies immediately, `⌥⇧R` reuses last selection; draggable top Mode Bar with customizable tabs. |
+| **Instant & Cross-Display Capture** | `⌥⇧A` freezes **all connected displays in parallel** — capture directly on any secondary screen or **drag seamlessly across displays with automatic mixed-DPI stitching** (2× Retina + 1× external). `Space` toggles Area/Window, hold `Space` while dragging to reposition or `⌥` to resize from center, `⌘+Drag` moves in edit mode, arrow keys nudge 1pt/10pt (`⌥+arrows` resize), `Return` copies immediately, `⌥⇧F` captures full screen, `⌥⇧R` reuses last selection; configurable cursor inclusion, shutter sound, full-screen crosshair guides, transparent window shadows, 1-click window copy, `3s/5s/10s` delay, default save format (PNG/JPEG/WebP), and draggable top Mode Bar. |
 | **16 Non-Destructive Annotations & Studio Editor** | All **16 source-pixel tools** laid out in a zero-jitter fixed 2-row toolbar (Move, Arrow, Line, Rectangle, Ellipse, Freehand, Highlighter, Text, Callout, Counter, Review Stamps `✓/✕/★/?`, **2× Circular Loupe**, Spotlight, **Gaussian Blur**, Pixelate, Solid Redact). Unified drag-resize handles, **1-click redaction style switching** (`Blur ↔ Pixelate ↔ Solid`), double-click inline text re-editing, `⌥`-drag any layer without switching tools, per-tool color memory, GPU pixel-effect caching, 8 gradient beautify backgrounds, auto-contrast watermarks, and Display P3 color preservation. |
-| **Non-Destructive History & Stacked Quick Overlay** | **Re-open historical screenshots with original clean pixels & live vector annotations intact**; **stacked bottom-right Quick Overlay (up to 4 cards)** with drag-to-send auto-dismiss, pin-lock, batch stash, and inline Project Kit labeling; **Project Material Kits** auto-collect & export sequentially numbered folders, ZIPs, and Markdown manifests. |
-| **Auto-Scroll Long Screenshots** | One-click **Auto-Scroll Capture** (smooth scrolling, auto-stop at bottom, instant manual takeover) + manual scroll stitching; automatic sticky header/footer stripping, localized animation tolerance, live seam preview strip with ±4px nudge, up to 16,000 px height. |
-| **Light-Demo Screen Recorder & GIF** | Area, Full-Screen, and **Single-Window isolated recording (MP4 & GIF — notifications stay out of frame)**; **Circular/Rounded Webcam PiP bubble** (zero export overhead); **privacy-safe Keystroke Overlay** (shortcuts & action keys only, never plain typing/passwords); crash-safe **Auto-Hide Desktop Icons**; System Audio + Microphone (macOS 15+) auto-mixed into a single universal stereo AAC track; 60fps cursor trail & click ripples; **MP4 Studio with live GPU preview for Click Auto-Zoom (per-click toggle/focus/scale editing), Gradient Beautify, Mid-Clip Cuts, lossless trim, `⌘C` copy, and `⌥⇧M` Markdown Step Guides**. |
+| **Non-Destructive History & Stacked Quick Overlay** | **Re-open historical screenshots with original clean pixels & live vector annotations intact**; transactional SQLite history deletion protects Stash & Project Kit items; **stacked bottom-right Quick Overlay (up to 4 cards)** with drag-to-send auto-dismiss, keyboard shortcuts (`⌘C`/`⌘S`/`⌘E`/`⌘W`/`Esc`), pin-lock, batch stash, and inline Project Kit labeling; **Project Material Kits** auto-collect & export sequentially numbered folders, ZIPs, and Markdown manifests. |
+| **Auto-Scroll Long Screenshots** | One-click **adaptive Auto-Scroll Capture** (closed-loop step control adapts to Safari, Electron, Xcode, and chat apps; auto-stops at bottom; instant manual takeover) + **bidirectional manual scroll stitching (up & down)** with fast-scroll bridging; automatic sticky header/footer stripping, **live scrollable long-image preview panel** (smartly placed outside the capture region) with toggleable Seam Inspect, and up to 16,000 px height. |
+| **Light-Demo Screen Recorder & GIF** | Area, Full-Screen, and **Single-Window isolated recording (MP4 & GIF — notifications stay out of frame)**; **Circular/Rounded Webcam PiP bubble** (zero export overhead); **privacy-safe Keystroke Overlay** (shortcuts & action keys only, never plain typing/passwords); crash-safe **Auto-Hide Desktop Icons**; System Audio + Microphone (macOS 15+) auto-mixed into a single universal stereo AAC track; partial MP4 segment recovery & retry fallback; 60fps cursor trail & click ripples; **MP4 Studio with live GPU preview for Click Auto-Zoom (per-click toggle/focus/scale editing), Gradient Beautify, Mid-Clip Cuts, lossless trim, `⌘C` copy, and `⌥⇧M` Markdown Step Guides**. |
 | **On-Device OCR, Smart Redaction & Offline Translate** | Single-pass Apple Vision OCR + QR/Barcode detection; **`⌥⇧O` Silent OCR straight to clipboard**, **Code Indentation**, **Markdown & TSV tables**; substring-level **Smart Redaction** for emails, phones, API keys, and JWTs; macOS 15+ **on-device `TranslationSession`** with auto-detection and multi-line layout preservation. |
 | **Precision Dev & QA Utilities** | 11×11 Loupe Color Picker (HEX/RGB + arrow nudge), **Shottr-style Auto-Spacing Crosshair Pixel Measurement** (hover to measure 4-way distance to nearest UI edges + drag diagonal ruler + `⌘C` copy), **Visual Diff (import PNG/JPG/PSD baselines, 4 compare modes, 1x/2x scale alignment)**, and **Bug Feedback Bundles**. |
 | **Whiteboard, Live Mirror, AI & Automation** | **`⌥⇧D` Full-Screen Transparent Whiteboard** (pen/arrow/highlighter/fading laser + click-through toggle), **Live Area/Window PiP Mirror**, Keychain-backed **AI Assistant** with mandatory pre-send privacy preview, idempotent **Super Actions** workflow builder, **macOS Shortcuts (App Intents)**, and full **English / Simplified Chinese** localization. |
@@ -65,8 +65,9 @@ Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Relea
 
 | Context | Action | Shortcut |
 | --- | --- | --- |
-| **Global Hotkeys** (customizable) | Area / Cross-Display Capture (opens Mode Bar) | `⌥⇧A` |
+| **Global Hotkeys** (modifier `⌥⇧`/`⌃⌥`/`⌃⇧`/`⌘⇧`/`⌃⌥⇧` & keys customizable) | Area / Cross-Display Capture (opens Mode Bar) | `⌥⇧A` |
 | | Capture Window | `⌥⇧W` |
+| | Capture Full Screen | `⌥⇧F` |
 | | Scrolling Long Capture | `⌥⇧L` |
 | | Reuse Last Selection | `⌥⇧R` |
 | | Silent OCR to Clipboard | `⌥⇧O` |
@@ -75,6 +76,8 @@ Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Relea
 | | Screen Whiteboard (Start / Toggle Click-Through) | `⌥⇧D` |
 | **Capture Mode Bar** | Switch Area / Scroll / Video / GIF / OCR | `1` / `2` / `3` / `4` / `5` |
 | **Selection & Canvas** | Toggle Area ↔ Window | `Space` |
+| | Move Selection While Dragging / Resize From Center | `Hold Space` / `Hold ⌥` |
+| | Move Area in Edit Mode / Reselect Outside | `⌘ + Drag` / Click outside |
 | | Copy Screenshot | `Return` or `⌘C` |
 | | Quick Save / Save As | `⌘S` / `⇧⌘S` |
 | | Undo / Redo Annotation | `⌘Z` / `⇧⌘Z` |
@@ -82,6 +85,7 @@ Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Relea
 | | OCR & QR Detection | `⌘O` |
 | | Move Layer Without Switching Tool | `⌥ + Drag` |
 | | Nudge Selection / Resize Selection | `↑ ↓ ← →` (`⇧` 10pt, `⌥` resize) |
+| **Quick Overlay** | Copy / Save / Edit / Close (after clicking main card) | `⌘C` / `⌘S` / `⌘E` / `⌘W` or `Esc` |
 | **Studio Editor** | Fit Window / Fit Width / Actual Size (100%) | `⌘0` / `⌘9` / `⌘1` |
 | | Zoom / Toggle Inspector / Pan | `⌘+` `⌘-` / `⌥⌘I` / `Space + Drag` |
 | **While Recording** | Add Visual Step Marker (released on stop) | `⌥⇧M` |
