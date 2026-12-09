@@ -77,28 +77,32 @@
 
           <div class="hero__cta-box">
             <div class="arch-switch" role="group" aria-label="Select Mac Architecture">
-              <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
+              <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="false">
                 <span data-i18n="archArm">Apple Silicon (M 系列)</span>
                 <span class="arch-switch__tag" data-arch-size="arm64">1.74 MiB</span>
               </button>
-              <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
+              <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="true">
                 <span data-i18n="archUni">通用版 (M + Intel)</span>
                 <span class="arch-switch__tag" data-arch-size="universal">3.37 MiB</span>
               </button>
             </div>
+            <p class="arch-detect-hint" data-arch-hint hidden>
+              <span class="arch-detect-hint__dot" aria-hidden="true"></span>
+              <span data-arch-hint-text></span>
+            </p>
 
             <div class="hero__actions">
               <a
                 class="btn btn--primary"
                 data-download-dmg
-                href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.dmg"
+                href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.dmg"
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                   <polyline points="7 10 12 15 17 10"/>
                   <line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                <span data-download-dmg-label>下载 M 系列 DMG（v0.4.4）</span>
+                <span data-download-dmg-label>下载 通用版 DMG（v0.4.4）</span>
               </a>
               <a class="btn" href="https://github.com/Maolipeng/capture-air" target="_blank" rel="noopener" data-i18n="ctaGithub">查看 GitHub 源码</a>
             </div>
@@ -626,26 +630,30 @@
           <p data-i18n="dlP">M 系列 Mac 选 Apple Silicon 版，Intel Mac 选通用版。打开 DMG 或解压 ZIP，再将拾屏拖入「应用程序」。首次打开若被 macOS 拦截，可前往「系统设置 → 隐私与安全性」查看提示。</p>
 
           <div class="arch-switch" role="group" aria-label="Select Installer Architecture">
-            <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="true">
+            <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="false">
               <span data-i18n="archArm">Apple Silicon (M 系列)</span>
               <span class="arch-switch__tag" data-arch-size="arm64">1.74 MiB</span>
             </button>
-            <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="false">
+            <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="true">
               <span data-i18n="archUni">通用版 (M + Intel)</span>
               <span class="arch-switch__tag" data-arch-size="universal">3.37 MiB</span>
             </button>
           </div>
+          <p class="arch-detect-hint" data-arch-hint hidden>
+            <span class="arch-detect-hint__dot" aria-hidden="true"></span>
+            <span data-arch-hint-text></span>
+          </p>
 
           <div class="hero__actions">
             <a
               class="btn btn--primary"
               data-download-dmg
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.dmg"
-            ><span data-download-dmg-label>下载 M 系列 DMG（v0.4.4）</span></a>
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.dmg"
+            ><span data-download-dmg-label>下载 通用版 DMG（v0.4.4）</span></a>
             <a
               class="btn"
               data-download-zip
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.zip"
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-universal.zip"
               data-i18n="dlZip"
             >下载 ZIP 免挂载版</a>
           </div>
@@ -750,10 +758,12 @@
         });
       });
 
-      // Dual-Architecture Download Switcher + Live Latest Release Hydration
+      // Dual-Architecture Download Switcher + Auto Mac Chip Detection + Live Latest Release Hydration
       var state = {
         version: 'v0.4.4',
-        arch: 'arm64',
+        arch: 'universal',
+        detectedChip: null, // 'arm64' | 'intel' | null
+        userSelected: false,
         urls: {
           arm64: {
             dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.4/CaptureAir-v0.4.4-arm64.dmg',
@@ -768,8 +778,46 @@
         }
       };
 
+      function getArchHintInfo(lang) {
+        if (!state.detectedChip) return null;
+        var isEn = lang === 'en';
+        if (state.detectedChip === 'arm64') {
+          if (state.arch === 'arm64') {
+            return {
+              state: 'match',
+              text: isEn
+                ? 'Apple Silicon Mac detected — matched automatically'
+                : '已检测到你的 Apple Silicon (M 系列) Mac，已自动匹配'
+            };
+          }
+          return {
+            state: 'manual',
+            text: isEn
+              ? 'Apple Silicon Mac detected · Manually switched to Universal'
+              : '检测到你的 Apple Silicon (M 系列) Mac · 当前已手动切换为通用版'
+          };
+        }
+        if (state.detectedChip === 'intel') {
+          if (state.arch === 'universal') {
+            return {
+              state: 'match',
+              text: isEn
+                ? 'Intel Mac detected — matched Universal automatically'
+                : '已检测到你的 Intel Mac，已自动匹配通用版'
+            };
+          }
+          return {
+            state: 'warn',
+            text: isEn
+              ? 'Intel Mac detected · Apple Silicon build only runs on M-series Macs'
+              : '检测到你的 Intel Mac · Apple Silicon 版仅适用于 M 系列芯片'
+          };
+        }
+        return null;
+      }
+
       function renderDownloads(langOverride) {
-        var cur = state.urls[state.arch] || state.urls.arm64;
+        var cur = state.urls[state.arch] || state.urls.universal;
         var lang = langOverride || (typeof window.__caGetLang === 'function' ? window.__caGetLang() : 'zh');
         var dmgLabel;
         if (lang === 'en') {
@@ -785,6 +833,19 @@
         document.querySelectorAll('[data-arch-size="universal"]').forEach(function (el) { el.textContent = state.urls.universal.size; });
         document.querySelectorAll('[data-download-dmg]').forEach(function (el) { el.setAttribute('href', cur.dmg); });
         document.querySelectorAll('[data-download-zip]').forEach(function (el) { el.setAttribute('href', cur.zip); });
+
+        var hintInfo = getArchHintInfo(lang);
+        document.querySelectorAll('[data-arch-hint]').forEach(function (el) {
+          if (!hintInfo) {
+            el.hidden = true;
+            el.removeAttribute('data-state');
+            return;
+          }
+          el.hidden = false;
+          el.setAttribute('data-state', hintInfo.state);
+          var textEl = el.querySelector('[data-arch-hint-text]');
+          if (textEl) textEl.textContent = hintInfo.text;
+        });
       }
       window.__caRenderDownloads = renderDownloads;
 
@@ -792,11 +853,85 @@
         btn.addEventListener('click', function () {
           var choice = btn.getAttribute('data-arch-choice');
           if (choice === 'arm64' || choice === 'universal') {
+            state.userSelected = true;
             state.arch = choice;
             renderDownloads();
           }
         });
       });
+
+      function isMacOSDevice() {
+        var ua = navigator.userAgent || '';
+        var platform = navigator.platform || '';
+        if (/iphone|ipad|ipod/i.test(ua)) return false;
+        // iPadOS Safari masquerades as Macintosh but reports multi-touch
+        if (navigator.maxTouchPoints && navigator.maxTouchPoints > 1 && /mac/i.test(platform + ' ' + ua)) return false;
+        if (navigator.userAgentData && typeof navigator.userAgentData.platform === 'string' && navigator.userAgentData.platform) {
+          return navigator.userAgentData.platform.toLowerCase() === 'macos';
+        }
+        return /mac/i.test(platform) || /macintosh|mac os x/i.test(ua);
+      }
+
+      function detectChipViaWebGL() {
+        try {
+          var canvas = document.createElement('canvas');
+          var gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+          if (!gl) return null;
+          var renderer = '';
+          var debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+          if (debugInfo) {
+            renderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '';
+          }
+          if (!renderer) {
+            renderer = gl.getParameter(gl.RENDERER) || '';
+          }
+          var loseCtx = gl.getExtension('WEBGL_lose_context');
+          if (loseCtx) loseCtx.loseContext();
+          if (/apple\s+(m\d|gpu)/i.test(renderer)) return 'arm64';
+          if (/(intel|amd|radeon|nvidia|geforce)/i.test(renderer)) return 'intel';
+        } catch (e) {}
+        return null;
+      }
+
+      function applyDetectedChip(chip) {
+        if (chip !== 'arm64' && chip !== 'intel') return;
+        state.detectedChip = chip;
+        if (!state.userSelected) {
+          state.arch = chip === 'arm64' ? 'arm64' : 'universal';
+        }
+        renderDownloads();
+      }
+
+      function detectMacArchitecture() {
+        if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
+          navigator.userAgentData.getHighEntropyValues(['architecture', 'platform'])
+            .then(function (hints) {
+              var plat = (hints && hints.platform ? String(hints.platform) : '').toLowerCase();
+              if (plat ? plat !== 'macos' : !isMacOSDevice()) return;
+              var arch = (hints && hints.architecture ? String(hints.architecture) : '').toLowerCase();
+              if (arch === 'arm') {
+                applyDetectedChip('arm64');
+                return;
+              }
+              if (arch === 'x86') {
+                applyDetectedChip('intel');
+                return;
+              }
+              if (isMacOSDevice()) {
+                applyDetectedChip(detectChipViaWebGL());
+              }
+            })
+            .catch(function () {
+              if (isMacOSDevice()) {
+                applyDetectedChip(detectChipViaWebGL());
+              }
+            });
+          return;
+        }
+        if (isMacOSDevice()) {
+          applyDetectedChip(detectChipViaWebGL());
+        }
+      }
 
       function formatMiB(bytes) {
         return (bytes / (1024 * 1024)).toFixed(2) + ' MiB';
@@ -823,6 +958,7 @@
         .catch(function () {});
 
       renderDownloads();
+      detectMacArchitecture();
     })();
   </script>
   <script src="./i18n.js"></script>

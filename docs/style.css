@@ -322,6 +322,40 @@ body {
   color: var(--color-accent);
 }
 
+.arch-detect-hint,
+.download-box .arch-detect-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: -6px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--color-muted);
+  max-width: none;
+}
+
+.arch-detect-hint[hidden],
+.download-box .arch-detect-hint[hidden] {
+  display: none;
+}
+
+.arch-detect-hint__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.arch-detect-hint[data-state="warn"] {
+  color: var(--color-ink-2);
+}
+
+.arch-detect-hint[data-state="warn"] .arch-detect-hint__dot {
+  background: #f59e0b;
+}
+
 .hero__actions {
   display: flex;
   flex-wrap: wrap;
