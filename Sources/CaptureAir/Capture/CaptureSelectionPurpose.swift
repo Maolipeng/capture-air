@@ -46,3 +46,45 @@ enum CaptureSelectionPurpose: Equatable {
         }
     }
 }
+
+enum CaptureAreaOperation {
+    case scroll, recognizeText, silentOCR, mirror, record(RecordingFormat)
+
+    var requiresFreshSelectionAfterSubmit: Bool { minimumSize != nil }
+
+    func accepts(_ rect: CGRect) -> Bool {
+        guard let size = minimumSize else { return true }
+        return rect.width >= size.width && rect.height >= size.height
+    }
+
+    var minimumSizeHint: String? {
+        switch self {
+        case .scroll: L10n.t("请选择至少 48 × 64 点的滚动区域。", "Select a scrollable area of at least 48 × 64 pt.")
+        case .mirror: L10n.t("请选择至少 48 × 48 点的镜像区域。", "Select a mirror area of at least 48 × 48 pt.")
+        case .record: L10n.t("请选择至少 64 × 64 点的录制区域。", "Select a recording area of at least 64 × 64 pt.")
+        case .recognizeText, .silentOCR: nil
+        }
+    }
+
+    private var minimumSize: CGSize? {
+        switch self {
+        case .scroll: CGSize(width: 48, height: 64)
+        case .mirror: CGSize(width: 48, height: 48)
+        case .record: CGSize(width: 64, height: 64)
+        case .recognizeText, .silentOCR: nil
+        }
+    }
+}
+
+extension CaptureSelectionPurpose {
+    var areaOperation: CaptureAreaOperation? {
+        switch self {
+        case .scrolling: .scroll
+        case .recognizeText: .recognizeText
+        case .silentOCR: .silentOCR
+        case .mirrorArea: .mirror
+        case .recordArea(let format): .record(format)
+        case .capture, .recordWindow, .mirrorWindow: nil
+        }
+    }
+}

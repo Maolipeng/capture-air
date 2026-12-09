@@ -1,15 +1,6 @@
 import AppKit
 import CaptureAirCore
 
-enum CaptureCanvasStage {
-    case selecting
-    case choosingWindow
-    case loadingWindow
-    case editing
-    case colorPicking
-    case measuring
-}
-
 @MainActor
 struct CaptureCanvasRenderer {
     let bounds: CGRect
