@@ -56,11 +56,25 @@ struct AirSegmentedControl<Option: Hashable & Identifiable>: View {
             }
         }
         .padding(2.5)
-        .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05), lineWidth: 0.5)
-        )
+        .modifier(AirSegmentedTrayStyle(scheme: scheme))
+    }
+}
+
+private struct AirSegmentedTrayStyle: ViewModifier {
+    let scheme: ColorScheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+        if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background(AirTheme.trayFill(scheme), in: shape)
+                .overlay(
+                    shape.strokeBorder(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05), lineWidth: 0.5)
+                )
+        }
     }
 }
 
@@ -113,19 +127,28 @@ struct AirIconButton: View {
     }
 
     private var foregroundColor: Color {
-        if isSelected { return AirTheme.selectedPillInk(scheme) }
-        return isHovered ? AirTheme.floatingInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.86)
+        if isSelected { return AirTheme.activePillInk(scheme) }
+        return AirTheme.floatingAdaptiveInk(scheme, emphasized: isHovered)
     }
 
     @ViewBuilder
     private var backgroundShape: some View {
+        let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
         if isSelected {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(AirTheme.selectedPillFill(scheme))
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            shape
+                .fill(AirTheme.activePillFill(scheme))
+                .overlay {
+                    if useGlass {
+                        shape.strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.85)
+                    }
+                }
                 .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
         } else if isHovered && !isDisabled {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color.primary.opacity(scheme == .dark ? 0.14 : 0.08))
+                .fill(useGlass
+                    ? Color.white.opacity(scheme == .dark ? 0.16 : 0.36)
+                    : Color.primary.opacity(scheme == .dark ? 0.14 : 0.08))
         } else {
             Color.clear
         }
@@ -149,6 +172,7 @@ struct AirPrimaryCTA: View {
         let iconSize: CGFloat = height >= 33 ? 13.5 : 12.5
         let radius: CGFloat = height >= 33 ? 9.5 : 8
         let showsOnlyIcon = iconOnly && icon != nil
+        let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
         Button(action: action) {
             HStack(spacing: 5) {
                 if let icon {
@@ -160,24 +184,16 @@ struct AirPrimaryCTA: View {
                         .font(.system(size: fontSize, weight: .semibold))
                 }
             }
-            .foregroundStyle(AirTheme.selectedPillInk(scheme))
+            .foregroundStyle(useGlass ? Color.white : AirTheme.selectedPillInk(scheme))
             .padding(.horizontal, showsOnlyIcon ? 0 : (compact ? 13 : 15))
             .frame(width: showsOnlyIcon ? height : nil, height: height)
-            .background(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(fillGradient)
-                    .shadow(color: Color.black.opacity(isHovered ? 0.24 : 0.14), radius: isHovered ? 4 : 2, y: 1)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(scheme == .dark ? 0.45 : 0.24), Color.white.opacity(0.05)],
-                            startPoint: .top, endPoint: .bottom
-                        ),
-                        lineWidth: 0.75
-                    )
-            )
+            .modifier(AirPrimaryCTABacking(
+                radius: radius,
+                useGlass: useGlass,
+                scheme: scheme,
+                isHovered: isHovered,
+                fillGradient: fillGradient
+            ))
         }
         .buttonStyle(AirPressButtonStyle())
         .accessibilityLabel(title)
@@ -195,6 +211,41 @@ struct AirPrimaryCTA: View {
             let top = isHovered ? Color(red: 0.04, green: 0.30, blue: 0.78) : Color(red: 0.06, green: 0.35, blue: 0.85)
             let bot = isHovered ? Color(red: 0.03, green: 0.23, blue: 0.68) : Color(red: 0.04, green: 0.28, blue: 0.75)
             return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
+        }
+    }
+}
+
+private struct AirPrimaryCTABacking: ViewModifier {
+    let radius: CGFloat
+    let useGlass: Bool
+    let scheme: ColorScheme
+    let isHovered: Bool
+    let fillGradient: LinearGradient
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if useGlass, #available(macOS 26.0, *) {
+            content
+                .glassEffect(
+                    .regular.tint(Color(red: 0.08, green: 0.46, blue: 0.98).opacity(scheme == .dark ? 0.72 : 0.88)).interactive(),
+                    in: shape
+                )
+        } else {
+            content
+                .background(
+                    shape
+                        .fill(fillGradient)
+                        .shadow(color: Color.black.opacity(isHovered ? 0.24 : 0.14), radius: isHovered ? 4 : 2, y: 1)
+                )
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(scheme == .dark ? 0.45 : 0.24), Color.white.opacity(0.05)],
+                            startPoint: .top, endPoint: .bottom
+                        ),
+                        lineWidth: 0.75
+                    )
+                )
         }
     }
 }
@@ -289,33 +340,11 @@ struct AirFloatingChrome<Content: View>: View {
     var padding: CGFloat = 10
     @ViewBuilder let content: Content
 
-    @Environment(\.colorScheme) private var scheme
-
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .padding(padding)
-            .background {
-                ZStack {
-                    AirVisualEffectBacking(material: .popover)
-                    shape.fill(AirTheme.floatingSurfaceFill(scheme))
-                }
-                .clipShape(shape)
-            }
-            .overlay(
-                shape
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(scheme == .dark ? 0.24 : 0.85),
-                                Color.primary.opacity(scheme == .dark ? 0.12 : 0.14)
-                            ],
-                            startPoint: .top, endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.48 : 0.18), radius: 16, y: 6)
+            .airGlassSurface(in: shape, variant: .regular, interactive: false, includeBehindWindowBacking: true, shadowRadius: 16, shadowY: 6)
     }
 }
 

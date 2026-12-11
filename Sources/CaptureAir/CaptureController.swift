@@ -1,5 +1,6 @@
 import AppKit
 import CaptureAirCore
+import EvidenceCore
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -68,7 +69,11 @@ final class CaptureController: NSObject {
             },
             startDelayedRegion3s: { [weak self] in self?.startDelayed(.region, seconds: self?.preferences.captureDelaySeconds ?? 3) },
             openLibrary: { [weak self] in self?.openLibrary(tab: .history) },
-            showSettings: { [weak self] in self?.showSettings() }
+            showSettings: { [weak self] in self?.showSettings() },
+            archiveOriginal: { [weak self] document, capturedAt in
+                guard let self else { return }
+                self.libraryPanels?.archiveOriginalScreenshot(document, at: capturedAt, feedback: self.feedback)
+            }
         )
     )
     private var session: CaptureSession? { captureLifecycle.session }
@@ -82,7 +87,11 @@ final class CaptureController: NSObject {
         _ = delivery
         recording.canStart = { [weak self] in self?.isCapturing == false }
         recording.onError = CaptureFeedback.showAlert
-        recording.onFinished = { [weak self] media in self?.delivery.presentRecording(media) }
+        recording.onFinished = { [weak self] media in
+            guard let self else { return }
+            self.libraryPanels?.archiveOriginalRecording(media, feedback: self.feedback)
+            self.delivery.presentRecording(media)
+        }
         recording.onSnapshot = { [weak self] image, sourceApp in
             guard let self else { return }
             try? pasteboard.copyImageToClipboard(image)
@@ -104,6 +113,28 @@ final class CaptureController: NSObject {
                 onActiveProjectKitChanged: { [weak self] in self?.activateProjectKit($0, silent: true) },
                 onProjectKitsMutated: { [weak self] in self?.refreshProjectKitState() }
             )
+            let archiveImage: (CGImage, String, EvidenceSourceKind, String?, Date?) -> Void = { [weak self] image, title, source, sourceApp, capturedAt in
+                self?.libraryPanels?.archiveEvidenceImage(
+                    image, title: title, source: source, sourceApp: sourceApp, capturedAt: capturedAt
+                )
+            }
+            editor.onArchiveEvidenceImage = archiveImage
+            delivery.onArchiveEvidenceImage = archiveImage
+            delivery.onArchiveEvidenceRecording = { [weak self] url, isPartialRecovery, sourceApp, capturedAt, captureEndedAt in
+                guard let self else { return }
+                let title = ImageDocument.formatFilename(
+                    template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Rec-{date}-{time}"), appName: sourceApp
+                )
+                let source: EvidenceSourceKind = isPartialRecovery ? .partialRecoveredRecording : .rawRecording
+                self.libraryPanels?.archiveEvidenceFile(
+                    url: url,
+                    displayName: "\(title).mp4",
+                    source: source,
+                    sourceApp: sourceApp,
+                    capturedAt: capturedAt,
+                    captureEndedAt: captureEndedAt
+                )
+            }
             refreshProjectKitState()
         }
 
@@ -179,6 +210,16 @@ final class CaptureController: NSObject {
             },
             openInAI: { [weak self] img, text, preset in
                 self?.aiPanel.present(image: img, text: text, presetTitle: preset)
+            },
+            runShortcut: { name, input, outputMode, timeoutSeconds in
+                try await SuperActionExternalExecutor.runShortcut(
+                    name: name, input: input, outputMode: outputMode, timeoutSeconds: timeoutSeconds
+                )
+            },
+            runShellScript: { shell, script, input, outputMode, timeoutSeconds in
+                try await SuperActionExternalExecutor.runShellScript(
+                    shell: shell, script: script, input: input, outputMode: outputMode, timeoutSeconds: timeoutSeconds
+                )
             }
         )
 
@@ -355,12 +396,12 @@ final class CaptureController: NSObject {
             window.title = L10n.t("拾屏设置", "Capture Air Settings")
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
-            AirTheme.styleWindow(window, unifiedToolbar: true, level: AirTheme.WindowPriority.popup)
+            AirTheme.styleWindow(window, unifiedToolbar: true)
             window.center()
             settingsWindow = window
         }
         if let settingsWindow {
-            AirTheme.presentWindow(settingsWindow, level: AirTheme.WindowPriority.popup)
+            AirTheme.presentWindow(settingsWindow)
         }
     }
 
@@ -469,6 +510,7 @@ final class CaptureController: NSObject {
 
     func flushScreenshotArchive() {
         delivery.flushScreenshotArchive()
+        libraryPanels?.cancelEvidenceTasksOnTerminate()
     }
 
     private func finish(restorePreviousApp: Bool = true) {

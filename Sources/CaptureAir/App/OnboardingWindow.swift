@@ -28,17 +28,17 @@ final class OnboardingWindowController {
         )
         if let existing = window {
             existing.contentViewController = NSHostingController(rootView: root)
-            AirTheme.presentWindow(existing, level: AirTheme.WindowPriority.popup)
+            AirTheme.presentWindow(existing)
             return
         }
         let win = NSWindow(contentViewController: NSHostingController(rootView: root))
         win.title = L10n.t("欢迎使用拾屏", "Welcome to Capture Air")
         win.styleMask = [.titled, .closable]
         win.isReleasedWhenClosed = false
-        AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.popup)
+        AirTheme.styleWindow(win, unifiedToolbar: true)
         win.center()
         window = win
-        AirTheme.presentWindow(win, level: AirTheme.WindowPriority.popup)
+        AirTheme.presentWindow(win)
     }
 
     func close() {
@@ -176,8 +176,8 @@ private struct OnboardingView: View {
     private func stepBadge(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 12, weight: .bold, design: .rounded))
-            .foregroundStyle(AirTheme.selectedPillInk(scheme))
+            .foregroundStyle(AirTheme.activePillInk(scheme))
             .frame(width: 22, height: 22)
-            .background(AirTheme.selectedPillFill(scheme), in: Circle())
+            .background(AirTheme.activePillFill(scheme), in: Circle())
     }
 }

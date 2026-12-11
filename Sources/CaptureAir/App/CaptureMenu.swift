@@ -165,6 +165,7 @@ struct CaptureMenu: View {
                 .keyboardShortcut("l", modifiers: .command)
             Button(L10n.t("剪贴板历史…", "Clipboard History…")) { controller.openLibrary(tab: .clipboard) }
             Button(L10n.t("晾衣架…", "Stash…")) { controller.openLibrary(tab: .stash) }
+            Button(L10n.t("存证与核验…", "Evidence & Verification…")) { controller.openLibrary(tab: .evidence) }
             Divider()
             Button(L10n.t("显示全部置顶贴图 (\(controller.pins.pinCount))", "Show All Pins (\(controller.pins.pinCount))")) { controller.pins.showAll() }
                 .disabled(controller.pins.pinCount == 0)

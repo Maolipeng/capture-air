@@ -8,23 +8,26 @@ struct LibraryRootView: View {
     var body: some View {
         HSplitView {
             sidebar
-                .frame(minWidth: 204, idealWidth: 218, maxWidth: 250)
-                .background(.regularMaterial)
+                .frame(minWidth: 204, idealWidth: 218, maxWidth: 250, maxHeight: .infinity)
+                .airGlassBar(fallback: .regularMaterial)
 
             VStack(spacing: 0) {
-                topBar
-                Divider()
+                if vm.activeTab != .evidence {
+                    topBar
+                    Divider()
+                }
                 switch vm.activeTab {
                 case .projectKits: ProjectKitWorkbenchView(vm: vm)
                 case .history: LibraryHistoryView(vm: vm)
                 case .clipboard: LibraryClipboardView(vm: vm)
                 case .stash: LibraryStashView(vm: vm)
+                case .evidence: EvidenceLibraryView(model: vm.evidence)
                 }
             }
-            .frame(minWidth: 640)
+            .frame(minWidth: 640, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(minWidth: 860, minHeight: 560)
+        .frame(minWidth: 860, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
         .sheet(isPresented: $vm.showCollageSheet) {
             ImageCollageSheet(vm: vm)
         }
@@ -88,6 +91,7 @@ struct LibraryRootView: View {
         case .history: vm.stats.historyCount
         case .clipboard: vm.stats.clipboardCount
         case .stash: vm.stats.stashCount
+        case .evidence: vm.evidence.records.count
         }
         return Button {
             withAnimation(AirTheme.quickSpring) {
@@ -209,7 +213,7 @@ struct LibraryRootView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.bar)
+        .airGlassBar(fallback: .bar)
     }
 
     private func chooseFilesToStash() {

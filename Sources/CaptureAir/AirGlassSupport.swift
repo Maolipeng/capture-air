@@ -1,0 +1,362 @@
+import AppKit
+import CaptureAirCore
+import Observation
+import SwiftUI
+
+/// User-selectable surface material style supporting macOS 14/15 fallback and macOS 26+ Liquid Glass.
+enum VisualSurfaceStyle: String, CaseIterable, Identifiable {
+    case auto
+    case liquidGlass
+    case classic
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: L10n.t("自动", "Auto")
+        case .liquidGlass: L10n.t("液态玻璃", "Liquid Glass")
+        case .classic: L10n.t("经典磨砂", "Classic")
+        }
+    }
+}
+
+/// Live runtime policy that determines whether native macOS 26+ Liquid Glass is active,
+/// respecting OS version, hardware tier, Reduce Transparency accessibility, and Low Power Mode.
+@MainActor
+@Observable
+final class AirGlassRuntime {
+    static let shared = AirGlassRuntime()
+
+    var style: VisualSurfaceStyle = .auto
+    private(set) var reduceTransparency: Bool
+    private(set) var lowPowerMode: Bool
+
+    @ObservationIgnored private var workspaceObserver: NSObjectProtocol?
+    @ObservationIgnored private var powerObserver: NSObjectProtocol?
+
+    static var isSystemSupported: Bool {
+        if #available(macOS 26.0, *) {
+            return true
+        }
+        return false
+    }
+
+    static var isHardwareRecommended: Bool {
+        #if arch(arm64)
+        return true
+        #else
+        return ProcessInfo.processInfo.physicalMemory >= 16 * 1024 * 1024 * 1024
+        #endif
+    }
+
+    var isLiquidGlassActive: Bool {
+        guard Self.isSystemSupported, !reduceTransparency else { return false }
+        switch style {
+        case .classic:
+            return false
+        case .liquidGlass:
+            return true
+        case .auto:
+            return !lowPowerMode && Self.isHardwareRecommended
+        }
+    }
+
+    var statusSummary: String {
+        if !Self.isSystemSupported {
+            return L10n.t(
+                "当前生效：经典磨砂（液态玻璃需要 macOS 26 及以上系统）",
+                "Active: Classic Frosted (Liquid Glass requires macOS 26 or later)"
+            )
+        }
+        if reduceTransparency {
+            return L10n.t(
+                "当前生效：经典磨砂（系统已开启「降低透明度」辅助功能）",
+                "Active: Classic Frosted (Reduce Transparency is enabled in System Settings)"
+            )
+        }
+        switch style {
+        case .classic:
+            return L10n.t(
+                "当前生效：经典磨砂（高对比度、低 GPU 占用）",
+                "Active: Classic Frosted (high contrast, lower GPU overhead)"
+            )
+        case .liquidGlass:
+            return L10n.t(
+                "当前生效：原生液态玻璃（悬浮工具栏、浮窗与控件已启用光学折射）",
+                "Active: Native Liquid Glass (floating HUDs, toolbars, and controls)"
+            )
+        case .auto:
+            if lowPowerMode {
+                return L10n.t(
+                    "当前生效：经典磨砂（低电量模式已自动降级，退出后恢复液态玻璃）",
+                    "Active: Classic Frosted (auto-reduced in Low Power Mode)"
+                )
+            }
+            if !Self.isHardwareRecommended {
+                return L10n.t(
+                    "当前生效：经典磨砂（当前硬件默认优先流畅度，可手动切换为液态玻璃）",
+                    "Active: Classic Frosted (prioritizing smoothness on this Mac; you can switch manually)"
+                )
+            }
+            return L10n.t(
+                "当前生效：原生液态玻璃（已根据系统版本与硬件自动启用）",
+                "Active: Native Liquid Glass (enabled automatically for this Mac)"
+            )
+        }
+    }
+
+    private init() {
+        reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            }
+        }
+        powerObserver = NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
+        }
+    }
+}
+
+enum AirGlassVariant {
+    case regular
+    case clear
+}
+
+/// Groups neighboring Liquid Glass surfaces on macOS 26+ so they can optically blend and morph;
+/// passes content through unchanged on macOS 14/15 or Classic mode.
+struct AirGlassContainer<Content: View>: View {
+    var spacing: CGFloat = 10
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
+        if useGlass, #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private struct AirGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let variant: AirGlassVariant
+    let interactive: Bool
+    let tint: Color?
+    let includeBehindWindowBacking: Bool
+    let shadowRadius: CGFloat
+    let shadowY: CGFloat
+
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
+        if useGlass, #available(macOS 26.0, *) {
+            let base: Glass = variant == .clear ? .clear : (tint.map { .regular.tint($0) } ?? .regular)
+            let resolved = interactive ? base.interactive() : base
+            content
+                .glassEffect(resolved, in: shape)
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(scheme == .dark ? 0.30 : 0.68),
+                                Color.white.opacity(scheme == .dark ? 0.08 : 0.16)
+                            ],
+                            startPoint: .top, endPoint: .bottom
+                        ),
+                        lineWidth: 0.85
+                    )
+                    .allowsHitTesting(false)
+                )
+                .shadow(
+                    color: shadowRadius > 0 ? Color.black.opacity(scheme == .dark ? 0.34 : 0.14) : .clear,
+                    radius: shadowRadius * 0.75,
+                    y: shadowY * 0.75
+                )
+        } else {
+            content
+                .background {
+                    ZStack {
+                        if includeBehindWindowBacking {
+                            AirVisualEffectBacking(material: .popover)
+                        }
+                        shape.fill(AirTheme.floatingSurfaceFill(scheme))
+                    }
+                    .clipShape(shape)
+                }
+                .overlay(
+                    shape
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(scheme == .dark ? 0.24 : 0.85),
+                                    Color.primary.opacity(scheme == .dark ? 0.12 : 0.14)
+                                ],
+                                startPoint: .top, endPoint: .bottom
+                            ),
+                            lineWidth: 1
+                        )
+                )
+                .shadow(
+                    color: shadowRadius > 0 ? Color.black.opacity(scheme == .dark ? 0.48 : 0.18) : .clear,
+                    radius: shadowRadius,
+                    y: shadowY
+                )
+        }
+    }
+}
+
+extension AirTheme {
+    /// Translucent luminous selection fill tuned for Liquid Glass surfaces with high text contrast.
+    static func glassSelectedFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.16, green: 0.50, blue: 0.98).opacity(0.72)
+            : Color(red: 0.05, green: 0.41, blue: 0.94).opacity(0.88)
+    }
+
+    /// Crisp high-contrast ink for selected pills on Liquid Glass (always white over luminous blue glass).
+    static func glassSelectedInk(_ scheme: ColorScheme) -> Color {
+        .white
+    }
+
+    /// Adaptive foreground ink for unselected text/icons on floating toolbars.
+    /// Uses native vibrancy `.primary` on Liquid Glass so macOS automatically maintains contrast over any wallpaper.
+    @MainActor
+    static func floatingAdaptiveInk(_ scheme: ColorScheme, emphasized: Bool = true) -> Color {
+        if AirGlassRuntime.shared.isLiquidGlassActive {
+            return emphasized ? .primary : .primary.opacity(0.92)
+        }
+        return emphasized ? floatingInk(scheme) : floatingInk(scheme).opacity(0.88)
+    }
+
+    static func glassSelectedBorder(_ scheme: ColorScheme) -> LinearGradient {
+        LinearGradient(
+            colors: [
+                Color.white.opacity(scheme == .dark ? 0.44 : 0.56),
+                Color.white.opacity(scheme == .dark ? 0.12 : 0.16)
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
+
+    @MainActor
+    static func activePillFill(_ scheme: ColorScheme) -> Color {
+        AirGlassRuntime.shared.isLiquidGlassActive ? glassSelectedFill(scheme) : selectedPillFill(scheme)
+    }
+
+    @MainActor
+    static func activePillInk(_ scheme: ColorScheme) -> Color {
+        AirGlassRuntime.shared.isLiquidGlassActive ? glassSelectedInk(scheme) : selectedPillInk(scheme)
+    }
+
+    /// Adaptive tint for AppKit `NSGlassEffectView` overlays on top of arbitrary desktop wallpapers.
+    @MainActor
+    static func appKitGlassTint(for appearance: NSAppearance? = nil) -> NSColor {
+        let match = (appearance ?? NSApp?.effectiveAppearance)?.bestMatch(from: [.darkAqua, .aqua])
+        if match == .darkAqua {
+            return NSColor(srgbRed: 0.08, green: 0.10, blue: 0.14, alpha: 0.18)
+        }
+        return NSColor(srgbRed: 0.98, green: 0.99, blue: 1.0, alpha: 0.18)
+    }
+}
+
+extension View {
+    /// Applies native macOS 26+ Liquid Glass when active, falling back seamlessly to Capture Air's
+    /// high-contrast frosted chrome on macOS 14/15 or Classic mode.
+    func airGlassSurface<S: InsettableShape>(
+        in shape: S,
+        variant: AirGlassVariant = .regular,
+        interactive: Bool = false,
+        tint: Color? = nil,
+        includeBehindWindowBacking: Bool = true,
+        shadowRadius: CGFloat = 16,
+        shadowY: CGFloat = 6
+    ) -> some View {
+        modifier(AirGlassSurfaceModifier(
+            shape: shape,
+            variant: variant,
+            interactive: interactive,
+            tint: tint,
+            includeBehindWindowBacking: includeBehindWindowBacking,
+            shadowRadius: shadowRadius,
+            shadowY: shadowY
+        ))
+    }
+
+    /// Applies a subtle Liquid Glass bar background for workspace headers, toolbars, sidebars, and status bars,
+    /// falling back to the requested classic material on macOS 14/15 or Classic mode.
+    @ViewBuilder
+    func airGlassBar(fallback: Material = .bar) -> some View {
+        if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
+            background {
+                Rectangle()
+                    .fill(.clear)
+                    .glassEffect(.regular, in: Rectangle())
+            }
+        } else {
+            background(fallback)
+        }
+    }
+}
+
+extension AirTheme {
+    /// Builds a floating AppKit container using native `NSGlassEffectView` on macOS 26+ (when Liquid Glass
+    /// is active) or `NSVisualEffectView` on macOS 14/15 and Classic mode.
+    @MainActor
+    static func makeAppKitFloatingContainer(
+        content: NSView,
+        cornerRadius: CGFloat,
+        material: NSVisualEffectView.Material = .hudWindow,
+        blendingMode: NSVisualEffectView.BlendingMode = .withinWindow,
+        appearance: NSAppearance? = nil
+    ) -> NSView {
+        if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = cornerRadius
+            glass.style = .regular
+            glass.tintColor = appKitGlassTint(for: appearance)
+            if let appearance {
+                glass.appearance = appearance
+            }
+            glass.contentView = content
+            return glass
+        }
+
+        let bar = NSVisualEffectView()
+        bar.material = material
+        bar.blendingMode = blendingMode
+        bar.state = .active
+        if let appearance {
+            bar.appearance = appearance
+        }
+        bar.wantsLayer = true
+        bar.layer?.cornerRadius = cornerRadius
+        bar.layer?.masksToBounds = true
+        bar.layer?.borderWidth = 0.75
+        bar.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        content.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            content.topAnchor.constraint(equalTo: bar.topAnchor),
+            content.bottomAnchor.constraint(equalTo: bar.bottomAnchor)
+        ])
+        return bar
+    }
+}

@@ -106,7 +106,7 @@ struct ImageEditorStatusBarView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(.bar)
+        .airGlassBar(fallback: .bar)
     }
 
     private func zoomModePill(id: String, title: String, active: Bool, helpText: String, action: @escaping () -> Void) -> some View {

@@ -212,6 +212,124 @@ final class WorkflowAndAITests: XCTestCase {
         XCTAssertGreaterThan(orderDiff.changedPixels, 20, "Reordering watermark and beautify must produce distinct rendered outputs")
     }
 
+    @MainActor
+    func testSuperActionShortcutAndShellScriptValidationAndIdempotentRetry() async throws {
+        XCTAssertEqual(SuperActionWorkflow.builtInDefaults.map(\.id), SuperActionWorkflow.builtInDefaults.map(\.id))
+
+        // Empty shortcut name & empty script must fail validation
+        let invalidShortcut = SuperActionWorkflow(name: "Bad", steps: [.runShortcut(name: "  ", outputMode: .passthrough, timeoutSeconds: 30)])
+        XCTAssertFalse(invalidShortcut.isValid)
+        XCTAssertNotNil(invalidShortcut.stepValidationErrors()[0])
+
+        let invalidScript = SuperActionWorkflow(name: "Bad2", steps: [.runShellScript(shell: .zsh, script: "\n  ", outputMode: .text, timeoutSeconds: 30)])
+        XCTAssertFalse(invalidScript.isValid)
+        XCTAssertNotNil(invalidScript.stepValidationErrors()[0])
+
+        // Text output mode transitions image -> text so copyText validates cleanly
+        let validFlow = SuperActionWorkflow(name: "Upload", steps: [
+            .runShellScript(shell: .zsh, script: "echo https://example.com/a.png", outputMode: .text, timeoutSeconds: 15),
+            .copyText
+        ])
+        XCTAssertTrue(validFlow.isValid)
+        let io = validFlow.stepIOFlow()
+        XCTAssertEqual(io[0].input, .image)
+        XCTAssertEqual(io[0].output, .text)
+        XCTAssertEqual(io[1].input, .text)
+
+        // Idempotent retry skips external step on second run while preserving its text output for downstream copyText
+        let src = try makeSolidImage(width: 60, height: 40, r: 0.2, g: 0.5, b: 0.9)
+        let doc = ImageDocument(sourceImage: src, sourceScale: 1.0, sourceAppName: "Safari")
+        let ctx = SuperActionRunContext()
+        var scriptInvocations = 0
+        var shouldFailCopy = true
+        var copiedText: String?
+
+        let callbacks = SuperActionCallbacks(
+            copyImage: { _ in },
+            copyText: { text in
+                if shouldFailCopy {
+                    throw NSError(domain: "Test", code: 1, userInfo: [NSLocalizedDescriptionKey: "clipboard busy"])
+                }
+                copiedText = text
+            },
+            saveImage: { _, _ in URL(fileURLWithPath: "/tmp/x.png") },
+            pinImage: { _, _ in },
+            stashImage: { _, _ in },
+            openInAI: { _, _, _ in },
+            runShellScript: { _, _, _, _, _ in
+                scriptInvocations += 1
+                return SuperActionExternalOutput(text: "https://cdn.example.com/img.png", summary: "ok")
+            }
+        )
+
+        let first = await SuperActionRunner.execute(workflow: validFlow, document: doc, context: ctx, callbacks: callbacks) { _ in }
+        XCTAssertEqual(scriptInvocations, 1)
+        if case .failed = first[1].status {} else { XCTFail("Expected step 2 failure") }
+
+        shouldFailCopy = false
+        let second = await SuperActionRunner.execute(workflow: validFlow, document: doc, context: ctx, callbacks: callbacks) { _ in }
+        XCTAssertEqual(scriptInvocations, 1, "Idempotent retry must not re-run already-completed external script")
+        if case .skipped = second[0].status {} else { XCTFail("Expected step 1 skipped on retry") }
+        XCTAssertEqual(copiedText, "https://cdn.example.com/img.png")
+    }
+
+    func testSuperActionShellScriptExecutorEnvVarsStdoutImageOutputAndError() async throws {
+        let src = try makeSolidImage(width: 32, height: 24, r: 0.1, g: 0.8, b: 0.3)
+        let input = SuperActionExternalInput(inputType: .image, image: src, text: nil, sourceAppName: "Xcode")
+
+        // 1. Capture stdout text using env vars
+        let textOut = try await SuperActionExternalExecutor.runShellScript(
+            shell: .zsh,
+            script: "test -f \"$CAPTURE_AIR_IMAGE_PATH\" && echo \"app=$CAPTURE_AIR_SOURCE_APP\"",
+            input: input,
+            outputMode: .text,
+            timeoutSeconds: 10
+        )
+        XCTAssertEqual(textOut.text, "app=Xcode")
+
+        // 2. Capture image written to $CAPTURE_AIR_OUTPUT_PATH
+        let imgOut = try await SuperActionExternalExecutor.runShellScript(
+            shell: .zsh,
+            script: "cp \"$CAPTURE_AIR_IMAGE_PATH\" \"$CAPTURE_AIR_OUTPUT_PATH\"",
+            input: input,
+            outputMode: .image,
+            timeoutSeconds: 10
+        )
+        XCTAssertEqual(imgOut.image?.width, 32)
+        XCTAssertEqual(imgOut.image?.height, 24)
+
+        // 3. Non-zero exit surfaces stderr message
+        do {
+            _ = try await SuperActionExternalExecutor.runShellScript(
+                shell: .zsh,
+                script: "echo 'boom stderr' >&2; exit 42",
+                input: input,
+                outputMode: .passthrough,
+                timeoutSeconds: 10
+            )
+            XCTFail("Expected nonZeroExit")
+        } catch let error as SuperActionExternalError {
+            guard case .nonZeroExit(42, let detail) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertTrue(detail.contains("boom stderr"))
+        }
+    }
+
+    func testSuperActionShellScriptCompletionDoesNotWaitForInheritedPipes() async throws {
+        let input = SuperActionExternalInput(inputType: .text, image: nil, text: "sample", sourceAppName: nil)
+        let startedAt = ContinuousClock.now
+        let result = try await SuperActionExternalExecutor.runShellScript(
+            shell: .bash,
+            script: "/bin/sleep 7 & printf 'completed'; exit 0",
+            input: input,
+            outputMode: .text,
+            timeoutSeconds: 5
+        )
+        XCTAssertEqual(result.text, "completed")
+        XCTAssertLessThan(startedAt.duration(to: .now), .seconds(5))
+    }
+
 
     func testPreviewZoomCalculatorAutoFitRegularTallAndSmallImages() {
         let viewport = CGSize(width: 872, height: 676)

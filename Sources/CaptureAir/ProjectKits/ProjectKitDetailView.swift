@@ -73,7 +73,7 @@ struct ProjectKitDetailView: View {
                         Text(isCollecting ? L10n.t("采集中 · 点击暂停", "Collecting · Pause") : L10n.t("开始自动采集", "Auto-Collect"))
                             .font(.system(size: 12.5, weight: .semibold))
                     }
-                    .foregroundStyle(isCollecting ? .green : AirTheme.floatingInk(scheme))
+                    .foregroundStyle(isCollecting ? .green : AirTheme.floatingAdaptiveInk(scheme))
                     .padding(.horizontal, 11)
                     .frame(height: 30)
                     .background(
@@ -163,6 +163,15 @@ struct ProjectKitDetailView: View {
                     .controlSize(.small)
                     .help(L10n.t("用当前物料集前 \(imageIDs.count) 张图一键生成对比拼图", "Create a collage from the first \(imageIDs.count) images in this kit"))
                 }
+
+                Button {
+                    vm.archiveProjectKitAsEvidence(kit)
+                } label: {
+                    Label(L10n.t("整包存证", "Archive Evidence"), systemImage: "checkmark.shield")
+                }
+                .controlSize(.small)
+                .help(L10n.t("将当前物料集全部文件汇总为一份存证清单，便于单次时间戳统一认证", "Archive all files in this kit into one evidence manifest for a single timestamp"))
+                .disabled(vm.selectedKitItems.isEmpty)
 
                 Button {
                     vm.exportProjectKitFolder(kit, layout: state.exportLayout, includeMarkdown: state.includeMarkdown)

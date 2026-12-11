@@ -21,6 +21,7 @@ final class QuickOverlayItem: Identifiable {
     let onPin: () -> Void
     let onStash: () -> Void
     let onOCR: () -> Void
+    let onEvidence: () -> Void
     let onCopy: () -> Void
     let onSave: () -> Void
 
@@ -33,6 +34,7 @@ final class QuickOverlayItem: Identifiable {
         onPin: @escaping () -> Void,
         onStash: @escaping () -> Void,
         onOCR: @escaping () -> Void,
+        onEvidence: @escaping () -> Void = {},
         onCopy: @escaping () -> Void = {},
         onSave: @escaping () -> Void = {}
     ) {
@@ -44,6 +46,7 @@ final class QuickOverlayItem: Identifiable {
         self.onPin = onPin
         self.onStash = onStash
         self.onOCR = onOCR
+        self.onEvidence = onEvidence
         self.onCopy = onCopy
         self.onSave = onSave
     }

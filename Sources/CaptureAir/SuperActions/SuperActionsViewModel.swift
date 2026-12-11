@@ -6,6 +6,11 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class SuperActionsViewModel {
+    private struct RunTarget: Equatable {
+        let workflow: SuperActionWorkflow
+        let inputRevision: UUID
+    }
+
     var workflows: [SuperActionWorkflow] {
         didSet { persist() }
     }
@@ -13,9 +18,15 @@ final class SuperActionsViewModel {
     var expandedStepIndex: Int? = nil
     var stepResults: [SuperActionStepResult] = []
     var isRunning = false
-    var activeDocument: ImageDocument?
+    var activeDocument: ImageDocument? {
+        didSet { inputRevision = UUID() }
+    }
+    var availableShortcuts: [String] = []
+    var isLoadingShortcuts = false
 
-    @ObservationIgnored private var lastRunContext: SuperActionRunContext?
+    private var inputRevision = UUID()
+    @ObservationIgnored private var lastRun: (target: RunTarget, context: SuperActionRunContext)?
+    @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored var callbacks: SuperActionCallbacks?
 
     private static let defaultsKey = "superActionWorkflowsV1"
@@ -39,24 +50,65 @@ final class SuperActionsViewModel {
         selectedWorkflowIndex.map { workflows[$0] }
     }
 
-    func runSelected(retrySameRun: Bool = false) {
-        guard let workflow = selectedWorkflow, let doc = activeDocument, let callbacks, !isRunning else { return }
-        let context = retrySameRun ? (lastRunContext ?? SuperActionRunContext()) : SuperActionRunContext()
-        lastRunContext = context
-        isRunning = true
+    private var selectedRunTarget: RunTarget? {
+        guard activeDocument != nil, let workflow = selectedWorkflow else { return nil }
+        return RunTarget(workflow: workflow, inputRevision: inputRevision)
+    }
+
+    var canRetrySelectedRun: Bool {
+        guard let target = selectedRunTarget, lastRun?.target == target else { return false }
+        return stepResults.contains {
+            if case .failed = $0.status { return true }
+            return false
+        }
+    }
+
+    func refreshShortcuts() {
+        guard !isLoadingShortcuts else { return }
+        isLoadingShortcuts = true
         Task { @MainActor [weak self] in
+            let list = await SuperActionExternalExecutor.listShortcuts()
+            guard let self else { return }
+            self.availableShortcuts = list
+            self.isLoadingShortcuts = false
+        }
+    }
+
+    func runSelected(retrySameRun: Bool = false) {
+        guard let target = selectedRunTarget, let doc = activeDocument, let callbacks, !isRunning else { return }
+        let context: SuperActionRunContext
+        if retrySameRun {
+            guard canRetrySelectedRun, let lastRun else { return }
+            context = lastRun.context
+        } else {
+            context = SuperActionRunContext()
+        }
+        lastRun = (target, context)
+        stepResults = []
+        isRunning = true
+        runTask = Task { @MainActor [weak self] in
+            defer {
+                self?.isRunning = false
+                self?.runTask = nil
+            }
             guard let self else { return }
             let final = await SuperActionRunner.execute(
-                workflow: workflow,
+                workflow: target.workflow,
                 document: doc,
                 context: context,
                 callbacks: callbacks
             ) { progress in
+                guard self.selectedRunTarget == target else { return }
                 self.stepResults = progress
             }
-            self.stepResults = final
-            self.isRunning = false
+            if self.selectedRunTarget == target {
+                self.stepResults = final
+            }
         }
+    }
+
+    func cancelRun() {
+        runTask?.cancel()
     }
 
     func renameSelectedWorkflow(_ name: String) {

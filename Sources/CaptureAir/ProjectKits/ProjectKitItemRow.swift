@@ -51,9 +51,9 @@ struct ProjectKitItemRow: View {
             VStack(spacing: 4) {
                 Text(String(format: "%02d", position))
                     .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(AirTheme.selectedPillInk(scheme))
+                    .foregroundStyle(AirTheme.activePillInk(scheme))
                     .frame(width: 28, height: 24)
-                    .background(AirTheme.selectedPillFill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .background(AirTheme.activePillFill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary.opacity(0.65))

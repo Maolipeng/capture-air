@@ -56,4 +56,19 @@ struct RecordedMedia {
     let payload: Payload
     let sourceAppName: String?
     let thumbnail: CGImage?
+    let isPartialRecovery: Bool
+    let capturedAt: Date?
+    let captureEndedAt: Date?
+
+    init(
+        payload: Payload, sourceAppName: String?, thumbnail: CGImage?, isPartialRecovery: Bool = false,
+        capturedAt: Date? = nil, captureEndedAt: Date? = nil
+    ) {
+        self.payload = payload
+        self.sourceAppName = sourceAppName
+        self.thumbnail = thumbnail
+        self.isPartialRecovery = isPartialRecovery
+        self.capturedAt = capturedAt
+        self.captureEndedAt = captureEndedAt
+    }
 }

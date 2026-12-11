@@ -12,6 +12,7 @@ struct QuickOverlayPrimaryCardView: View {
     let onPin: () -> Void
     let onStash: () -> Void
     let onOCR: () -> Void
+    let onEvidence: () -> Void
     let onCopy: () -> Void
     let onSave: () -> Void
     let onClose: () -> Void
@@ -92,6 +93,7 @@ struct QuickOverlayPrimaryCardView: View {
                     AirIconButton(icon: "pin", title: L10n.t("置顶", "Pin"), size: CGSize(width: 24, height: 24), action: onPin)
                     AirIconButton(icon: "tray.and.arrow.down", title: L10n.t("收纳到晾衣架", "Save to Stash"), size: CGSize(width: 24, height: 24), action: onStash)
                     AirIconButton(icon: "text.viewfinder", title: L10n.t("识别文字", "OCR Text"), size: CGSize(width: 24, height: 24), action: onOCR)
+                    AirIconButton(icon: "checkmark.shield", title: L10n.t("本地存证", "Archive as Evidence"), size: CGSize(width: 24, height: 24), action: onEvidence)
                 }
 
                 if let kitContext = item.kitContext {
@@ -100,7 +102,7 @@ struct QuickOverlayPrimaryCardView: View {
                             AirLiveDot(color: .green, size: 6, pulsing: false)
                             Text(L10n.t("已入「\(kitContext.kitName)」#\(String(format: "%02d", kitContext.position))", "In \"\(kitContext.kitName)\" #\(String(format: "%02d", kitContext.position))"))
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.85))
+                                .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                                 .lineLimit(1)
                             Spacer()
                             if let savedPreview {

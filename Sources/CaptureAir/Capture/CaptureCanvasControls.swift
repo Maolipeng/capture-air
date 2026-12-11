@@ -15,8 +15,8 @@ final class CaptureCanvasControls {
     private var modeDockCustomOrigin: CGPoint?
     private var toolbarCustomOrigin: CGPoint?
     private var toolbarHosting: NSHostingView<CaptureToolbar>?
-    private var modeDock: NSVisualEffectView?
-    private var toolbar: NSVisualEffectView?
+    private var modeDock: NSView?
+    private var toolbar: NSView?
     private var editingSelection: CGRect?
 
     init(
@@ -83,15 +83,7 @@ final class CaptureCanvasControls {
         view?.addSubview(field, positioned: .above, relativeTo: toolbar)
     }
 
-    private func makeToolbar() -> NSVisualEffectView {
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.blendingMode = .withinWindow
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 14
-        background.layer?.masksToBounds = true
-
+    private func makeToolbar() -> NSView {
         let content = NSHostingView(rootView: CaptureToolbar(
             state: toolbarState,
             onDragDelta: { [weak self] delta in self?.moveToolbar(by: delta) },
@@ -99,11 +91,7 @@ final class CaptureCanvasControls {
         ))
         toolbarHosting = content
         let size = content.fittingSize
-        background.setFrameSize(size)
-        content.frame = CGRect(origin: .zero, size: size)
-        content.autoresizingMask = [.width, .height]
-        background.addSubview(content)
-        return background
+        return makeControlContainer(content: content, cornerRadius: 14, size: size)
     }
 
     private func positionToolbar() {
@@ -135,15 +123,7 @@ final class CaptureCanvasControls {
         positionToolbar()
     }
 
-    private func makeModeDock() -> NSVisualEffectView {
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.blendingMode = .withinWindow
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 15
-        background.layer?.masksToBounds = true
-
+    private func makeModeDock() -> NSView {
         let content = NSHostingView(rootView: CaptureModeDock(
             state: modeDockState,
             onAction: { [weak self] action in self?.onModeAction(action) },
@@ -151,7 +131,28 @@ final class CaptureCanvasControls {
             onSizeChanged: { [weak self] size in self?.resizeModeDock(to: size) }
         ))
         let size = content.fittingSize
-        background.setFrameSize(size)
+        return makeControlContainer(content: content, cornerRadius: 15, size: size)
+    }
+
+    private func makeControlContainer(content: NSView, cornerRadius: CGFloat, size: CGSize) -> NSView {
+        if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
+            // Native AppKit NSGlassEffectView (.regular) provides optical refraction + automatic legibility frost.
+            let glass = NSGlassEffectView(frame: CGRect(origin: .zero, size: size))
+            glass.cornerRadius = cornerRadius
+            glass.style = .regular
+            glass.tintColor = AirTheme.appKitGlassTint()
+            content.frame = CGRect(origin: .zero, size: size)
+            content.autoresizingMask = [.width, .height]
+            glass.contentView = content
+            return glass
+        }
+        let background = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
+        background.material = .popover
+        background.blendingMode = .withinWindow
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = cornerRadius
+        background.layer?.masksToBounds = true
         content.frame = CGRect(origin: .zero, size: size)
         content.autoresizingMask = [.width, .height]
         background.addSubview(content)

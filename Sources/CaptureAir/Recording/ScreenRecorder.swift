@@ -34,6 +34,7 @@ final class ScreenRecorder {
     private var clickEvents: [RecordedClickEvent] = []
     private var accumulatedDuration: Double = 0
     private var segmentResumeDate: Date?
+    private var captureStartedAt: Date?
     private var markers: [StepMarker] = []
     private var isStopped = false
     private var micStreamOutputAttached = false
@@ -244,7 +245,9 @@ final class ScreenRecorder {
             throw CancellationError()
         }
 
-        segmentResumeDate = Date()
+        let startedAt = Date()
+        captureStartedAt = startedAt
+        segmentResumeDate = startedAt
         hudState.phase = options.format == .gif
             ? L10n.t("录制 GIF 中（上限 20s）", "Recording GIF (20s max)")
             : L10n.t("录制中", "Recording")
@@ -444,12 +447,13 @@ final class ScreenRecorder {
 
     func stopAndDeliver() {
         guard !isStopped, !hudState.isFinalizing else { return }
+        let endedAt = Date()
         isStopped = true
         hudState.isFinalizing = true
         hudState.statusNote = nil
         hudState.phase = L10n.t("正在封装成品…", "Finalizing…")
         if let start = segmentResumeDate {
-            accumulatedDuration += Date().timeIntervalSince(start)
+            accumulatedDuration += endedAt.timeIntervalSince(start)
             segmentResumeDate = nil
         }
         teardownActiveMonitors()
@@ -474,17 +478,19 @@ final class ScreenRecorder {
                 let media = RecordedMedia(
                     payload: .gif(frames: frames, width: outputWidth, height: outputHeight),
                     sourceAppName: sourceAppName,
-                    thumbnail: thumb ?? frames.first?.loadImage(maxPixelSize: 360)
+                    thumbnail: thumb ?? frames.first?.loadImage(maxPixelSize: 360),
+                    capturedAt: captureStartedAt,
+                    captureEndedAt: endedAt
                 )
                 onFinished?(media)
             } else {
                 let result = await sink.collectMP4Segments()
-                await deliverMP4(segments: result.urls, failure: result.failure, thumbnail: thumb)
+                await deliverMP4(segments: result.urls, failure: result.failure, thumbnail: thumb, endedAt: endedAt)
             }
         }
     }
 
-    private func deliverMP4(segments: [URL], failure: String?, thumbnail: CGImage?) async {
+    private func deliverMP4(segments: [URL], failure: String?, thumbnail: CGImage?, endedAt: Date) async {
         guard !segments.isEmpty else {
             sink.cleanup()
             let reason = failure ?? L10n.t("没有写入可播放的片段。", "No playable segments were written.")
@@ -515,7 +521,10 @@ final class ScreenRecorder {
                         markers: failure == nil ? markers : [], clickEvents: failure == nil ? clickEvents : []
                     ),
                     sourceAppName: sourceAppName,
-                    thumbnail: failure == nil ? thumbnail : nil
+                    thumbnail: failure == nil ? thumbnail : nil,
+                    isPartialRecovery: failure != nil,
+                    capturedAt: captureStartedAt,
+                    captureEndedAt: endedAt
                 ))
                 return
             } catch {

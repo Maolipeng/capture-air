@@ -1,5 +1,6 @@
 import AppKit
 import CaptureAirCore
+import EvidenceCore
 
 @MainActor
 final class CaptureLibraryPanels {
@@ -7,6 +8,7 @@ final class CaptureLibraryPanels {
     private let floating: ClipboardFloatingController
     private let monitor: ClipboardMonitor
     private let preferences: AppPreferences
+    private let feedback: CaptureFeedback
 
     init(
         store: LibraryStore, monitor: ClipboardMonitor, preferences: AppPreferences,
@@ -16,6 +18,7 @@ final class CaptureLibraryPanels {
     ) {
         self.monitor = monitor
         self.preferences = preferences
+        self.feedback = feedback
 
         let viewModel = LibraryViewModel(store: store, preferences: preferences, clipboardMonitor: monitor)
         let window = LibraryWindowController(viewModel: viewModel)
@@ -85,6 +88,68 @@ final class CaptureLibraryPanels {
     func open(tab: LibraryTab?) { window.present(tab: tab) }
     func reloadLibraryIfVisible() { window.reloadIfVisible() }
     func toggleFloatingClipboard() { floating.toggle() }
+
+    func archiveEvidenceFile(
+        url: URL, displayName: String?, source: EvidenceSourceKind, sourceApp: String?,
+        capturedAt: Date? = nil, captureEndedAt: Date? = nil
+    ) {
+        let input = EvidenceInput(
+            url: url, displayName: displayName, source: source, sourceApp: sourceApp,
+            capturedAt: capturedAt, captureEndedAt: captureEndedAt
+        )
+        if window.viewModel.evidence.archiveInputs([input]) {
+            open(tab: .evidence)
+        } else {
+            feedback.showToast(L10n.t("存证正在处理其他任务，请稍后再试。", "Evidence is busy with another task. Try again shortly."))
+        }
+    }
+
+    func archiveEvidenceImage(
+        _ image: CGImage, title: String, source: EvidenceSourceKind, sourceApp: String?, capturedAt: Date? = nil
+    ) {
+        if window.viewModel.evidence.archiveImage(
+            image, title: title, source: source, sourceApp: sourceApp, capturedAt: capturedAt
+        ) {
+            open(tab: .evidence)
+        } else {
+            feedback.showToast(L10n.t("存证正在处理其他任务，请稍后再试。", "Evidence is busy with another task. Try again shortly."))
+        }
+    }
+
+    func cancelEvidenceTasksOnTerminate() {
+        window.viewModel.evidence.cancelBackgroundTasksOnTerminate()
+    }
+
+    func archiveOriginalScreenshot(_ document: ImageDocument, at capturedAt: Date?, feedback: CaptureFeedback) {
+        let evidence = window.viewModel.evidence
+        guard evidence.automaticTimestampEnabled, document.canExportUneditedOriginal,
+              let original = try? document.renderUneditedCapture() else { return }
+        let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: document.sourceAppName)
+        evidence.archiveAutomatically(.screenshot(original), title: title, sourceApp: document.sourceAppName, capturedAt: capturedAt) {
+            [weak feedback] message in feedback?.showToast(message)
+        }
+    }
+
+    func archiveOriginalRecording(_ media: RecordedMedia, feedback: CaptureFeedback) {
+        let evidence = window.viewModel.evidence
+        guard evidence.automaticTimestampEnabled, !media.isPartialRecovery else { return }
+        let capture: EvidenceLibraryModel.OriginalCapture
+        switch media.payload {
+        case .mp4(let url, _, _, _, _, _):
+            capture = .recording(url)
+        case .gif(let frames, let width, let height):
+            capture = .gif(frames, maxLongEdge: max(width, height))
+        }
+        let title = ImageDocument.formatFilename(
+            template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Rec-{date}-{time}"), appName: media.sourceAppName
+        )
+        evidence.archiveAutomatically(
+            capture, title: title, sourceApp: media.sourceAppName,
+            capturedAt: media.capturedAt, endedAt: media.captureEndedAt
+        ) { [weak feedback] message in
+            feedback?.showToast(message)
+        }
+    }
 
     func syncMonitoring() {
         monitor.skipSensitiveTypes = preferences.skipSensitiveClipboard

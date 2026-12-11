@@ -69,7 +69,7 @@ struct ScreenshotDiffSheet: View {
                             .foregroundStyle(AirTheme.glacialBlue)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
-                            .background(.regularMaterial, in: Capsule())
+                            .airGlassSurface(in: Capsule(), variant: .regular, interactive: false, includeBehindWindowBacking: false, shadowRadius: 8, shadowY: 2)
                     )
                     .padding(8)
                     .allowsHitTesting(false)

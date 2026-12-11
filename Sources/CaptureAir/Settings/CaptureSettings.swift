@@ -163,7 +163,7 @@ struct CaptureSettings: View {
             .padding(.bottom, 12)
         }
         .frame(width: 208)
-        .background(.regularMaterial)
+        .airGlassBar(fallback: .regularMaterial)
     }
 
     private var detailPane: some View {

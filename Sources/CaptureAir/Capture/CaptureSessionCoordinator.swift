@@ -11,6 +11,7 @@ final class CaptureSessionCoordinator {
         let startDelayedRegion3s: () -> Void
         let openLibrary: () -> Void
         let showSettings: () -> Void
+        let archiveOriginal: (ImageDocument, Date?) -> Void
     }
 
     private let preferences: AppPreferences
@@ -79,7 +80,9 @@ final class CaptureSessionCoordinator {
             self.actions.finish(false)
             let doc = ImageDocument(
                 sourceImage: image, sourceScale: scale,
-                sourceAppName: appName, sourceAppVersion: appVersion
+                sourceAppName: appName, sourceAppVersion: appVersion,
+                capturedAt: .now,
+                provenance: .stitchedScroll
             )
             let recorded = self.archive.recordCaptureAsset(image, kind: .scrolling, appName: appName)
             self.editor.openEditor(
@@ -110,7 +113,13 @@ final class CaptureSessionCoordinator {
                 self.delivery.handle(
                     output, document: document, scale: scale, in: session, entry: entry,
                     isCurrent: { [weak self] in self?.actions.currentSession() === $0 },
-                    finish: { [weak self] in self?.actions.finish($0) }
+                    finish: { [weak self] restorePreviousApp in
+                        guard let self else { return }
+                        if output.archivesOriginalForEvidence {
+                            self.actions.archiveOriginal(document, document.capturedAt)
+                        }
+                        self.actions.finish(restorePreviousApp)
+                    }
                 )
             },
             onWindow: { [weak self, weak session, weak canvas] target in
@@ -119,7 +128,7 @@ final class CaptureSessionCoordinator {
                     do {
                         let image = try await ScreenCapture.captureWindow(target, includeCursor: snapshot.includesCursor)
                         guard self.actions.currentSession() === session else { return }
-                        canvas.showWindow(image, at: target)
+                        canvas.showWindow(image, at: target, capturedAt: .now)
                     } catch {
                         guard self.actions.currentSession() === session else { return }
                         canvas.windowFailed(L10n.t("该窗口暂时无法截取，请选择其他窗口。", "Couldn't capture this window. Please choose another."))
@@ -266,7 +275,9 @@ final class CaptureSessionCoordinator {
             sourceImage: composed.image,
             sourceScale: composed.scaleFactor,
             sourceAppName: appName,
-            sourceAppVersion: appVersion
+            sourceAppVersion: appVersion,
+            capturedAt: .now,
+            provenance: .crossDisplayStitch
         )
         let copiedToClipboard: Bool
         do {

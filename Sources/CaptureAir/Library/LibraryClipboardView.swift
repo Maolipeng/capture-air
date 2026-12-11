@@ -40,6 +40,7 @@ struct LibraryClipboardView: View {
                     systemImage: "doc.on.clipboard",
                     description: Text(L10n.t("开启后仅本地保存纯文本与图片，默认保留 7 天 / 200 条 / 128 MB。", "Stores plain text and images locally only (default: 7 days / 200 items / 128 MB)."))
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(vm.clipboardItems) { entry in
                     HStack(spacing: 12) {

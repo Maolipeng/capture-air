@@ -100,7 +100,9 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             sourceImage: snapshot.image,
             sourceScale: snapshot.scaleFactor,
             sourceAppName: sourceAppName,
-            sourceAppVersion: sourceAppVersion
+            sourceAppVersion: sourceAppVersion,
+            capturedAt: snapshot.capturedAt,
+            provenance: .uneditedCapture
         )
         self.desktopDocument = desktopDocument
         self.document = desktopDocument
@@ -497,7 +499,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
 
-    func showWindow(_ image: CGImage, at target: WindowTarget) {
+    func showWindow(_ image: CGImage, at target: WindowTarget, capturedAt: Date = .now) {
         guard mode.stage == .loadingWindow else { return }
         let nominal = target.window.frame.size
         guard nominal.width > 0, nominal.height > 0 else {
@@ -519,7 +521,9 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         document = ImageDocument(
             sourceImage: image,
             sourceScale: scale,
-            sourceAppName: target.appName
+            sourceAppName: target.appName,
+            capturedAt: capturedAt,
+            provenance: .uneditedCapture
         )
         selection = rect
         hoveredWindow = nil

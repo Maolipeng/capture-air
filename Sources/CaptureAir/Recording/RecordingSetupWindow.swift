@@ -41,10 +41,10 @@ final class RecordingSetupWindow {
         }
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
-        AirTheme.styleWindow(window, unifiedToolbar: false, level: AirTheme.WindowPriority.popup)
+        AirTheme.styleWindow(window)
         window.center()
         self.window = window
-        AirTheme.presentWindow(window, level: AirTheme.WindowPriority.popup)
+        AirTheme.presentWindow(window)
     }
 
     private func close() {

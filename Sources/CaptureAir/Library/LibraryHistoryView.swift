@@ -34,6 +34,7 @@ struct LibraryHistoryView: View {
                         ? L10n.t("完成复制、保存或置顶截图后将自动出现在这里。", "Screenshots appear here automatically after copying, saving, or pinning.")
                         : L10n.t("启用上方开关后，截图成品将按 30 天 / 1 GB 上限本地留存。", "Turn on Auto-Save above to keep captures locally (up to 30 days / 1 GB)."))
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 224, maximum: 280), spacing: 16)], spacing: 16) {
@@ -194,7 +195,7 @@ private struct HistoryAssetCard: View {
                             overlayIcon("trash", help: L10n.t("删除", "Delete")) { vm.deleteAsset(asset) }
                         }
                         .padding(6)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .airGlassSurface(in: RoundedRectangle(cornerRadius: 8, style: .continuous), variant: .regular, interactive: false, includeBehindWindowBacking: false, shadowRadius: 6, shadowY: 2)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
@@ -257,6 +258,7 @@ private struct HistoryAssetCard: View {
                 }
                 Divider()
             }
+            Button(L10n.t("存证当前文件", "Archive Current File as Evidence")) { vm.archiveAssetAsEvidence(asset) }
             Button(L10n.t("收纳到晾衣架", "Save to Stash")) { vm.stash(asset: asset) }
             Button(L10n.t("删除", "Delete"), role: .destructive) { vm.deleteAsset(asset) }
         }

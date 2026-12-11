@@ -195,11 +195,11 @@ struct ImageEditorInspectorView: View {
                                         .font(.system(size: 11.5, weight: active ? .semibold : .medium))
                                         .lineLimit(1)
                                 }
-                                .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
+                                .foregroundStyle(active ? AirTheme.activePillInk(scheme) : .secondary)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 24)
                                 .background(
-                                    active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                    active ? AirTheme.activePillFill(scheme) : Color.clear,
                                     in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                                 )
                             }

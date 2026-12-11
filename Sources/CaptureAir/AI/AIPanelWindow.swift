@@ -173,12 +173,12 @@ final class AIPanelController {
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.isReleasedWhenClosed = false
             win.setContentSize(NSSize(width: 880, height: 620))
-            AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.popup)
+            AirTheme.styleWindow(win, unifiedToolbar: true)
             win.center()
             window = win
         }
         if let window {
-            AirTheme.presentWindow(window, level: AirTheme.WindowPriority.popup)
+            AirTheme.presentWindow(window)
         }
     }
 }
@@ -238,7 +238,7 @@ private struct AIPanelView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.bar)
+        .airGlassBar(fallback: .bar)
     }
 
     private var sendPreviewColumn: some View {
@@ -317,7 +317,7 @@ private struct AIPanelView: View {
             }
             .padding(14)
         }
-        .background(.regularMaterial)
+        .airGlassBar(fallback: .regularMaterial)
     }
 
     private var responseColumn: some View {

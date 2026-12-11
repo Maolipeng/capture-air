@@ -74,10 +74,7 @@ struct ScrollCaptureToolbar: View {
         }
         .padding(.horizontal, 7)
         .frame(width: size.width, height: size.height)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false)
-        }
+        .airGlassSurface(in: RoundedRectangle(cornerRadius: 11, style: .continuous), variant: .regular, interactive: false, includeBehindWindowBacking: true, shadowRadius: 10, shadowY: 3)
     }
 
     private var previewButton: some View {
@@ -129,10 +126,7 @@ struct ScrollPreviewPanel: View {
         }
         .padding(8)
         .frame(width: size.width, height: size.height)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false)
-        }
+        .airGlassSurface(in: RoundedRectangle(cornerRadius: 11, style: .continuous), variant: .regular, interactive: false, includeBehindWindowBacking: true, shadowRadius: 10, shadowY: 3)
         .onChange(of: showSeam) { _, active in setSeamPreviewEnabled(active) }
         .onChange(of: state.showsPreview) { _, visible in
             if !visible { showSeam = false }

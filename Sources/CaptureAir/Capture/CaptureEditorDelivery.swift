@@ -1,5 +1,6 @@
 import AppKit
 import CaptureAirCore
+import EvidenceCore
 
 @MainActor
 final class CaptureEditorDelivery {
@@ -13,6 +14,7 @@ final class CaptureEditorDelivery {
     private let editorManager = ImageEditorWindowManager()
     private var diffBaseline: DiffBaseline?
     var onPresentQuickOverlay: ((_ image: CGImage, _ document: ImageDocument, _ savedURL: URL?, _ asset: LibraryAsset?, _ kitItem: ProjectKitItem?, _ subtitle: String) -> Void)?
+    var onArchiveEvidenceImage: ((_ image: CGImage, _ title: String, _ source: EvidenceSourceKind, _ sourceApp: String?, _ capturedAt: Date?) -> Void)?
 
     init(
         preferences: AppPreferences, archive: CaptureAssetArchive, pasteboard: CapturePasteboard,
@@ -87,6 +89,11 @@ final class CaptureEditorDelivery {
             },
             onToolColorChanged: { [weak self] tool, color in
                 self?.preferences.setPreferredColor(color, for: tool)
+            },
+            onArchiveEvidence: { [weak self] image, source, appName, capturedAt in
+                guard let self else { return }
+                let title = ImageDocument.formatFilename(template: self.preferences.filenameTemplate, appName: appName)
+                self.onArchiveEvidenceImage?(image, title, source, appName, capturedAt)
             },
             onDidExportImage: { [weak self] img, action in
                 let persisted = persistEditedOutput(img)

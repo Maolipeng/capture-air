@@ -3,6 +3,9 @@ import SwiftUI
 
 struct SuperActionStepParametersView: View {
     let step: SuperActionStepKind
+    var availableShortcuts: [String] = []
+    var isLoadingShortcuts: Bool = false
+    var onRefreshShortcuts: () -> Void = {}
     let onUpdateStep: (SuperActionStepKind) -> Void
 
     @ViewBuilder
@@ -18,6 +21,10 @@ struct SuperActionStepParametersView: View {
             ocrEditor(mode)
         case .openInAI(let presetTitle):
             aiEditor(presetTitle)
+        case .runShortcut(let name, let outputMode, let timeoutSeconds):
+            shortcutEditor(name: name, outputMode: outputMode, timeoutSeconds: timeoutSeconds)
+        case .runShellScript(let shell, let script, let outputMode, let timeoutSeconds):
+            shellScriptEditor(shell: shell, script: script, outputMode: outputMode, timeoutSeconds: timeoutSeconds)
         default:
             EmptyView()
         }
@@ -173,6 +180,167 @@ struct SuperActionStepParametersView: View {
                     .buttonStyle(.bordered)
                 }
             }
+        }
+    }
+
+    private func shortcutEditor(
+        name: String,
+        outputMode: SuperActionExternalOutputMode,
+        timeoutSeconds: Int
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Text(L10n.t("快捷指令", "Shortcut"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .leading)
+                TextField(
+                    L10n.t("输入或从右侧选择本机快捷指令名称", "Enter or pick an installed macOS Shortcut"),
+                    text: Binding(
+                        get: { name },
+                        set: { onUpdateStep(.runShortcut(name: $0, outputMode: outputMode, timeoutSeconds: timeoutSeconds)) }
+                    )
+                )
+                .textFieldStyle(.roundedBorder)
+
+                Menu {
+                    if availableShortcuts.isEmpty {
+                        Text(L10n.t("未检测到快捷指令", "No Shortcuts found"))
+                    } else {
+                        ForEach(availableShortcuts, id: \.self) { item in
+                            Button(item) {
+                                onUpdateStep(.runShortcut(name: item, outputMode: outputMode, timeoutSeconds: timeoutSeconds))
+                            }
+                        }
+                    }
+                } label: {
+                    Label(L10n.t("选择", "Pick"), systemImage: "chevron.down")
+                        .font(.caption)
+                }
+                .fixedSize()
+
+                Button {
+                    onRefreshShortcuts()
+                } label: {
+                    if isLoadingShortcuts {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.caption)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.t("刷新本机 macOS 快捷指令列表", "Refresh installed macOS Shortcuts"))
+            }
+
+            HStack(spacing: 12) {
+                Text(L10n.t("输出模式", "Output"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .leading)
+                Picker(L10n.t("输出模式", "Output"), selection: Binding(
+                    get: { outputMode },
+                    set: { onUpdateStep(.runShortcut(name: name, outputMode: $0, timeoutSeconds: timeoutSeconds)) }
+                )) {
+                    ForEach(SuperActionExternalOutputMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                Spacer(minLength: 4)
+
+                Stepper(
+                    L10n.t("超时 \(timeoutSeconds)s", "Timeout \(timeoutSeconds)s"),
+                    value: Binding(
+                        get: { timeoutSeconds },
+                        set: { onUpdateStep(.runShortcut(name: name, outputMode: outputMode, timeoutSeconds: $0)) }
+                    ),
+                    in: 5...120,
+                    step: 5
+                )
+                .font(.caption)
+                .controlSize(.small)
+            }
+
+            Text(L10n.t(
+                "通过系统 /usr/bin/shortcuts 传入当前图片或文本；选择「接收文本/图片输出」后可将快捷指令的返回值继续传给下一步。",
+                "Runs via /usr/bin/shortcuts with the current image or text. Choose Capture Text/Image to feed the Shortcut's result into the next step."
+            ))
+            .font(AirType.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func shellScriptEditor(
+        shell: SuperActionShellKind,
+        script: String,
+        outputMode: SuperActionExternalOutputMode,
+        timeoutSeconds: Int
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 12) {
+                Text(L10n.t("解释器", "Shell"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 56, alignment: .leading)
+                Picker(L10n.t("解释器", "Shell"), selection: Binding(
+                    get: { shell },
+                    set: { onUpdateStep(.runShellScript(shell: $0, script: script, outputMode: outputMode, timeoutSeconds: timeoutSeconds)) }
+                )) {
+                    ForEach(SuperActionShellKind.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 210)
+
+                Spacer(minLength: 4)
+
+                Stepper(
+                    L10n.t("超时 \(timeoutSeconds)s", "Timeout \(timeoutSeconds)s"),
+                    value: Binding(
+                        get: { timeoutSeconds },
+                        set: { onUpdateStep(.runShellScript(shell: shell, script: script, outputMode: outputMode, timeoutSeconds: $0)) }
+                    ),
+                    in: 5...120,
+                    step: 5
+                )
+                .font(.caption)
+                .controlSize(.small)
+            }
+
+            HStack(spacing: 12) {
+                Text(L10n.t("输出模式", "Output"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 56, alignment: .leading)
+                Picker(L10n.t("输出模式", "Output"), selection: Binding(
+                    get: { outputMode },
+                    set: { onUpdateStep(.runShellScript(shell: shell, script: script, outputMode: $0, timeoutSeconds: timeoutSeconds)) }
+                )) {
+                    ForEach(SuperActionExternalOutputMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            TextEditor(text: Binding(
+                get: { script },
+                set: { onUpdateStep(.runShellScript(shell: shell, script: $0, outputMode: outputMode, timeoutSeconds: timeoutSeconds)) }
+            ))
+            .font(.system(size: 12, design: .monospaced))
+            .scrollContentBackground(.hidden)
+            .padding(6)
+            .frame(minHeight: 84, maxHeight: 140)
+            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
+
+            Text(L10n.t(
+                "环境变量：$CAPTURE_AIR_IMAGE_PATH（图片）、$CAPTURE_AIR_TEXT_PATH（文本/stdin）、$CAPTURE_AIR_OUTPUT_PATH（输出文件）、$CAPTURE_AIR_SOURCE_APP（来源应用）。接收文本时读取 stdout 或输出文件。",
+                "Env vars: $CAPTURE_AIR_IMAGE_PATH, $CAPTURE_AIR_TEXT_PATH (also stdin), $CAPTURE_AIR_OUTPUT_PATH, $CAPTURE_AIR_SOURCE_APP. Capture Text reads output file or stdout."
+            ))
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
         }
     }
 

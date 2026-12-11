@@ -1,5 +1,6 @@
 import AppKit
 import CaptureAirCore
+import EvidenceCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -63,6 +64,7 @@ final class ImageEditorModel {
     let getBaseline: () -> DiffBaseline?
     let resolveToolColor: (AnnotationTool) -> AnnotationColor
     let onToolColorChanged: (AnnotationTool, AnnotationColor) -> Void
+    let onArchiveEvidence: (CGImage, EvidenceSourceKind, String?, Date?) -> Void
     private let onDidExportImage: (CGImage, ExportAction) -> Void
 
     init(
@@ -79,6 +81,7 @@ final class ImageEditorModel {
         getBaseline: @escaping () -> DiffBaseline?,
         resolveToolColor: @escaping (AnnotationTool) -> AnnotationColor = { $0.defaultColor },
         onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in },
+        onArchiveEvidence: @escaping (CGImage, EvidenceSourceKind, String?, Date?) -> Void = { _, _, _, _ in },
         onDidExportImage: @escaping (CGImage, ExportAction) -> Void
     ) {
         self.document = document
@@ -94,8 +97,25 @@ final class ImageEditorModel {
         self.getBaseline = getBaseline
         self.resolveToolColor = resolveToolColor
         self.onToolColorChanged = onToolColorChanged
+        self.onArchiveEvidence = onArchiveEvidence
         self.onDidExportImage = onDidExportImage
         self.color = resolveToolColor(.arrow)
+    }
+
+    func archiveOriginalAsEvidence() {
+        guard let raw = try? document.renderUneditedCapture() else {
+            statusMessage = L10n.t("无法提取未编辑原图", "Unable to render unedited original")
+            return
+        }
+        onArchiveEvidence(raw, .uneditedCapture, document.sourceAppName, document.capturedAt)
+    }
+
+    func archiveCurrentImageAsEvidence() {
+        guard let image = try? document.renderComposite(scale: .original2x) else {
+            statusMessage = L10n.t("无法渲染当前图片", "Unable to render current image")
+            return
+        }
+        onArchiveEvidence(image, document.evidenceCompositeSourceKind, document.sourceAppName, document.capturedAt)
     }
 
     func selectTool(_ nextTool: AnnotationTool) {

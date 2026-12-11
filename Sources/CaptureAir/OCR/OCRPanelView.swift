@@ -116,7 +116,7 @@ struct OCRAndTranslateView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.bar)
+        .airGlassBar(fallback: .bar)
     }
 
     private var contentArea: some View {

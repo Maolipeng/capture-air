@@ -263,16 +263,22 @@ struct CaptureModeDock: View {
                         }
                         .padding(.horizontal, 11)
                         .frame(height: 36)
-                        .foregroundStyle(AirTheme.selectedPillInk(scheme))
+                        .foregroundStyle(AirTheme.activePillInk(scheme))
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(AirTheme.selectedPillFill(scheme))
+                                .fill(AirTheme.activePillFill(scheme))
+                                .overlay {
+                                    if AirGlassRuntime.shared.isLiquidGlassActive {
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.85)
+                                    }
+                                }
                                 .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
                         )
                     } else {
                         Image(systemName: "ellipsis.circle")
                             .font(.system(size: 15.5, weight: .medium))
-                            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.90))
+                            .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme))
                             .frame(width: 36, height: 36)
                     }
                 }
@@ -289,9 +295,25 @@ struct CaptureModeDock: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(AirTheme.floatingSurfaceFill(scheme), in: shape)
+        .background {
+            if !AirGlassRuntime.shared.isLiquidGlassActive {
+                shape.fill(AirTheme.floatingSurfaceFill(scheme))
+            }
+        }
         .overlay(
-            shape.strokeBorder(AirTheme.floatingBorder(scheme), lineWidth: 1)
+            shape.strokeBorder(
+                AirGlassRuntime.shared.isLiquidGlassActive
+                    ? AnyShapeStyle(LinearGradient(
+                        colors: [
+                            Color.white.opacity(scheme == .dark ? 0.36 : 0.72),
+                            Color.white.opacity(scheme == .dark ? 0.10 : 0.18)
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                    : AnyShapeStyle(AirTheme.floatingBorder(scheme)),
+                lineWidth: 1
+            )
+            .allowsHitTesting(false)
         )
         .fixedSize()
         .onGeometryChange(for: CGSize.self, of: { $0.size }, action: onSizeChanged)
@@ -304,6 +326,8 @@ struct CaptureModeDock: View {
     private func tabButton(_ tab: QuickCaptureTab) -> some View {
         let isActive = state.activeTab == tab
         let isHovered = hoveredTab == tab
+        let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
+        let pillShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Button {
             withAnimation(AirTheme.quickSpring) {
                 onAction(.tab(tab))
@@ -312,24 +336,42 @@ struct CaptureModeDock: View {
             HStack(spacing: 6) {
                 Image(systemName: tab.icon)
                     .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
-                Text(tab.title)
-                    .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
+                    .frame(width: 18, height: 18)
+                ZStack {
+                    // Reserve semibold width so CJK labels like "长图" never shift or wrap when activated.
+                    Text(tab.title)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .hidden()
+                    Text(tab.title)
+                        .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
-            .foregroundStyle(isActive ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(isHovered ? 1.0 : 0.90))
+            .foregroundStyle(isActive ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: isHovered))
             .padding(.horizontal, 13)
             .frame(height: 36)
             .background {
                 if isActive {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(AirTheme.selectedPillFill(scheme))
+                    pillShape
+                        .fill(AirTheme.activePillFill(scheme))
+                        .overlay {
+                            if useGlass {
+                                pillShape.strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.85)
+                            }
+                        }
                         .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.15), radius: 2, y: 1)
                         .matchedGeometryEffect(id: "ActiveModePill", in: activePillNS)
                 } else if isHovered {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
+                    pillShape
+                        .fill(useGlass
+                            ? Color.white.opacity(scheme == .dark ? 0.16 : 0.36)
+                            : Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(pillShape)
         }
         .buttonStyle(AirPressButtonStyle())
         .onHover { hovering in

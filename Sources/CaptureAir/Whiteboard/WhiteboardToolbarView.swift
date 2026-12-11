@@ -39,10 +39,10 @@ struct WhiteboardToolbarView: View {
                             .padding(.horizontal, 9)
                             .frame(height: 28)
                             .background(
-                                state.isClickThrough ? AirTheme.adaptiveAmber : AirTheme.selectedPillFill(scheme),
+                                state.isClickThrough ? AirTheme.adaptiveAmber : AirTheme.activePillFill(scheme),
                                 in: Capsule()
                             )
-                            .foregroundStyle(state.isClickThrough ? Color.black : AirTheme.selectedPillInk(scheme))
+                            .foregroundStyle(state.isClickThrough ? Color.black : AirTheme.activePillInk(scheme))
                     }
                     .buttonStyle(AirPressButtonStyle())
                     .help(L10n.t("切换绘制与桌面操作（Tab）", "Toggle Draw / Desktop Interaction (Tab)"))
@@ -136,13 +136,13 @@ struct WhiteboardToolbarView: View {
                             .background(
                                 state.isClickThrough
                                     ? AirTheme.adaptiveAmber
-                                    : AirTheme.selectedPillFill(scheme),
+                                    : AirTheme.activePillFill(scheme),
                                 in: Capsule()
                             )
                             .foregroundStyle(
                                 state.isClickThrough
                                     ? Color.black
-                                    : AirTheme.selectedPillInk(scheme)
+                                    : AirTheme.activePillInk(scheme)
                             )
                     }
                     .buttonStyle(AirPressButtonStyle())
@@ -158,7 +158,7 @@ struct WhiteboardToolbarView: View {
                     Button(action: close) {
                         Text(L10n.t("退出", "Exit"))
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(AirTheme.floatingInk(scheme))
+                            .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme))
                             .padding(.horizontal, 11)
                             .frame(height: 30)
                             .background(Color.primary.opacity(scheme == .dark ? 0.14 : 0.08), in: Capsule())

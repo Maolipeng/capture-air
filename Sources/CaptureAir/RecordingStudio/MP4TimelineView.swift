@@ -199,7 +199,7 @@ struct MP4TimelineView: View {
                 .padding(14)
             }
             .frame(width: 300)
-            .background(.regularMaterial)
+            .airGlassBar(fallback: .regularMaterial)
         }
     }
 

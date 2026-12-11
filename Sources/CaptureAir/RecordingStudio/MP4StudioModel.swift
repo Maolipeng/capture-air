@@ -13,10 +13,14 @@ final class MP4StudioModel {
     let height: Int
     let sourceAppName: String?
     let thumbnail: CGImage?
+    let isPartialRecovery: Bool
+    let capturedAt: Date?
+    let captureEndedAt: Date?
     private let playback: MP4Playback
     private let stepPreviews: RecordingStepPreviews
     var player: AVPlayer { playback.player }
     let onSaveToLibrary: (URL, Int, Int, Double, CGImage?, String?) -> Void
+    let onArchiveEvidence: (URL, Bool, String?, Date?, Date?) -> Void
 
     var trimStart: Double = 0
     var trimEnd: Double
@@ -40,7 +44,11 @@ final class MP4StudioModel {
         url: URL, duration: Double, width: Int, height: Int,
         markers: [StepMarker], clickEvents: [RecordedClickEvent],
         sourceAppName: String?, thumbnail: CGImage?,
-        onSaveToLibrary: @escaping (URL, Int, Int, Double, CGImage?, String?) -> Void
+        isPartialRecovery: Bool = false,
+        capturedAt: Date? = nil,
+        captureEndedAt: Date? = nil,
+        onSaveToLibrary: @escaping (URL, Int, Int, Double, CGImage?, String?) -> Void,
+        onArchiveEvidence: @escaping (URL, Bool, String?, Date?, Date?) -> Void = { _, _, _, _, _ in }
     ) {
         self.sourceURL = url
         self.duration = max(0.2, duration)
@@ -51,11 +59,15 @@ final class MP4StudioModel {
         self.clickEvents = clickEvents
         self.sourceAppName = sourceAppName
         self.thumbnail = thumbnail
+        self.isPartialRecovery = isPartialRecovery
+        self.capturedAt = capturedAt
+        self.captureEndedAt = captureEndedAt
         playback = MP4Playback(
             sourceURL: url, duration: self.duration, fallbackSize: CGSize(width: max(2, width), height: max(2, height))
         )
         stepPreviews = RecordingStepPreviews(sourceURL: url)
         self.onSaveToLibrary = onSaveToLibrary
+        self.onArchiveEvidence = onArchiveEvidence
 
         playback.renderOptions = { [weak self] in self?.currentRenderOptions }
         playback.ensurePlaybackObserver()

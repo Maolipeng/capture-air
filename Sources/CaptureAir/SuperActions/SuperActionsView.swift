@@ -17,6 +17,11 @@ struct SuperActionsView: View {
             detailPane
                 .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onAppear {
+            if vm.availableShortcuts.isEmpty {
+                vm.refreshShortcuts()
+            }
+        }
         .onChange(of: vm.selectedWorkflowID) { _, _ in
             vm.expandedStepIndex = nil
             vm.stepResults = []
@@ -106,6 +111,9 @@ struct SuperActionsView: View {
                                     resultStatus: idx < vm.stepResults.count ? vm.stepResults[idx].status : nil,
                                     isExpanded: isExpanded,
                                     isDropTarget: dropTargetStepIndex == idx && draggedStepIndex != idx,
+                                    availableShortcuts: vm.availableShortcuts,
+                                    isLoadingShortcuts: vm.isLoadingShortcuts,
+                                    onRefreshShortcuts: { vm.refreshShortcuts() },
                                     onToggleExpand: {
                                         guard step.isConfigurable else { return }
                                         withAnimation(AirTheme.gentleEase) {
@@ -164,7 +172,7 @@ struct SuperActionsView: View {
                             .foregroundStyle(AirTheme.glacialBlue)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(.regularMaterial, in: Capsule())
+                            .airGlassSurface(in: Capsule(), variant: .regular, interactive: false, includeBehindWindowBacking: false, shadowRadius: 6, shadowY: 2)
                     )
                     .padding(8)
                     .allowsHitTesting(false)
@@ -217,6 +225,20 @@ struct SuperActionsView: View {
                 Section(L10n.t("AI 协作", "AI Assistant")) {
                     Button(L10n.t("发给 AI 预览…", "Send to AI Preview…")) {
                         vm.appendStep(.openInAI(presetTitle: L10n.t("解释图片", "Explain Screenshot")))
+                    }
+                }
+                Section(L10n.t("macOS 自动化（快捷指令 / 脚本）", "macOS Automation (Shortcuts / Scripts)")) {
+                    Button(L10n.t("运行 macOS 快捷指令…", "Run macOS Shortcut…")) {
+                        vm.refreshShortcuts()
+                        vm.appendStep(.runShortcut(name: vm.availableShortcuts.first ?? "", outputMode: .passthrough, timeoutSeconds: 30))
+                    }
+                    Button(L10n.t("运行 Shell 脚本…", "Run Shell Script…")) {
+                        vm.appendStep(.runShellScript(
+                            shell: .zsh,
+                            script: "# $CAPTURE_AIR_IMAGE_PATH / $CAPTURE_AIR_TEXT_PATH / $CAPTURE_AIR_OUTPUT_PATH\n",
+                            outputMode: .passthrough,
+                            timeoutSeconds: 30
+                        ))
                     }
                 }
             } label: {
@@ -277,10 +299,13 @@ struct SuperActionsView: View {
 
             Spacer()
 
-            if vm.stepResults.contains(where: { if case .failed = $0.status { return true }; return false }) {
+            if vm.isRunning {
+                Button(L10n.t("停止", "Stop")) { vm.cancelRun() }
+                    .controlSize(.small)
+            } else if vm.canRetrySelectedRun {
                 Button(L10n.t("幂等重试", "Retry")) { vm.runSelected(retrySameRun: true) }
                     .controlSize(.small)
-                    .disabled(vm.isRunning || vm.activeDocument == nil)
+                    .disabled(vm.activeDocument == nil)
             }
             AirPrimaryCTA(title: L10n.t("立即运行", "Run"), icon: "play.fill", height: 28, compact: true) {
                 vm.runSelected(retrySameRun: false)

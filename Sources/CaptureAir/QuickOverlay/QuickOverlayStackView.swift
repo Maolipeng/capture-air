@@ -22,7 +22,7 @@ struct QuickOverlayStackView: View {
                     HStack(spacing: 6) {
                         Text(L10n.t("最近 \(state.items.count) 张截图", "\(state.items.count) Recent Captures"))
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(AirTheme.floatingInk(scheme))
+                            .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme))
                             .lineLimit(1)
                         Spacer()
                         AirIconButton(
@@ -70,6 +70,7 @@ struct QuickOverlayStackView: View {
                     onPin: { onDismissItem(newest.id); newest.onPin() },
                     onStash: { newest.onStash(); onDismissItem(newest.id) },
                     onOCR: { onDismissItem(newest.id); newest.onOCR() },
+                    onEvidence: { onDismissItem(newest.id); newest.onEvidence() },
                     onCopy: { newest.onCopy(); onDismissItem(newest.id) },
                     onSave: { newest.onSave(); onDismissItem(newest.id) },
                     onClose: { onDismissItem(newest.id) }

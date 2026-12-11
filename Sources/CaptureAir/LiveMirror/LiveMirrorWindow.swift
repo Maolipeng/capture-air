@@ -255,7 +255,7 @@ private struct LiveMirrorView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.regularMaterial)
+            .airGlassBar(fallback: .regularMaterial)
         }
     }
 }

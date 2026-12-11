@@ -212,7 +212,7 @@ private final class PinImageView: NSImageView {
     var onClose: (() -> Void)?
     var onZoom: ((CGFloat) -> Void)?
 
-    private var hoverBar: NSVisualEffectView?
+    private var hoverBar: NSView?
     private var tracking: NSTrackingArea?
 
     init(image: CGImage, logicalSize: CGSize) {
@@ -264,23 +264,10 @@ private final class PinImageView: NSImageView {
     }
 
     private func setupHoverBar() {
-        let bar = NSVisualEffectView()
-        bar.material = .hudWindow
-        bar.blendingMode = .withinWindow
-        bar.state = .active
-        bar.appearance = NSAppearance(named: .darkAqua)
-        bar.wantsLayer = true
-        bar.layer?.cornerRadius = 14
-        bar.layer?.masksToBounds = true
-        bar.layer?.borderWidth = 0.75
-        bar.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
-        bar.alphaValue = 0
-
         let stack = NSStackView()
         stack.orientation = .horizontal
         stack.spacing = 4
         stack.edgeInsets = NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
-        stack.translatesAutoresizingMaskIntoConstraints = false
 
         let specs: [(String, String, Selector)] = [
             ("doc.on.doc", L10n.t("复制图片", "Copy Image"), #selector(handleCopy)),
@@ -306,13 +293,14 @@ private final class PinImageView: NSImageView {
             stack.addArrangedSubview(btn)
         }
 
-        bar.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: bar.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bar.bottomAnchor)
-        ])
+        let bar = AirTheme.makeAppKitFloatingContainer(
+            content: stack,
+            cornerRadius: 14,
+            material: .hudWindow,
+            blendingMode: .withinWindow,
+            appearance: NSAppearance(named: .darkAqua)
+        )
+        bar.alphaValue = 0
         addSubview(bar)
         self.hoverBar = bar
     }

@@ -105,12 +105,11 @@ extension AirTheme {
         return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    /// Unified macOS window Z-order hierarchy so Capture Air windows, popups, HUDs,
-    /// and system file/alert dialogs stay cleanly above other apps and never occlude each other.
+    /// Normal workspace windows follow macOS app stacking. Floating tools and
+    /// capture overlays use their own levels so they remain usable over other apps.
     enum WindowPriority {
-        /// Tool / workspace windows (Studio Image Editor, Recording Studio, Library, Super Actions, Pins, Live Mirror).
-        static let workspace = NSWindow.Level.floating
-        /// Instant utility popups (OCR & Translate, AI Assistant, Settings, Recording Setup, Clipboard HUD & Orb).
+        static let workspace = NSWindow.Level.normal
+        /// Floating clipboard panel and orb.
         static let popup = NSWindow.Level.modalPanel
         /// Floating HUDs & drag cards (Quick Overlay, Toast, Countdown, Scroll/Recording controls).
         static let hud = NSWindow.Level.statusBar
@@ -151,8 +150,10 @@ extension AirTheme {
         window.collectionBehavior = behavior
     }
 
-    /// Elevates and focuses a Capture Air window reliably even from a menu-bar (LSUIElement)
-    /// context or global hotkey while another app or full-screen Space is active.
+    /// Brings a window forward when opened from the menu bar or a global shortcut.
+    @MainActor private static weak var pendingWindow: NSWindow?
+    @MainActor private static var presentationDeadline: ContinuousClock.Instant?
+
     @MainActor
     static func presentWindow(
         _ window: NSWindow,
@@ -164,8 +165,35 @@ extension AirTheme {
             window.deminiaturize(nil)
         }
         window.orderFrontRegardless()
+        if NSApp.isActive, RunLoop.current.currentMode != .eventTracking {
+            pendingWindow = nil
+            presentationDeadline = nil
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        pendingWindow = window
+        presentationDeadline = ContinuousClock.now.advanced(by: .seconds(1))
         NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        finishWindowPresentation()
+    }
+
+    @MainActor
+    static func finishWindowPresentation() {
+        // Native menus can still be tracking when their action runs. Set the key
+        // window in the default run-loop mode, once AppKit has activated the app.
+        RunLoop.main.perform(inModes: [.default]) {
+            MainActor.assumeIsolated {
+                guard let deadline = presentationDeadline, ContinuousClock.now < deadline else {
+                    pendingWindow = nil
+                    presentationDeadline = nil
+                    return
+                }
+                guard NSApp.isActive, let window = pendingWindow, window.isVisible, !window.isMiniaturized else { return }
+                pendingWindow = nil
+                presentationDeadline = nil
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
     }
 
     /// Presents an NSSavePanel / NSOpenPanel asynchronously above all normal apps and floating windows.

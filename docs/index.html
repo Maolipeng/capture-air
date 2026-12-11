@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>拾屏 Capture Air — 原生开源 macOS 截图、长图与录屏工具</title>
-  <meta name="description" content="拾屏（Capture Air）是原生开源 macOS 菜单栏工具，支持跨屏截图、16 种标注工具、滚动长截图、录屏与 GIF、本机 OCR 与资料库。">
+  <meta name="description" content="拾屏（Capture Air）是原生开源 macOS 菜单栏工具，支持跨屏截图、滚动长图、录屏、本机 OCR 和原件存证与核验。">
   <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="./icon.png">
@@ -67,7 +67,7 @@
         <div class="hero__head">
           <div class="hero__badge">
             <span class="live-dot" aria-hidden="true"></span>
-            <span><span data-i18n="heroBadgePrefix">macOS 原生开源 · M 系列 DMG </span><strong data-arch-size="arm64">1.76 MiB</strong><span data-i18n="heroBadgeSuffix"> · 支持 M 系列与 Intel</span></span>
+            <span><span data-i18n="heroBadgePrefix">macOS 原生开源 · M 系列 DMG </span><strong data-arch-size="arm64">2.12 MiB</strong><span data-i18n="heroBadgeSuffix"> · 支持 M 系列与 Intel</span></span>
           </div>
 
           <h1 class="hero__title" data-i18n="heroTitle">一个原生工具，搞定 Mac <em>全部</em> 截屏与录屏</h1>
@@ -79,11 +79,11 @@
             <div class="arch-switch" role="group" aria-label="Select Mac Architecture">
               <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="false">
                 <span data-i18n="archArm">Apple Silicon (M 系列)</span>
-                <span class="arch-switch__tag" data-arch-size="arm64">1.76 MiB</span>
+                <span class="arch-switch__tag" data-arch-size="arm64">2.12 MiB</span>
               </button>
               <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="true">
                 <span data-i18n="archUni">通用版 (M + Intel)</span>
-                <span class="arch-switch__tag" data-arch-size="universal">3.46 MiB</span>
+                <span class="arch-switch__tag" data-arch-size="universal">4.30 MiB</span>
               </button>
             </div>
             <p class="arch-detect-hint" data-arch-hint hidden>
@@ -95,14 +95,14 @@
               <a
                 class="btn btn--primary"
                 data-download-dmg
-                href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.dmg"
+                href="https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.dmg"
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                   <polyline points="7 10 12 15 17 10"/>
                   <line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                <span data-download-dmg-label>下载 通用版 DMG（v0.4.5）</span>
+                <span data-download-dmg-label>下载 通用版 DMG（v0.5.0）</span>
               </a>
               <a class="btn" href="https://github.com/Maolipeng/capture-air" target="_blank" rel="noopener" data-i18n="ctaGithub">查看 GitHub 源码</a>
             </div>
@@ -503,6 +503,22 @@
               <li data-i18n="f7L3">历史清理自动保护物料集文件</li>
             </ul>
           </article>
+
+          <article class="feature-card feature-card--wide" id="evidence">
+            <h3 class="feature-card__title"><span data-i18n="evidenceTitle">原件存证与独立核验</span></h3>
+            <p data-i18n="evidenceDesc">在「资料库 → 存证」归档截图、录屏或本地文件。拾屏为原件生成 SHA-256 清单，可按需向配置好的大陆服务或内置国际服务申请 RFC 3161 时间戳。</p>
+            <ul class="feature-card__list">
+              <li data-i18n="evidenceAuto">可选自动签发，归档未经编辑的截图与完整录屏</li>
+              <li data-i18n="evidenceExport">导出原件、签发回执、中文核验说明和证据清单</li>
+              <li data-i18n="evidenceVerify">接收方可用 OpenSSL 独立复核</li>
+            </ul>
+            <p><a href="https://github.com/Maolipeng/capture-air/blob/main/README.zh-CN.md#存证与核验" data-evidence-guide data-i18n="evidenceGuide">查看存证与核验说明 →</a></p>
+          </article>
+
+          <article class="feature-card feature-card--wide">
+            <h3 class="feature-card__title"><span data-i18n="automationTitle">用超级动作串起常用操作</span></h3>
+            <p data-i18n="automationDesc">将裁剪后的图片或识别出的文字交给已配置的 macOS 快捷指令与本地脚本，再把结果传给下一步。重试沿用同一流程和输入的已完成步骤。</p>
+          </article>
         </div>
       </div>
     </section>
@@ -552,7 +568,7 @@
       <div class="container">
         <div class="section-head">
           <h2 data-i18n="specsHeadH2">本地离线优先，快捷键肌肉记忆零负担</h2>
-          <p data-i18n="specsHeadP">全栈 Swift + AppKit / ScreenCaptureKit / Vision 原生编写，无 Electron 内存开销，所有数据只留在你的 Mac 上。</p>
+          <p data-i18n="specsHeadP">截图、录屏和存证原件默认保存在本机。AI 与时间戳服务按需启用。</p>
         </div>
 
         <div class="specs-grid">
@@ -560,14 +576,14 @@
             <h3 data-i18n="specLeftH3">隐私与架构承诺</h3>
             <div class="spec-rows">
               <div class="spec-row">
-                <span class="spec-row__label" data-i18n="sp1L">默认网络请求</span>
-                <span class="spec-row__val" data-i18n="sp1V">0 次（仅主动使用 AI 时发送自选内容）</span>
+                <span class="spec-row__label" data-i18n="sp1L">可选联网服务</span>
+                <span class="spec-row__val" data-i18n="sp1V">AI 发送经确认的内容，直连时间戳发送清单摘要和签发所需字段。</span>
               </div>
               <div class="spec-row">
                 <span class="spec-row__label" data-i18n="sp2L">DMG 下载大小</span>
                 <span class="spec-row__val">
-                  Apple Silicon <span data-arch-size="arm64">1.76 MiB</span> /
-                  <span data-i18n="sp2Universal">通用版</span> <span data-arch-size="universal">3.46 MiB</span>
+                  Apple Silicon <span data-arch-size="arm64">2.12 MiB</span> /
+                  <span data-i18n="sp2Universal">通用版</span> <span data-arch-size="universal">4.30 MiB</span>
                 </span>
               </div>
               <div class="spec-row">
@@ -632,11 +648,11 @@
           <div class="arch-switch" role="group" aria-label="Select Installer Architecture">
             <button class="arch-switch__btn" type="button" data-arch-choice="arm64" aria-pressed="false">
               <span data-i18n="archArm">Apple Silicon (M 系列)</span>
-              <span class="arch-switch__tag" data-arch-size="arm64">1.76 MiB</span>
+              <span class="arch-switch__tag" data-arch-size="arm64">2.12 MiB</span>
             </button>
             <button class="arch-switch__btn" type="button" data-arch-choice="universal" aria-pressed="true">
               <span data-i18n="archUni">通用版 (M + Intel)</span>
-              <span class="arch-switch__tag" data-arch-size="universal">3.46 MiB</span>
+              <span class="arch-switch__tag" data-arch-size="universal">4.30 MiB</span>
             </button>
           </div>
           <p class="arch-detect-hint" data-arch-hint hidden>
@@ -648,12 +664,12 @@
             <a
               class="btn btn--primary"
               data-download-dmg
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.dmg"
-            ><span data-download-dmg-label>下载 通用版 DMG（v0.4.5）</span></a>
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.dmg"
+            ><span data-download-dmg-label>下载 通用版 DMG（v0.5.0）</span></a>
             <a
               class="btn"
               data-download-zip
-              href="https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.zip"
+              href="https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.zip"
               data-i18n="dlZip"
             >下载 ZIP 免挂载版</a>
           </div>
@@ -662,7 +678,9 @@
 
           <div class="download-links">
             <span data-i18n="dlReq">系统要求：macOS 14.0 Sonoma 或更高版本</span>
-            <a href="https://github.com/Maolipeng/capture-air/releases" target="_blank" rel="noopener" data-i18n="dlAll">全部历史版本与校验和 →</a>
+            <a href="https://github.com/Maolipeng/capture-air/releases/tag/v0.5.0" target="_blank" rel="noopener" data-i18n="dlRelease">v0.5.0 版本说明</a>
+            <a href="https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/SHA256SUMS.txt" data-i18n="dlChecksum">SHA-256 校验和</a>
+            <a href="https://github.com/Maolipeng/capture-air/releases" target="_blank" rel="noopener" data-i18n="dlAll">全部历史版本 →</a>
           </div>
         </div>
       </div>
@@ -760,20 +778,20 @@
 
       // Dual-Architecture Download Switcher + Auto Mac Chip Detection + Live Latest Release Hydration
       var state = {
-        version: 'v0.4.5',
+        version: 'v0.5.0',
         arch: 'universal',
         detectedChip: null, // 'arm64' | 'intel' | null
         userSelected: false,
         urls: {
           arm64: {
-            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.dmg',
-            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.zip',
-            size: '1.76 MiB'
+            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.dmg',
+            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.zip',
+            size: '2.12 MiB'
           },
           universal: {
-            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.dmg',
-            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.zip',
-            size: '3.46 MiB'
+            dmg: 'https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.dmg',
+            zip: 'https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.zip',
+            size: '4.30 MiB'
           }
         }
       };

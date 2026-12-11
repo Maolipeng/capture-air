@@ -82,6 +82,13 @@ final class AppPreferences {
         }
     }
 
+    var surfaceStyle: VisualSurfaceStyle {
+        didSet {
+            defaults.set(surfaceStyle.rawValue, forKey: "visualSurfaceStyle")
+            AirGlassRuntime.shared.style = surfaceStyle
+        }
+    }
+
     var appLanguage: AppLanguage {
         didSet {
             L10n.setOverride(appLanguage)
@@ -273,6 +280,9 @@ final class AppPreferences {
             lastSelections = decoded
         }
         appearance = AppearanceMode(rawValue: defaults.string(forKey: "appearanceMode") ?? "") ?? .system
+        let savedSurface = VisualSurfaceStyle(rawValue: defaults.string(forKey: "visualSurfaceStyle") ?? "") ?? .auto
+        surfaceStyle = savedSurface
+        AirGlassRuntime.shared.style = savedSurface
         appLanguage = L10n.currentOverride
         copyScale = ExportScale(rawValue: defaults.string(forKey: "copyScale") ?? "") ?? .original2x
         saveScale = ExportScale(rawValue: defaults.string(forKey: "saveScale") ?? "") ?? .original2x

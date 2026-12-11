@@ -11,6 +11,9 @@ struct SuperActionStepCard: View {
     let resultStatus: SuperActionStepResult.Status?
     let isExpanded: Bool
     let isDropTarget: Bool
+    var availableShortcuts: [String] = []
+    var isLoadingShortcuts: Bool = false
+    var onRefreshShortcuts: () -> Void = {}
     let onToggleExpand: () -> Void
     let onMoveUp: () -> Void
     let onMoveDown: () -> Void
@@ -54,6 +57,16 @@ struct SuperActionStepCard: View {
 
                 if let resultStatus {
                     statusBadge(resultStatus)
+                }
+
+                if step.requiresExternalConfirmation {
+                    Text(L10n.t("外部", "External"))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(AirTheme.adaptiveAmber)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(AirTheme.adaptiveAmber.opacity(0.14), in: Capsule())
+                        .help(L10n.t("此步骤将把内容交由外部应用、快捷指令或本机脚本处理", "This step passes data to an external app, Shortcut, or local script"))
                 }
 
                 Text("\(inputType.title) → \(outputType.title)")
@@ -101,7 +114,13 @@ struct SuperActionStepCard: View {
 
             if isExpanded {
                 Divider().padding(.horizontal, 12)
-                SuperActionStepParametersView(step: step, onUpdateStep: onUpdateStep)
+                SuperActionStepParametersView(
+                    step: step,
+                    availableShortcuts: availableShortcuts,
+                    isLoadingShortcuts: isLoadingShortcuts,
+                    onRefreshShortcuts: onRefreshShortcuts,
+                    onUpdateStep: onUpdateStep
+                )
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
                     .transition(.opacity.combined(with: .move(edge: .top)))

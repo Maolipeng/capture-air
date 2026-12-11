@@ -1,7 +1,7 @@
 (function () {
   var EN = {
     pageTitle: 'Capture Air — Open-Source macOS Screenshot, Scrolling Capture & Recording',
-    pageDesc: 'Capture Air is a native, open-source macOS menu-bar app for cross-display screenshots, 16 annotation tools, scrolling capture, screen recording, GIFs, and on-device OCR.',
+    pageDesc: 'Capture Air is a native, open-source macOS menu-bar app for cross-display screenshots, scrolling capture, screen recording, on-device OCR, and evidence archiving and verification.',
     navShowcase: 'Preview',
     navFeatures: 'Features',
     navScenarios: 'Workflows',
@@ -117,6 +117,14 @@
     f7L1: '4 customizable naming presets',
     f7L2: 'Auto-generated Markdown manifest',
     f7L3: 'Protected from history auto-pruning',
+    evidenceTitle: 'Archive originals and verify them independently',
+    evidenceDesc: 'Open Library → Evidence to archive screenshots, recordings, or local files with a SHA-256 manifest. Request an RFC 3161 timestamp from a configured mainland China service or a built-in international provider.',
+    evidenceAuto: 'Optional automatic timestamping for unedited screenshots and completed recordings',
+    evidenceExport: 'Export originals, timestamp receipts, a Chinese verification guide, and an evidence index',
+    evidenceVerify: 'Recipients can verify the archive independently with OpenSSL',
+    evidenceGuide: 'Read the evidence and verification guide →',
+    automationTitle: 'Chain routine tasks with Super Actions',
+    automationDesc: 'Pass images or recognized text to a configured macOS shortcut or a local script, then use its output in the next step. Retry preserves completed steps for the same workflow and input.',
     scenHeadH2: 'Built for everyday communication, writing, engineering & design',
     scenHeadP: 'Shortens common visual workflows down to two or three muscle-memory keystrokes without breaking focus.',
     s1Num: '01 / Daily Collaboration',
@@ -136,10 +144,10 @@
     s4P: 'Inspect exact 4-way pixel spacing on hover, pick HEX/RGB colors, run 4-mode PNG/PSD visual diffs, draw over any app with the transparent whiteboard, or chain Super Actions.',
     s4Flow: 'Color / Auto-Spacing / PSD Diff / Whiteboard / Super Actions',
     specsHeadH2: 'Local-first privacy & effortless muscle memory',
-    specsHeadP: '100% native Swift 6 + AppKit / ScreenCaptureKit / Vision. Zero telemetry, zero Electron RAM overhead — your data never leaves your Mac.',
+    specsHeadP: 'Screenshots, recordings, and evidence originals stay on your Mac by default. AI and timestamp services are optional.',
     specLeftH3: 'Privacy & Architecture',
-    sp1L: 'Default Network Calls',
-    sp1V: '0 (HTTPS only when you explicitly confirm in AI Panel)',
+    sp1L: 'Optional online services',
+    sp1V: 'AI sends approved content. Direct timestamping sends the manifest hash and required issuance fields.',
     sp2L: 'DMG Download Size',
     sp2Universal: 'Universal',
     sp3L: 'OCR & Translation',
@@ -162,7 +170,9 @@
     dlZip: 'Download ZIP Archive',
     dlPackaging: 'DMGs use LZMA compression. ZIP archives are also available for both architectures.',
     dlReq: 'Requires macOS 14.0 Sonoma or later',
-    dlAll: 'All Releases & SHA-256 Checksums →',
+    dlRelease: 'v0.5.0 release notes',
+    dlChecksum: 'SHA-256 checksums',
+    dlAll: 'All releases →',
     footerText: 'Capture Air (拾屏) · Native Open-Source macOS Visual Suite',
     footerIssues: 'Feedback & Issues'
   };
@@ -232,6 +242,11 @@
 
     var dict = currentLang === 'en' ? EN : zhCache;
     document.title = dict.pageTitle || zhCache.pageTitle;
+    var evidenceGuide = document.querySelector('[data-evidence-guide]');
+    if (evidenceGuide) {
+      evidenceGuide.href = 'https://github.com/Maolipeng/capture-air/blob/main/' +
+        (currentLang === 'en' ? 'README.md#evidence--verification' : 'README.zh-CN.md#存证与核验');
+    }
     var descEl = document.querySelector('meta[name="description"]');
     if (descEl && dict.pageDesc) descEl.setAttribute('content', dict.pageDesc);
 

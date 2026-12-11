@@ -34,7 +34,8 @@ final class QuickOverlayController {
         onStash: @escaping () -> Void,
         onCopy: @escaping () -> Void = {},
         onSave: @escaping () -> Void = {},
-        onOCR: @escaping () -> Void
+        onOCR: @escaping () -> Void,
+        onEvidence: @escaping () -> Void = {}
     ) {
         dismissTask?.cancel()
         isEditingLabel = false
@@ -51,6 +52,7 @@ final class QuickOverlayController {
             onPin: onPin,
             onStash: onStash,
             onOCR: onOCR,
+            onEvidence: onEvidence,
             onCopy: onCopy,
             onSave: onSave
         )

@@ -5,18 +5,18 @@
 </p>
 
 运行在 macOS 菜单栏的**原生、零第三方依赖、本地优先**全能截图与屏幕效率工具。  
-基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，打通从「框选画面」到「非破坏性标注美化、OCR/脱敏、长截图、资料库管理、轻演示录屏、实时镜像与 AI 交付」的完整桌面工作流，完整支持**简体中文与英文双语**（跟随系统并支持应用内切换）。
+基于 Swift 6、SwiftUI、AppKit、ScreenCaptureKit、Vision、AVFoundation 与原生 SQLite3 构建，支持截图标注、本机 OCR、长截图和轻演示录屏。可通过项目物料集整理交付，也可用「存证与核验」保留原件。界面支持简体中文和英文，可跟随系统或在应用内切换。
 
 ## 下载与安装
 
 **需要 macOS 14 Sonoma 或更高版本。** M 系列 Mac 请选择 Apple Silicon 版，Intel Mac 请选择通用版。两个版本也可从[官网下载页](https://maolipeng.github.io/capture-air/#download)获取。
 
-| v0.4.5 | LZMA DMG | ZIP |
+| v0.5.0 | LZMA DMG | ZIP |
 | --- | --- | --- |
-| Apple Silicon（M 系列） | [1.76 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.dmg) | [2.17 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.zip) |
-| 通用版（Apple Silicon + Intel） | [3.46 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.dmg) | [4.44 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.zip) |
+| Apple Silicon（M 系列） | [2.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.dmg) | [2.69 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.zip) |
+| 通用版（Apple Silicon + Intel） | [4.30 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.dmg) | [5.53 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.zip) |
 
-打开 DMG 或解压 ZIP，再将拾屏拖到「应用程序」。[版本说明](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.5) · [SHA-256 校验和](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/SHA256SUMS.txt) · [全部版本](https://github.com/Maolipeng/capture-air/releases)
+打开 DMG 或解压 ZIP，再将拾屏拖到「应用程序」。[版本说明](https://github.com/Maolipeng/capture-air/releases/tag/v0.5.0) · [SHA-256 校验和](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/SHA256SUMS.txt) · [全部版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -42,9 +42,29 @@
 | **研发与验收利器** | 屏幕取色（11×11 像素放大镜 + 方向键微调）、**自动边缘十字激光像素测量**（悬停即刻探测上下左右距最近 UI 边缘间距 + 拖动对角测距 + `⌘C` 复制）、**截图差异对比**（直导 PNG / JPG / PSD 基准图、按基准图尺寸缩放对齐、四模式对比）、**问题反馈包**（隐私精简 Markdown + PNG 文件夹 / ZIP）、复制临时路径与 Markdown 引用 |
 | **轻演示录屏与步骤稿** | 支持区域 / 全屏 / **单窗口纯净隔离录屏（MP4 & GIF，弹窗通知不入镜）**、**摄像头圆形/圆角画中画悬浮球（录中随时开关拖拽）**、**快捷键按帽浮窗（仅组合键与功能键，密码零泄露）**、录屏期间自动隐藏桌面图标（崩溃安全自动恢复）、系统声音 + 麦克风双音轨混音、录屏片段异常部分恢复与重试保底、60fps 鼠标轨迹与点击波纹；**MP4 轻量后期支持实时 GPU 预览的「点击自动推拉放大（可逐点开关/删除/手动加点/九宫格调焦点）」「渐变画布圆角美化」「中段挖剪（预览自动跳过）」与首尾无损裁剪**、`⌘C` 一键复制视频，以及 `⌥⇧M` 生成 **Markdown 图文步骤稿** |
 | **非破坏性资料库与物料集** | **非破坏性历史复改标注**（历史截图保留原始底图与矢量标注/美化状态，随时重新打开修改或删除标注），事务级安全清理保护晾衣架与物料集文件；**右下角多卡堆叠快捷浮窗（最多 4 张独立拖拽发送 + 点选主卡 `⌘C`/`⌘S`/`⌘E`/`⌘W` 快捷操作 + 批量收纳晾衣架 + 物料集行内备注）**；**项目物料集（Material Kit）**全链路自动归集与规范打包导出；多张 Retina 1:1 置顶贴图（`⌥⇧P`、`Ghost Mode`）、**`⌥⇧V` 剪贴板悬浮窗**（自动过滤敏感标记与 API Key/JWT/私钥）、SQLite 全文检索资料库、晾衣架与 **2–4 图对比拼图** |
-| **演示、双语与自动化** | **`⌥⇧D` 全局一键呼出/切换**全屏透明**演示画板**、**实时区域/窗口画中画镜像**、钥匙串加密与发送前预览确认的 **AI 助手面板**、幂等防重的**超级动作编排**、macOS **快捷指令（App Intents）**，以及**简体中文 / English 双语界面** |
+| **存证与核验** | 为归档原件生成 SHA-256 清单，可按需申请 RFC 3161 时间戳，并导出供接收方独立核验的证据文件夹。 |
+| **演示、双语与自动化** | **`⌥⇧D`** 呼出全屏透明演示画板，支持实时区域或窗口镜像、发送前预览的 AI 助手，以及可执行快捷指令和本地脚本的超级动作。 |
 
 ---
+
+## 存证与核验
+
+从菜单栏打开**「资料库与置顶贴图」→「存证与核验…」**，可归档截图、录屏或其他本地文件。拾屏保存文件副本并将每个文件的 SHA-256 摘要写入清单。
+
+- 图片编辑器提供独立的原图和编辑图归档入口。拼接图也可单独归档。清单区分归档类型，并在可用时记录来源和设备采集时间。
+- **「时间戳 → 中国大陆」**可配置机构提供的 RFC 3161 接口，也可导出 `manifest.json`，在[联合信任平台](https://ipr.tsa.cn/)通过「文件/数据认证 → 保密认证」签发，再导入绑定这份清单的 DER 格式 `.tsa` 回执和独立取得的信任锚。官网签发通常没有拾屏生成的 `.tsq`。接口直连需使用机构提供的地址、证书和所需凭据。
+- **「配置联合信任直连…」**预填联合信任公布的 PDF 时间戳地址和 HTTP Basic 认证。使用已开通证据清单签发的凭据和根证书，或填写联合信任提供的专用 HTTPS 地址。保存后可在「时间戳 → 中国大陆」里直接选联合信任，密码保存在 macOS 钥匙串。 [联合信任 API 接入说明](https://www.tsa.cn/hangye/235.html)
+- **「时间戳 → 国际」**可向 Sectigo、DFN-PKI、FreeTSA 或已配置的国际 RFC 3161 服务请求。直连经确认后发送清单摘要、协议字段及所配置的服务凭据，服务可看到请求 IP。文件、文件名和清单留在本机。
+- **「时间戳 → 导出签发请求…」**导出原始清单和 RFC 3161 请求，可交由自行选择的机构签发。用**「关联外部时间戳…」**导入 DER 响应或令牌、机构独立发布的信任锚，以及可选的原请求。签发响应必须绑定这份清单。没有原请求时会明确显示随机数核验的限制。
+- 同一份归档可关联多家机构对同一清单签发的时间戳。继续用「时间戳」菜单请求或关联即可。导出的证据包保留各份签发材料，并逐份列出核验结果。
+- **「存证 → 自动签发」**默认关闭。选择服务后，拾屏会在原始截图交付或完整的 MP4、GIF 录屏结束后先归档，再后台申请时间戳。清单会记录采集时的应用来源及本机采集时间，录屏另记结束时间。原件包含标注及遮盖前的内容，留在本机。签发失败时，可从存证列表对已归档的原件重试。右键记录可删除本机归档。
+- **「导出文件夹…」**附带大陆证据清单 `CN-evidence-index.txt` 和机器可读核验记录 `verification.json`。填写的案件名称、证据编号和来源说明单独保存在 `annotations.json`，并在导出时写入证据清单。接收方可用**「核验外部文件夹…」**重算摘要，必要时自行从签发机构取得信任锚。
+- **`中文核验说明.txt`**为每份时间戳列出签名证书上的机构、UTC 签发时间和对应回执，并提供用 OpenSSL 独立复核证据包的命令。
+- 有效时间戳表明匹配的文件字节最迟在签发时已经存在。核验记录区分签名、信任锚、原请求匹配、撤销状态和服务资质。大陆的 [GB/T 20520-2025](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=9206A63926979D3FF92DFB70EBA72023) 和欧盟 [eIDAS 第 41–42 条](https://eur-lex.europa.eu/eli/reg/2014/910/2024-05-20) 涉及签发服务的条件。需要资质证明时，按服务及签发日期核对权威信息。
+
+## 超级动作
+
+在图片编辑器打开「超级动作」，可将内置处理、已配置的 macOS 快捷指令和本地 Bash、Zsh 或 Python 脚本串成流程。运行前可设置输入、输出与超时。同一流程和输入失败重试时会保留已完成步骤。置顶、晾衣架和 AI 预览需要在拾屏的超级动作窗口执行。
 
 ## 系统要求与权限
 
@@ -53,11 +73,12 @@
   * **macOS 14+**：全部截图、标注、编辑器、长截图、OCR、二维码、智能遮盖、资料库、MP4/GIF 录屏、系统音频、摄像头画中画、点击自动运镜、演示画板、实时镜像、AI 面板与超级动作
   * **macOS 15+**：本机离线翻译（`TranslationSession`）、ScreenCaptureKit 原生麦克风音轨
   * **macOS 15.4+**：剪贴板系统访问策略检测（`NSPasteboard.accessBehavior`）
+  * **macOS 26+**：支持的工具栏与浮窗可启用液态玻璃。可在「界面材质」切换自动、经典磨砂或液态玻璃。
 * **权限说明（全部按需申请，本地处理）**：
   * **屏幕录制**：首次截图/录屏/镜像时触发系统授权；可从菜单栏「屏幕录制权限…」快速跳转系统设置。
   * **麦克风与摄像头**：仅在录屏设置中手动打开「麦克风旁白」或「摄像头画中画」时才按需请求授权，停录即刻关闭硬件采集。
   * **辅助功能（可选）**：仅在使用剪贴板悬浮窗「双击直接粘贴到光标处」或自动滚动长图时按需授权；未授权时自动降级，不影响其它全部功能。
-  * **网络访问**：默认零联网；仅在你于 AI 面板核对域名与内容并主动点击「确认发送」后发起 HTTPS 请求。
+  * **网络访问**：默认零联网。确认发送 AI 或第三方时间戳请求，或启用自动签发后，拾屏才发起相应 HTTPS 请求。
 
 ---
 

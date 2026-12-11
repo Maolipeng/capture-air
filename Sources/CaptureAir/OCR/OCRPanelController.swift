@@ -59,13 +59,13 @@ final class OCRPanelController {
             win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             win.isReleasedWhenClosed = false
             win.setContentSize(NSSize(width: 820, height: 550))
-            AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.popup)
+            AirTheme.styleWindow(win, unifiedToolbar: true)
             win.center()
             window = win
         }
         window?.title = title
         if let window {
-            AirTheme.presentWindow(window, level: AirTheme.WindowPriority.popup)
+            AirTheme.presentWindow(window)
         }
     }
 }

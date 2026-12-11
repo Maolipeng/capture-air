@@ -20,6 +20,10 @@ final class CaptureAirDelegate: NSObject, NSApplicationDelegate {
         controller.flushScreenshotArchive()
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        AirTheme.finishWindowPresentation()
+    }
+
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         controller.handleScreenChange()
     }

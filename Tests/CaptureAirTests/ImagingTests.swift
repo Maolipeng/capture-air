@@ -544,4 +544,69 @@ final class ImagingTests: XCTestCase {
         XCTAssertLessThan(rightColor.r, 80)
     }
 
+    func testImageDocumentProvenanceTracksAnnotationsCropsAndBandRemoval() throws {
+        let base = try makeSolidImage(width: 200, height: 200, r: 0.2, g: 0.4, b: 0.8)
+        var doc = ImageDocument(sourceImage: base, sourceScale: 2.0, provenance: .uneditedCapture)
+        XCTAssertTrue(doc.canExportUneditedOriginal)
+        XCTAssertTrue(doc.isUneditedComposite)
+
+        // Adding a non-destructive annotation preserves unedited original while marking composite edited
+        doc.mutate { $0.quarterTurns = 1 }
+        XCTAssertTrue(doc.canExportUneditedOriginal)
+        XCTAssertFalse(doc.isUneditedComposite)
+
+        // Post-capture editor trim marks pixel mutation and disables unedited original claim
+        doc.trimDisplayedImage(to: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8))
+        XCTAssertTrue(doc.hasPixelMutation)
+        XCTAssertFalse(doc.canExportUneditedOriginal)
+        XCTAssertFalse(doc.isUneditedComposite)
+
+        // Undoing trim restores unedited original availability
+        XCTAssertTrue(doc.undo())
+        XCTAssertFalse(doc.hasPixelMutation)
+        XCTAssertTrue(doc.canExportUneditedOriginal)
+
+        // Stitched and unknown documents never claim unedited single capture
+        let stitched = ImageDocument(sourceImage: base, sourceScale: 2.0, provenance: .stitchedScroll)
+        XCTAssertFalse(stitched.canExportUneditedOriginal)
+        let unknown = ImageDocument(sourceImage: base, sourceScale: 2.0)
+        XCTAssertFalse(unknown.canExportUneditedOriginal)
+
+        // capturedAt is preserved through compactedForPersistence()
+        let capturedAt = Date(timeIntervalSince1970: 1_735_689_600)
+        var timedDoc = ImageDocument(sourceImage: base, sourceScale: 2.0, capturedAt: capturedAt, provenance: .uneditedCapture)
+        timedDoc.setCropRect(CGRect(x: 10, y: 10, width: 100, height: 100))
+        let compacted = timedDoc.compactedForPersistence()
+        XCTAssertEqual(compacted.capturedAt, capturedAt)
+        XCTAssertEqual(compacted.provenance, .uneditedCapture)
+    }
+
+    @MainActor
+    func testRenderUneditedCaptureIgnoresAnnotationsAndRejectsAfterPixelMutation() throws {
+        let base = try makeSolidImage(width: 120, height: 120, r: 0.15, g: 0.75, b: 0.25)
+        var doc = ImageDocument(sourceImage: base, sourceScale: 2.0, provenance: .uneditedCapture)
+        // Add a bright red solid redaction covering the entire image + 90 deg rotation + beautify
+        doc.mutate { state in
+            state.layers.append(AnnotationLayer(
+                shape: .solidRedact(CGRect(x: 0, y: 0, width: 120, height: 120)),
+                color: .red
+            ))
+            state.quarterTurns = 1
+            state.beautify.enabled = true
+        }
+        // Composite shows red annotation, whereas renderUneditedCapture returns the pure original green pixels!
+        let composite = try doc.renderComposite(scale: .original2x)
+        let raw = try doc.renderUneditedCapture()
+        XCTAssertEqual(raw.width, 120)
+        XCTAssertEqual(raw.height, 120)
+        let rawPixel = try sampleRGB(in: raw, x: 60, y: 60)
+        XCTAssertGreaterThan(rawPixel.g, 160)
+        XCTAssertLessThan(rawPixel.r, 80)
+        XCTAssertGreaterThan(composite.width, 120) // beautify padding increased composite size
+
+        // After post-capture trim, renderUneditedCapture must refuse
+        doc.trimDisplayedImage(to: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8))
+        XCTAssertThrowsError(try doc.renderUneditedCapture())
+    }
+
 }

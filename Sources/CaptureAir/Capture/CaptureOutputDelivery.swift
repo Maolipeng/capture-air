@@ -1,5 +1,6 @@
 import AppKit
 import CaptureAirCore
+import EvidenceCore
 import UniformTypeIdentifiers
 
 @MainActor
@@ -16,6 +17,8 @@ final class CaptureOutputDelivery {
     private let quickOverlay: QuickOverlayController
     private let recordingStudio = RecordingStudioWindowManager()
     private let screenshotOutput = ScreenshotOutput()
+    var onArchiveEvidenceImage: ((_ image: CGImage, _ title: String, _ source: EvidenceSourceKind, _ sourceApp: String?, _ capturedAt: Date?) -> Void)?
+    var onArchiveEvidenceRecording: ((_ url: URL, _ isPartialRecovery: Bool, _ sourceApp: String?, _ capturedAt: Date?, _ captureEndedAt: Date?) -> Void)?
 
     init(
         preferences: AppPreferences, archive: CaptureAssetArchive, pasteboard: CapturePasteboard,
@@ -313,6 +316,20 @@ final class CaptureOutputDelivery {
                         self?.archive.onArchiveChanged()
                     }
                 }
+            },
+            onEvidence: { [weak self] in
+                guard let self else { return }
+                let source = document.evidenceCompositeSourceKind
+                var archiveImage = image
+                if source == .uneditedCapture {
+                    guard let original = try? document.renderUneditedCapture() else {
+                        self.feedback.showToast(L10n.t("无法提取未编辑原图", "Unable to render unedited original"))
+                        return
+                    }
+                    archiveImage = original
+                }
+                let title = ImageDocument.formatFilename(template: self.preferences.filenameTemplate, appName: document.sourceAppName)
+                self.onArchiveEvidenceImage?(archiveImage, title, source, document.sourceAppName, document.capturedAt)
             }
         )
     }
@@ -360,13 +377,19 @@ final class CaptureOutputDelivery {
 
     func presentRecording(_ media: RecordedMedia) {
         var trackedVideoAssetID = archive.autoCollectRecordedMediaIntoActiveKit(media)
-        recordingStudio.open(media: media) { [weak archive] url, width, height, duration, thumbnail, sourceApp in
-            if let assetID = archive?.saveStudioRecording(
-                sourceURL: url, width: width, height: height, duration: duration, thumbnail: thumbnail,
-                sourceApp: sourceApp, replacingKitAssetID: trackedVideoAssetID
-            ) {
-                trackedVideoAssetID = assetID
+        recordingStudio.open(
+            media: media,
+            onSaveToLibrary: { [weak archive] url, width, height, duration, thumbnail, sourceApp in
+                if let assetID = archive?.saveStudioRecording(
+                    sourceURL: url, width: width, height: height, duration: duration, thumbnail: thumbnail,
+                    sourceApp: sourceApp, replacingKitAssetID: trackedVideoAssetID
+                ) {
+                    trackedVideoAssetID = assetID
+                }
+            },
+            onArchiveEvidence: { [weak self] url, isPartialRecovery, sourceApp, capturedAt, captureEndedAt in
+                self?.onArchiveEvidenceRecording?(url, isPartialRecovery, sourceApp, capturedAt, captureEndedAt)
             }
-        }
+        )
     }
 }

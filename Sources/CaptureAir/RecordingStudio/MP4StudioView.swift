@@ -23,6 +23,24 @@ struct MP4StudioView: View {
                 }
 
                 Button(L10n.t("在拾音中打开", "Open in Shiyin")) { model.openInRecorderApp() }
+                Button {
+                    model.onArchiveEvidence(
+                        model.sourceURL, model.isPartialRecovery, model.sourceAppName,
+                        model.capturedAt, model.captureEndedAt
+                    )
+                } label: {
+                    Label(
+                        model.isPartialRecovery
+                            ? L10n.t("存证部分恢复录屏", "Archive Recovered Recording")
+                            : L10n.t("存证原始录屏", "Archive Raw Recording"),
+                        systemImage: "checkmark.shield"
+                    )
+                }
+                .help(
+                    model.isPartialRecovery
+                        ? L10n.t("将恢复出的剪辑前 MP4 归档为部分恢复录屏证据", "Archive the recovered pre-edit MP4 as a partial recording")
+                        : L10n.t("将剪辑前的原始 MP4 归档到本地存证", "Archive the raw pre-edit MP4 locally as evidence")
+                )
                 Button(L10n.t("存入资料库", "Save to Library")) { model.saveToLibrary() }
                 Button(L10n.t("导出 MP4…", "Export MP4…")) { model.exportMP4() }
                     .disabled(model.isWorking)
@@ -35,7 +53,7 @@ struct MP4StudioView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(.bar)
+            .airGlassBar(fallback: .bar)
 
             Divider()
 

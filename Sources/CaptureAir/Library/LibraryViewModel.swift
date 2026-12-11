@@ -1,11 +1,12 @@
 import AppKit
 import CaptureAirCore
+import EvidenceCore
 import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
 enum LibraryTab: String, CaseIterable, Identifiable {
-    case projectKits, history, clipboard, stash
+    case projectKits, history, clipboard, stash, evidence
 
     var id: String { rawValue }
 
@@ -15,6 +16,7 @@ enum LibraryTab: String, CaseIterable, Identifiable {
         case .history: L10n.t("截图历史", "History")
         case .clipboard: L10n.t("剪贴板", "Clipboard")
         case .stash: L10n.t("晾衣架", "Stash")
+        case .evidence: L10n.t("存证", "Evidence")
         }
     }
 
@@ -24,6 +26,7 @@ enum LibraryTab: String, CaseIterable, Identifiable {
         case .history: "photo.on.rectangle.angled"
         case .clipboard: "doc.on.clipboard"
         case .stash: "tray.full"
+        case .evidence: "checkmark.shield"
         }
     }
 }
@@ -34,6 +37,7 @@ final class LibraryViewModel {
     let store: LibraryStore
     let preferences: AppPreferences
     let clipboardMonitor: ClipboardMonitor
+    let evidence: EvidenceLibraryModel
 
     var activeTab: LibraryTab = .history
     var searchText = ""
@@ -81,6 +85,7 @@ final class LibraryViewModel {
         self.store = store
         self.preferences = preferences
         self.clipboardMonitor = clipboardMonitor
+        evidence = EvidenceLibraryModel(root: store.rootDirectory.appending(path: "evidence/records", directoryHint: .isDirectory))
     }
 
     func reloadAll() {
@@ -93,9 +98,10 @@ final class LibraryViewModel {
             clipboardItems = (try? store.fetchClipboardEntries(search: searchText)) ?? []
         case .stash:
             stashItems = (try? store.fetchStashEntries()) ?? []
-        case .projectKits:
+        case .projectKits, .evidence:
             break
         }
+        evidence.refreshIfNeeded()
         projectKits = (try? store.fetchProjectKits(includeArchived: true)) ?? []
         if let activeID = preferences.activeProjectKitID, selectedProjectKitID == nil,
            projectKits.contains(where: { $0.id == activeID }) {
@@ -133,7 +139,7 @@ final class LibraryViewModel {
                 }.value
                 guard !Task.isCancelled, let self, self.activeTab == tab else { return }
                 self.clipboardItems = matches
-            case .projectKits, .stash:
+            case .projectKits, .stash, .evidence:
                 break
             }
         }
@@ -272,6 +278,67 @@ final class LibraryViewModel {
         guard let from = selectedKitItems.firstIndex(where: { $0.id == draggedID }),
               let to = selectedKitItems.firstIndex(where: { $0.id == targetID }) else { return }
         moveProjectKitItem(in: kitID, from: from, to: to)
+    }
+
+    func archiveAssetAsEvidence(_ asset: LibraryAsset) {
+        let url = store.assetURL(for: asset)
+        let ext = url.pathExtension
+        let cleanTitle = asset.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName: String
+        if cleanTitle.isEmpty {
+            displayName = url.lastPathComponent
+        } else if !ext.isEmpty && !cleanTitle.lowercased().hasSuffix(".\(ext.lowercased())") {
+            displayName = "\(cleanTitle).\(ext)"
+        } else {
+            displayName = cleanTitle
+        }
+        // Historical library items cannot guarantee unedited origin; record honestly as importedFile.
+        let input = EvidenceInput(url: url, displayName: displayName, source: .importedFile, sourceApp: asset.sourceApp)
+        if evidence.archiveInputs([input]) {
+            activeTab = .evidence
+        } else {
+            statusMessage = L10n.t("存证正在处理其他任务，请稍后再试。", "Evidence is busy with another task. Try again shortly.")
+        }
+    }
+
+    func archiveProjectKitAsEvidence(_ kit: ProjectKit) {
+        let items = selectedKitItems
+        guard !items.isEmpty else { return }
+        let fm = FileManager.default
+        var inputs: [EvidenceInput] = []
+        var noteLines: [String] = []
+        for (index, item) in items.enumerated() {
+            let url = store.assetURL(for: item.asset)
+            guard fm.fileExists(atPath: url.path) else { continue }
+            let position = index + 1
+            let displayName = ProjectKitExporter.formatFilename(kit: kit, item: item, position: position)
+            inputs.append(EvidenceInput(
+                url: url,
+                displayName: displayName,
+                source: .importedFile,
+                sourceApp: item.asset.sourceApp
+            ))
+            let label = item.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            let note = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !label.isEmpty || !note.isEmpty {
+                let desc = [label.isEmpty ? nil : label, note.isEmpty ? nil : note].compactMap { $0 }.joined(separator: " — ")
+                noteLines.append("\(String(format: "%02d", position)). \(desc)")
+            }
+        }
+        guard !inputs.isEmpty else {
+            statusMessage = L10n.t("当前物料集中没有可归档的文件。", "No files available to archive in this kit.")
+            return
+        }
+        let annotations = EvidenceAnnotations(
+            caseName: kit.name,
+            category: L10n.t("项目物料集批量存证", "Project Kit Batch Archive"),
+            notes: noteLines.joined(separator: "\n")
+        )
+        if evidence.archiveInputs(inputs, annotations: annotations) {
+            activeTab = .evidence
+        } else {
+            statusMessage = L10n.t("存证正在处理其他任务，请稍后再试。", "Evidence is busy with another task. Try again shortly.")
+        }
     }
 
     func removeProjectKitItem(_ itemID: UUID, from kitID: UUID) {

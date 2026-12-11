@@ -44,7 +44,7 @@ struct ImageEditorView: View {
                     ImageEditorInspectorView(model: model)
                         .disabled(model.isCropping)
                         .frame(width: 296)
-                        .background(.regularMaterial)
+                        .airGlassBar(fallback: .regularMaterial)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }

@@ -5,18 +5,18 @@
 </p>
 
 A **native, zero-dependency, local-first** macOS menu-bar visual productivity suite built with Swift 6, SwiftUI, AppKit, ScreenCaptureKit, Vision, AVFoundation, and SQLite3.  
-Capture across displays, annotate with 16 non-destructive tools, stitch scrolling screenshots, run on-device OCR and translation, record demos with webcam PiP and click auto-zoom, and organize your work in Project Material Kits.
+Capture across displays, annotate with 16 non-destructive tools, stitch scrolling screenshots, run on-device OCR and translation, and record demos with webcam PiP and click auto-zoom. Organize deliveries in Project Material Kits and preserve original files in Evidence & Verification.
 
 ## Download & Install
 
 **macOS 14 Sonoma or later.** Choose Apple Silicon for M-series Macs or Universal for Intel Macs. Both architectures are available on the [official download page](https://maolipeng.github.io/capture-air/#download).
 
-| v0.4.5 | LZMA DMG | ZIP |
+| v0.5.0 | LZMA DMG | ZIP |
 | --- | --- | --- |
-| Apple Silicon (M-series) | [1.76 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.dmg) | [2.17 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-arm64.zip) |
-| Universal (Apple Silicon + Intel) | [3.46 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.dmg) | [4.44 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/CaptureAir-v0.4.5-universal.zip) |
+| Apple Silicon (M-series) | [2.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.dmg) | [2.69 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.zip) |
+| Universal (Apple Silicon + Intel) | [4.30 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.dmg) | [5.53 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.zip) |
 
-Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.4.5) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.4.5/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
+Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.5.0) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -42,9 +42,30 @@ Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Relea
 | **Light-Demo Screen Recorder & GIF** | Area, Full-Screen, and **Single-Window isolated recording (MP4 & GIF — notifications stay out of frame)**; **Circular/Rounded Webcam PiP bubble** (zero export overhead); **privacy-safe Keystroke Overlay** (shortcuts & action keys only, never plain typing/passwords); crash-safe **Auto-Hide Desktop Icons**; System Audio + Microphone (macOS 15+) auto-mixed into a single universal stereo AAC track; partial MP4 segment recovery & retry fallback; 60fps cursor trail & click ripples; **MP4 Studio with live GPU preview for Click Auto-Zoom (per-click toggle/focus/scale editing), Gradient Beautify, Mid-Clip Cuts, lossless trim, `⌘C` copy, and `⌥⇧M` Markdown Step Guides**. |
 | **On-Device OCR, Smart Redaction & Offline Translate** | Single-pass Apple Vision OCR + QR/Barcode detection; **`⌥⇧O` Silent OCR straight to clipboard**, **Code Indentation**, **Markdown & TSV tables**; substring-level **Smart Redaction** for emails, phones, API keys, and JWTs; macOS 15+ **on-device `TranslationSession`** with auto-detection and multi-line layout preservation. |
 | **Precision Dev & QA Utilities** | 11×11 Loupe Color Picker (HEX/RGB + arrow nudge), **Shottr-style Auto-Spacing Crosshair Pixel Measurement** (hover to measure 4-way distance to nearest UI edges + drag diagonal ruler + `⌘C` copy), **Visual Diff (import PNG/JPG/PSD baselines, 4 compare modes, 1x/2x scale alignment)**, and **Bug Feedback Bundles**. |
-| **Whiteboard, Live Mirror, AI & Automation** | **`⌥⇧D` Full-Screen Transparent Whiteboard** (pen/arrow/highlighter/fading laser + click-through toggle), **Live Area/Window PiP Mirror**, Keychain-backed **AI Assistant** with mandatory pre-send privacy preview, idempotent **Super Actions** workflow builder, **macOS Shortcuts (App Intents)**, and full **English / Simplified Chinese** localization. |
+| **Evidence & Verification** | Archive originals with a SHA-256 manifest, optionally request RFC 3161 timestamps, and export a folder that recipients can verify independently. |
+| **Whiteboard, Live Mirror, AI & Automation** | **`⌥⇧D` Full-Screen Transparent Whiteboard**, **Live Area/Window PiP Mirror**, Keychain-backed **AI Assistant** with pre-send preview, and **Super Actions** with Shortcuts and local script steps. English and Simplified Chinese are available throughout the app. |
 
 ---
+
+## Evidence & Verification
+
+Open **Library & Pins → Evidence & Verification…** to archive files such as screenshots and recordings. Capture Air keeps a local copy and records each file’s SHA-256 hash in a manifest.
+
+- The image editor offers separate archive actions for the unedited original and the edited or stitched output when available. These records describe what was archived and include source and device-reported capture metadata when available.
+- **Timestamp → Mainland China** supports configurable RFC 3161 endpoints and a portal workflow. Export `manifest.json`, select File/Data Certification and Confidential Certification in the [UniTrust portal](https://ipr.tsa.cn/), then import the DER-encoded `.tsa` issued for that manifest with an independently obtained trust anchor. Leave the original request blank if issuance did not use a `.tsq`. Direct access uses the endpoint, certificate, and any credentials supplied by the provider.
+- **Set Up UniTrust…** prefills UniTrust’s PDF timestamp endpoint and HTTP Basic authentication. Use credentials authorized for evidence manifest timestamping and the corresponding root certificate, or enter a dedicated HTTPS endpoint supplied by UniTrust. After saving, request timestamps directly from **Timestamp → Mainland China**. Passwords are stored in macOS Keychain. [UniTrust API onboarding](https://www.tsa.cn/hangye/235.html)
+- **Timestamp → International** offers Sectigo, DFN-PKI, FreeTSA, and configured international RFC 3161 services. After confirmation, direct requests send the manifest hash, protocol fields, and any configured service credentials. The provider can see the request IP. Files, filenames, and the manifest stay on the Mac.
+- **Timestamp → Export Timestamp Request…** saves the immutable manifest and an RFC 3161 request for a provider of your choice. **Attach External Timestamp…** accepts a DER response or token, an independently obtained trust anchor, and the original request if available. With no original request, verification reports that the nonce could not be checked.
+- An archive can carry timestamps from several issuers over the same immutable manifest. Use the Timestamp menu to request or attach another one. The evidence folder preserves each response and reports its verification separately.
+- **Evidence → Auto Timestamp** is off by default. Choose a service to archive unedited screenshots and completed MP4/GIF recordings before requesting a timestamp in the background. The manifest records the source app when known, device capture time, and recording end time. Originals are kept on the Mac, including pixels before annotations or redactions. Failed timestamp requests can be retried from the archive. Right-click an archive to delete it.
+- **Export Folder…** adds a machine-readable `verification.json` report and a Mainland China submission worksheet, `CN-evidence-index.txt`. Recipients can choose **Verify Folder…** and independently select an anchor for an external issuer. The folder carries the original timestamp material.
+- Add case names, evidence numbers, source descriptions, and related notes to the record before export. Capture Air saves these separately in `annotations.json` and uses them to fill the submission worksheet. Changes to these notes leave the timestamped manifest intact.
+- The Chinese verification guide, `中文核验说明.txt`, lists the signing organization, UTC issuance time, and receipt for each timestamp, with OpenSSL commands for independent verification.
+- A valid timestamp establishes that the matching bytes existed by issuance. Verification reports the trust anchor, request match, and limits of offline revocation checking. Service qualification, including under [eIDAS Articles 41–42](https://eur-lex.europa.eu/eli/reg/2014/910/2024-05-20), requires checking the relevant service and its status at issuance.
+
+## Super Actions
+
+From the image editor, run a workflow that chains built-in actions, a configured macOS shortcut, or a local Bash, Zsh, or Python script. Check the step’s input, output, and timeout settings before running it. Retry keeps completed steps for the same workflow and input. Pinning, Stash, and AI preview steps require the Super Actions window.
 
 ## Requirements & Privacy
 
@@ -53,11 +74,12 @@ Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Relea
   * **macOS 14+**: Full capture, annotations, Studio Editor, scrolling capture, Vision OCR, QR, smart redaction, SQLite library, MP4/GIF recording, system audio, webcam PiP, auto-zoom studio, whiteboard, live mirror, AI panel, and Super Actions.
   * **macOS 15+**: On-device offline translation (`TranslationSession`) and native ScreenCaptureKit microphone track.
   * **macOS 15.4+**: System clipboard access behavior detection (`NSPasteboard.accessBehavior`).
+  * **macOS 26+**: Liquid Glass on supported surfaces. Choose **Auto**, **Classic**, or **Liquid Glass** under the app’s surface settings when available.
 * **On-Demand Permissions (100% Local-First)**:
   * **Screen Recording**: Requested on first capture/recording/mirror; quick link in menu bar.
   * **Microphone & Camera**: Requested only when you explicitly turn on narration or webcam PiP; hardware capture stops immediately when recording ends.
   * **Accessibility (Optional)**: Only needed for double-click auto-paste in the Floating Clipboard or Auto-Scroll; gracefully falls back to copy/manual scroll without it.
-  * **Network**: Zero background network requests. External HTTPS calls only occur when you explicitly inspect and confirm sending in the AI panel.
+  * **Network**: Offline by default. HTTPS requests are made after confirming an AI or timestamp request, or when automatic timestamping is enabled.
 
 ---
 

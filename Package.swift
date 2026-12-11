@@ -7,17 +7,23 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "CaptureAirCore", targets: ["CaptureAirCore"]),
+        .library(name: "EvidenceCore", targets: ["EvidenceCore"]),
         .executable(name: "CaptureAir", targets: ["CaptureAir"])
     ],
     targets: [
         .target(name: "CaptureAirCore"),
+        .target(name: "EvidenceCore"),
         .executableTarget(
             name: "CaptureAir",
-            dependencies: ["CaptureAirCore"]
+            dependencies: ["CaptureAirCore", "EvidenceCore"]
         ),
         .testTarget(
             name: "CaptureAirTests",
             dependencies: ["CaptureAirCore"]
+        ),
+        .testTarget(
+            name: "EvidenceCoreTests",
+            dependencies: ["EvidenceCore"]
         )
     ]
 )

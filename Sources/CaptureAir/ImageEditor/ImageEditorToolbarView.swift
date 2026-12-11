@@ -41,7 +41,7 @@ struct ImageEditorToolbarView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(.bar)
+        .airGlassBar(fallback: .bar)
     }
 
     private var topToolbar: some View {
@@ -93,6 +93,30 @@ struct ImageEditorToolbarView: View {
                             Label(L10n.t("从文件导入基准图对比（PNG / PSD）…", "Compare with Baseline File (PNG / PSD)…"), systemImage: "doc.badge.plus")
                         }
                         Button { model.compareWithBaseline() } label: { Label(L10n.t("与基准图对比…", "Compare with Baseline…"), systemImage: "square.split.2x1") }
+                        Divider()
+                        if model.document.canExportUneditedOriginal {
+                            Button { model.archiveOriginalAsEvidence() } label: {
+                                Label(
+                                    model.document.hasNonDestructiveEdits
+                                        ? L10n.t("存证未标注原图…", "Archive Unedited Original…")
+                                        : L10n.t("存证原始截图…", "Archive Original Capture…"),
+                                    systemImage: "checkmark.shield"
+                                )
+                            }
+                        }
+                        if !model.document.isUneditedComposite {
+                            let label: String = switch model.document.evidenceCompositeSourceKind {
+                            case .editedImage:
+                                L10n.t("存证当前编辑图…", "Archive Edited Image…")
+                            case .stitchedImage:
+                                L10n.t("存证拼接图片…", "Archive Stitched Image…")
+                            case .uneditedCapture, .rawRecording, .partialRecoveredRecording, .importedFile:
+                                L10n.t("存证当前图片…", "Archive Current Image…")
+                            }
+                            Button { model.archiveCurrentImageAsEvidence() } label: {
+                                Label(label, systemImage: "checkmark.shield")
+                            }
+                        }
                         Divider()
                         Button { model.showFeedbackSheet = true } label: { Label(L10n.t("生成问题反馈包…", "Create Issue Bundle…"), systemImage: "shippingbox") }
                     } label: {
@@ -152,7 +176,7 @@ struct ImageEditorToolbarView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(.bar)
+            .airGlassBar(fallback: .bar)
 
             Divider().opacity(0.6)
 
@@ -190,10 +214,10 @@ struct ImageEditorToolbarView: View {
                             } label: {
                                 Text(kind.glyph)
                                     .font(.system(size: 12.5, weight: .bold))
-                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
+                                    .foregroundStyle(active ? AirTheme.activePillInk(scheme) : .secondary)
                                     .frame(width: 24, height: 24)
                                     .background(
-                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                                     )
                             }
@@ -236,10 +260,10 @@ struct ImageEditorToolbarView: View {
                             } label: {
                                 Image(systemName: style.symbol)
                                     .font(.system(size: 12, weight: active ? .semibold : .medium))
-                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
+                                    .foregroundStyle(active ? AirTheme.activePillInk(scheme) : .secondary)
                                     .frame(width: 26, height: 24)
                                     .background(
-                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                                     )
                             }
@@ -286,11 +310,11 @@ struct ImageEditorToolbarView: View {
                                 model.selectStroke(preset)
                             } label: {
                                 Circle()
-                                    .fill(active ? AirTheme.selectedPillInk(scheme) : Color.secondary)
+                                    .fill(active ? AirTheme.activePillInk(scheme) : Color.secondary)
                                     .frame(width: preset.dotDiameter, height: preset.dotDiameter)
                                     .frame(width: 30, height: 24)
                                     .background(
-                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                                     )
                             }
@@ -311,10 +335,10 @@ struct ImageEditorToolbarView: View {
                             } label: {
                                 Text(preset.shortCode)
                                     .font(.system(size: 12, weight: active ? .bold : .medium, design: .rounded))
-                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : .secondary)
+                                    .foregroundStyle(active ? AirTheme.activePillInk(scheme) : .secondary)
                                     .frame(width: 30, height: 24)
                                     .background(
-                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                                     )
                             }

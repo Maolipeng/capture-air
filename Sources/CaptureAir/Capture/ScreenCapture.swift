@@ -51,6 +51,7 @@ enum ScreenCapture {
         let topSafeInset: CGFloat
         let includesCursor: Bool
         let image: CGImage
+        let capturedAt: Date
         let windows: [WindowTarget]
         let displayFilter: SCContentFilter
     }
@@ -80,6 +81,7 @@ enum ScreenCapture {
         let ownApps = content.applications.filter { $0.processID == ownPID }
         let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
         let image = try await capture(filter, fallbackSize: screenFrame.size, includeCursor: includeCursor)
+        let capturedAt = Date()
         let targets = includeWindows ? windowTargets(content.windows, displayBounds: displayBounds, ownPID: ownPID) : []
         let scale = max(1, screen.backingScaleFactor)
         let menuBarHeight = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
@@ -93,6 +95,7 @@ enum ScreenCapture {
             topSafeInset: topSafeInset,
             includesCursor: includeCursor,
             image: image,
+            capturedAt: capturedAt,
             windows: targets,
             displayFilter: filter
         )
@@ -103,6 +106,7 @@ enum ScreenCapture {
     }
     private struct ImageBox: @unchecked Sendable {
         let image: CGImage
+        let capturedAt = Date()
     }
 
     /// Captures all connected displays in parallel using a single SCShareableContent lookup.
@@ -161,7 +165,7 @@ enum ScreenCapture {
         guard !entries.isEmpty else { throw CaptureError.displayUnavailable }
 
         // Capture all connected displays truly concurrently using TaskGroup (~50-65% faster on multi-monitor setups).
-        let capturedByIndex: [Int: CGImage] = try await withThrowingTaskGroup(of: (Int, ImageBox).self) { group in
+        let capturedByIndex: [Int: ImageBox] = try await withThrowingTaskGroup(of: (Int, ImageBox).self) { group in
             for entry in entries {
                 let idx = entry.meta.orderIndex
                 let box = FilterBox(filter: entry.filter)
@@ -171,16 +175,16 @@ enum ScreenCapture {
                     return (idx, ImageBox(image: img))
                 }
             }
-            var map: [Int: CGImage] = [:]
+            var map: [Int: ImageBox] = [:]
             map.reserveCapacity(entries.count)
             for try await (idx, imgBox) in group {
-                map[idx] = imgBox.image
+                map[idx] = imgBox
             }
             return map
         }
 
         return entries.compactMap { entry -> Snapshot? in
-            guard let image = capturedByIndex[entry.meta.orderIndex] else { return nil }
+            guard let captured = capturedByIndex[entry.meta.orderIndex] else { return nil }
             return Snapshot(
                 displayID: entry.meta.displayID,
                 displayUUID: entry.meta.displayUUID,
@@ -188,7 +192,8 @@ enum ScreenCapture {
                 screenFrame: entry.meta.screenFrame,
                 topSafeInset: entry.meta.topSafeInset,
                 includesCursor: includeCursor,
-                image: image,
+                image: captured.image,
+                capturedAt: captured.capturedAt,
                 windows: entry.targets,
                 displayFilter: entry.filter
             )

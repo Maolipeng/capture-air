@@ -12,6 +12,16 @@ enum CaptureOutput {
     case runSuperAction
     case copyTempPath
     case copyMarkdown
+
+    /// True for concrete screenshot deliveries; false for ephemeral OCR / AI / Super Action lookups.
+    var archivesOriginalForEvidence: Bool {
+        switch self {
+        case .copy, .quickSave, .saveAs, .pin, .openEditor, .copyTempPath, .copyMarkdown:
+            true
+        case .recognizeText, .sendToAI, .runSuperAction:
+            false
+        }
+    }
 }
 
 enum ToolbarAction {
@@ -76,9 +86,25 @@ struct CaptureToolbar: View {
         .frame(width: 676)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(AirTheme.floatingSurfaceFill(scheme), in: shape)
+        .background {
+            if !AirGlassRuntime.shared.isLiquidGlassActive {
+                shape.fill(AirTheme.floatingSurfaceFill(scheme))
+            }
+        }
         .overlay(
-            shape.strokeBorder(AirTheme.floatingBorder(scheme), lineWidth: 1)
+            shape.strokeBorder(
+                AirGlassRuntime.shared.isLiquidGlassActive
+                    ? AnyShapeStyle(LinearGradient(
+                        colors: [
+                            Color.white.opacity(scheme == .dark ? 0.36 : 0.72),
+                            Color.white.opacity(scheme == .dark ? 0.10 : 0.18)
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                    : AnyShapeStyle(AirTheme.floatingBorder(scheme)),
+                lineWidth: 1
+            )
+            .allowsHitTesting(false)
         )
         .fixedSize()
         .accessibilityElement(children: .contain)
@@ -132,10 +158,10 @@ struct CaptureToolbar: View {
                         } label: {
                             Image(systemName: style.symbol)
                                 .font(.system(size: 12.5, weight: active ? .semibold : .medium))
-                                .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
+                                .foregroundStyle(active ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                                 .frame(width: 28, height: 24)
                                 .background(
-                                    active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                    active ? AirTheme.activePillFill(scheme) : Color.clear,
                                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 )
                         }
@@ -167,10 +193,10 @@ struct CaptureToolbar: View {
                             } label: {
                                 Text(kind.glyph)
                                     .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
+                                    .foregroundStyle(active ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                                     .frame(width: 26, height: 24)
                                     .background(
-                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     )
                             }
@@ -188,11 +214,11 @@ struct CaptureToolbar: View {
                                 perform(.stroke(preset))
                             } label: {
                                 Circle()
-                                    .fill(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
+                                    .fill(active ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                                     .frame(width: preset.dotDiameter, height: preset.dotDiameter)
                                     .frame(width: 26, height: 24)
                                     .background(
-                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     )
                             }
@@ -211,10 +237,10 @@ struct CaptureToolbar: View {
                             } label: {
                                 Text(preset.shortCode)
                                     .font(.system(size: 12, weight: active ? .bold : .medium))
-                                    .foregroundStyle(active ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme).opacity(0.84))
+                                    .foregroundStyle(active ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                                     .frame(width: 26, height: 24)
                                     .background(
-                                        active ? AirTheme.selectedPillFill(scheme) : Color.clear,
+                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
                                         in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     )
                             }
@@ -238,7 +264,7 @@ struct CaptureToolbar: View {
                         .foregroundStyle(AirTheme.glacialBlue)
                     Text(state.tool.quickHint)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.82))
+                        .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 8)
@@ -318,7 +344,7 @@ struct CaptureToolbar: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.system(size: 14.5, weight: .medium))
-                    .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.86))
+                    .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme))
                     .frame(width: 31, height: 31)
                     .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }

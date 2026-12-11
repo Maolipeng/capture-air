@@ -22,6 +22,13 @@ public enum CaptureError: LocalizedError, Sendable {
 /// Core editable image document decoupled from AppKit views.
 /// All coordinates are stored in source-image pixel space (top-left origin).
 public struct ImageDocument: Sendable {
+    public enum Provenance: String, Codable, Equatable, Sendable {
+        case uneditedCapture
+        case stitchedScroll
+        case crossDisplayStitch
+        case unknown
+    }
+
     public struct State: Codable, Equatable, Sendable {
         public var cropRect: CGRect
         public var quarterTurns: Int
@@ -52,12 +59,16 @@ public struct ImageDocument: Sendable {
     public let sourceScale: CGFloat
     public let sourceAppName: String?
     public let sourceAppVersion: String?
+    public let capturedAt: Date?
+    public let provenance: Provenance
+    public private(set) var hasPixelMutation: Bool = false
     public private(set) var state: State
     public private(set) var version: Int = 1
 
     private struct Revision: Sendable {
         let state: State
         let image: CGImage
+        let hasPixelMutation: Bool
     }
 
     private var undoStack: [Revision] = []
@@ -68,6 +79,9 @@ public struct ImageDocument: Sendable {
         sourceScale: CGFloat = 2.0,
         sourceAppName: String? = nil,
         sourceAppVersion: String? = nil,
+        capturedAt: Date? = nil,
+        provenance: Provenance = .unknown,
+        hasPixelMutation: Bool = false,
         cropRect: CGRect? = nil,
         layers: [AnnotationLayer] = []
     ) {
@@ -76,6 +90,9 @@ public struct ImageDocument: Sendable {
         self.sourceScale = max(1, sourceScale)
         self.sourceAppName = sourceAppName
         self.sourceAppVersion = sourceAppVersion
+        self.capturedAt = capturedAt
+        self.provenance = provenance
+        self.hasPixelMutation = hasPixelMutation
         let full = CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height)
         let initialCrop = (cropRect ?? full).intersection(full)
         self.state = State(cropRect: initialCrop.isEmpty ? full : initialCrop, layers: layers)
@@ -87,6 +104,9 @@ public struct ImageDocument: Sendable {
         sourceScale: CGFloat = 2.0,
         sourceAppName: String? = nil,
         sourceAppVersion: String? = nil,
+        capturedAt: Date? = nil,
+        provenance: Provenance = .unknown,
+        hasPixelMutation: Bool = false,
         state: State
     ) {
         self.id = id
@@ -94,11 +114,24 @@ public struct ImageDocument: Sendable {
         self.sourceScale = max(1, sourceScale)
         self.sourceAppName = sourceAppName
         self.sourceAppVersion = sourceAppVersion
+        self.capturedAt = capturedAt
+        self.provenance = provenance
+        self.hasPixelMutation = hasPixelMutation
         let full = CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height)
         var sanitized = state
         let clampedCrop = sanitized.cropRect.intersection(full)
         sanitized.cropRect = clampedCrop.isEmpty ? full : clampedCrop
         self.state = sanitized
+    }
+
+    /// True when the underlying captured pixels have not been altered by crop/band removal.
+    public var canExportUneditedOriginal: Bool {
+        provenance == .uneditedCapture && !hasPixelMutation
+    }
+
+    /// True when the current rendered output has no annotations, beautification, watermark, rotation, or pixel mutation.
+    public var isUneditedComposite: Bool {
+        canExportUneditedOriginal && !hasNonDestructiveEdits
     }
 
     /// True when the document has annotations, redactions, beautify, watermark, retro, or rotation
@@ -129,6 +162,9 @@ public struct ImageDocument: Sendable {
             sourceScale: sourceScale,
             sourceAppName: sourceAppName,
             sourceAppVersion: sourceAppVersion,
+            capturedAt: capturedAt,
+            provenance: provenance,
+            hasPixelMutation: hasPixelMutation,
             state: nextState
         )
     }
@@ -148,13 +184,14 @@ public struct ImageDocument: Sendable {
         applyEdit(next, image: sourceImage)
     }
 
-    mutating func applyEdit(_ next: State, image: CGImage) {
+    mutating func applyEdit(_ next: State, image: CGImage, marksPixelMutation: Bool = false) {
         let changesPixels = image !== sourceImage
-        undoStack.append(Revision(state: state, image: sourceImage))
+        undoStack.append(Revision(state: state, image: sourceImage, hasPixelMutation: hasPixelMutation))
         if undoStack.count > 80 { undoStack.removeFirst() }
         redoStack.removeAll()
         state = next
         sourceImage = image
+        if changesPixels || marksPixelMutation { hasPixelMutation = true }
         version += 1
         if changesPixels { limitRasterUndoMemory() }
     }
@@ -178,9 +215,10 @@ public struct ImageDocument: Sendable {
     @discardableResult
     public mutating func undo() -> Bool {
         guard let previous = undoStack.popLast() else { return false }
-        redoStack.append(Revision(state: state, image: sourceImage))
+        redoStack.append(Revision(state: state, image: sourceImage, hasPixelMutation: hasPixelMutation))
         state = previous.state
         sourceImage = previous.image
+        hasPixelMutation = previous.hasPixelMutation
         version += 1
         return true
     }
@@ -188,9 +226,10 @@ public struct ImageDocument: Sendable {
     @discardableResult
     public mutating func redo() -> Bool {
         guard let next = redoStack.popLast() else { return false }
-        undoStack.append(Revision(state: state, image: sourceImage))
+        undoStack.append(Revision(state: state, image: sourceImage, hasPixelMutation: hasPixelMutation))
         state = next.state
         sourceImage = next.image
+        hasPixelMutation = next.hasPixelMutation
         version += 1
         return true
     }
@@ -241,6 +280,12 @@ public struct ImageDocument: Sendable {
         let maxX = (crop.minX + sourceRect.maxX * crop.width).rounded()
         let minY = (crop.minY + sourceRect.minY * crop.height).rounded()
         let maxY = (crop.minY + sourceRect.maxY * crop.height).rounded()
-        setCropRect(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
+        let target = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        let clamped = target.integral.intersection(fullBounds)
+        guard clamped.width >= 4, clamped.height >= 4 else { return }
+        var next = state
+        next.cropRect = clamped
+        guard next != state else { return }
+        applyEdit(next, image: sourceImage, marksPixelMutation: true)
     }
 }

@@ -8,7 +8,8 @@ final class RecordingStudioWindowManager: NSObject, NSWindowDelegate {
 
     func open(
         media: RecordedMedia,
-        onSaveToLibrary: @escaping (URL, Int, Int, Double, CGImage?, String?) -> Void
+        onSaveToLibrary: @escaping (URL, Int, Int, Double, CGImage?, String?) -> Void,
+        onArchiveEvidence: @escaping (URL, Bool, String?, Date?, Date?) -> Void = { _, _, _, _, _ in }
     ) {
         let id = UUID()
         let win: NSWindow
@@ -18,7 +19,11 @@ final class RecordingStudioWindowManager: NSObject, NSWindowDelegate {
                 url: url, duration: duration, width: width, height: height,
                 markers: markers, clickEvents: clickEvents,
                 sourceAppName: media.sourceAppName, thumbnail: media.thumbnail,
-                onSaveToLibrary: onSaveToLibrary
+                isPartialRecovery: media.isPartialRecovery,
+                capturedAt: media.capturedAt,
+                captureEndedAt: media.captureEndedAt,
+                onSaveToLibrary: onSaveToLibrary,
+                onArchiveEvidence: onArchiveEvidence
             )
             win = NSWindow(contentViewController: NSHostingController(rootView: MP4StudioView(model: model)))
             win.title = L10n.t("\(L10n.appName) · 录屏交付（\(width) × \(height)）", "\(L10n.appName) · Recording Studio (\(width) × \(height))")

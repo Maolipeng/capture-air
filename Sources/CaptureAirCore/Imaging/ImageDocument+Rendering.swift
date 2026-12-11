@@ -35,6 +35,16 @@ extension ImageDocument {
         try renderComposite(scale: .original2x, includeDecorations: false)
     }
 
+    /// Returns the captured pixels for the original selection, before rendering any editor state.
+    public func renderUneditedCapture() throws -> CGImage {
+        let selection = state.cropRect.integral.intersection(fullBounds)
+        guard canExportUneditedOriginal, !selection.isEmpty,
+              let original = sourceImage.cropping(to: selection) else {
+            throw CaptureError.unableToRender
+        }
+        return original
+    }
+
     /// Renders the final image at the requested export scale.
     @MainActor
     public func renderComposite(scale: ExportScale = .original2x, includeDecorations: Bool = true) throws -> CGImage {
