@@ -1,0 +1,278 @@
+import CaptureAirCore
+import SwiftUI
+
+struct CaptureModeMenu: View {
+    let state: CaptureModeDockState
+    let usesGlass: Bool
+    let onAction: (QuickCaptureSwitchAction) -> Void
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var isPresented = false
+    @FocusState private var focusedItem: String?
+
+    var body: some View {
+        Group {
+            if usesGlass, #available(macOS 26.0, *) {
+                Button {
+                    isPresented.toggle()
+                } label: {
+                    triggerLabel
+                        .foregroundStyle(.white)
+                        .contentShape(Capsule())
+                        .glassEffect(.clear.interactive(), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $isPresented, arrowEdge: .top) {
+                    glassMenu
+                }
+            } else {
+                Menu {
+                    ForEach(sections) { section in
+                        if section.id != sections.first?.id { Divider() }
+                        Section(section.title) {
+                            sectionControls(section, presentedAsPopover: false)
+                        }
+                    }
+                } label: {
+                    triggerLabel
+                        .foregroundStyle(state.secondaryLabel == nil
+                            ? AirTheme.floatingInk(scheme) : AirTheme.selectedPillInk(scheme))
+                        .background(state.secondaryLabel == nil ? .clear : AirTheme.selectedPillFill(scheme),
+                                    in: RoundedRectangle(cornerRadius: 10))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+            }
+        }
+        .fixedSize()
+        .accessibilityLabel(state.secondaryLabel ?? L10n.t("更多模式", "More Modes"))
+        .help(L10n.t("更多模式：窗口截图、取色、像素测量、演示画板与设置", "More modes: Window, Color Picker, Ruler, Whiteboard & Settings"))
+    }
+
+    private var triggerLabel: some View {
+        HStack(spacing: 5) {
+            Image(systemName: state.secondaryLabel == nil ? "ellipsis.circle" : "ellipsis")
+                .font(.system(size: 15, weight: .medium))
+            if let title = state.secondaryLabel {
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, state.secondaryLabel == nil ? 0 : 11)
+        .frame(minWidth: 36, minHeight: 36)
+    }
+
+    @available(macOS 26.0, *)
+    private var glassMenu: some View {
+        ScrollViewReader { scroll in
+            ViewThatFits(in: .vertical) {
+                glassMenuSections.fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    glassMenuSections
+                }
+            }
+            .onChange(of: focusedItem) { _, item in
+                if let item { scroll.scrollTo(item) }
+            }
+        }
+        .frame(width: 296)
+        .frame(maxHeight: 600)
+        .onMoveCommand(perform: moveFocus)
+        .onExitCommand { isPresented = false }
+    }
+
+    @available(macOS 26.0, *)
+    private var glassMenuSections: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(sections) { section in
+                if section.id != sections.first?.id {
+                    Divider().padding(.horizontal, 9)
+                }
+                Text(section.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 3)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 1) {
+                    sectionControls(section, presentedAsPopover: true)
+                }
+            }
+        }
+        .padding(9)
+        .controlSize(.small)
+    }
+
+    @ViewBuilder
+    private func sectionControls(_ section: ModeSection, presentedAsPopover: Bool) -> some View {
+        switch section.content {
+        case .actions(let items):
+            ForEach(items) { item in
+                let button = Button {
+                    run(item.action)
+                } label: {
+                    Label(item.title, systemImage: item.symbol)
+                }
+
+                if presentedAsPopover, #available(macOS 26.0, *) {
+                    button
+                        .buttonStyle(GlassModeMenuButtonStyle(isFocused: focusedItem == item.id))
+                        .focusable()
+                        .focused($focusedItem, equals: item.id)
+                        .onKeyPress(.return) {
+                            run(item.action)
+                            return .handled
+                        }
+                } else {
+                    button
+                }
+            }
+        case .selectionOptions:
+            if presentedAsPopover {
+                VStack(alignment: .leading, spacing: 7) {
+                    aspectPicker
+                    snappingToggle.toggleStyle(.switch)
+                }
+                .font(.system(size: 13))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+            } else {
+                aspectPicker
+                snappingToggle
+            }
+        }
+    }
+
+    private func run(_ action: QuickCaptureSwitchAction) {
+        isPresented = false
+        onAction(action)
+    }
+
+    private func moveFocus(_ direction: MoveCommandDirection) {
+        guard direction == .down || direction == .up else { return }
+        let items = sections.flatMap { section -> [ModeItem] in
+            guard case .actions(let actions) = section.content else { return [] }
+            return actions
+        }
+        guard !items.isEmpty else { return }
+
+        if let index = items.firstIndex(where: { $0.id == focusedItem }) {
+            let offset = direction == .down ? 1 : items.count - 1
+            focusedItem = items[(index + offset) % items.count].id
+        } else {
+            focusedItem = (direction == .down ? items.first : items.last)?.id
+        }
+    }
+
+    private var aspectPicker: some View {
+        Picker(L10n.t("选区比例", "Aspect Ratio"), selection: Binding(
+            get: { state.selectionAspect }, set: { onAction(.selectionAspect($0)) }
+        )) {
+            ForEach(CaptureSelectionAspect.allCases, id: \.self) { aspect in
+                Text(aspect.title).tag(aspect)
+            }
+        }
+    }
+
+    private var snappingToggle: some View {
+        Toggle(L10n.t("吸附窗口边缘", "Snap to Window Edges"), isOn: Binding(
+            get: { state.selectionSnapping }, set: { onAction(.selectionSnapping($0)) }
+        ))
+    }
+
+    private var sections: [ModeSection] {
+        let hidden = QuickCaptureTab.allCases.filter { !state.visibleTabs.contains($0) }
+        var groups: [ModeSection] = []
+        if !hidden.isEmpty {
+            groups.append(.init(L10n.t("已折叠的常用模式", "Hidden Modes"), .actions(hidden.map { tab in
+                .init("\(tab.title) (\(tab.shortcutDigit))", tab.icon, .tab(tab))
+            })))
+        }
+        groups += [
+            .init(L10n.t("更多捕捉模式", "More Capture Modes"), .actions([
+                .init(L10n.t("窗口截图", "Capture Window"), "macwindow", .window),
+                .init(L10n.t("全屏截图", "Capture Full Screen"), "rectangle.dashed", .fullScreen),
+                .init(L10n.t("全屏录屏", "Record Full Screen"), "record.circle.fill", .recordFullScreen),
+                .init(L10n.t("录制指定窗口 (MP4)", "Record Window (MP4)"), "macwindow.badge.plus", .recordWindow),
+                .init(L10n.t("录制指定窗口 (GIF)", "Record Window (GIF)"), "photo.on.rectangle.angled", .recordWindowGIF),
+                .init(L10n.t("延时 3 秒 · 区域截图", "3s Delayed Area Capture"), "timer", .delayRegion3s)
+            ])),
+            .init(L10n.t("选区辅助", "Area Selection"), .selectionOptions),
+            .init(L10n.t("测量与工具", "Inspect & Measure"), .actions([
+                .init(L10n.t("屏幕取色", "Color Picker"), "eyedropper", .colorPicker),
+                .init(L10n.t("像素测量", "Pixel Ruler & Spacing"), "ruler", .measure)
+            ])),
+            .init(L10n.t("演示与实时镜像", "Present & Mirror"), .actions([
+                .init(L10n.t("开启演示画板", "Screen Whiteboard"), "scribble.variable", .whiteboard),
+                .init(L10n.t("区域实时镜像", "Live Area Mirror"), "rectangle.on.rectangle", .mirrorRegion),
+                .init(L10n.t("窗口实时镜像", "Live Window Mirror"), "macwindow.on.rectangle", .mirrorWindow)
+            ])),
+            .init(L10n.t("窗口与设置", "Workspace & Settings"), .actions([
+                .init(L10n.t("资料库与历史 (⌘L)", "Library & History (⌘L)"), "tray.full", .openLibrary),
+                .init(L10n.t("切换条与偏好设置…", "Preferences…"), "gearshape", .openSettings)
+            ]))
+        ]
+        return groups
+    }
+}
+
+private struct ModeSection: Identifiable {
+    enum Content {
+        case actions([ModeItem])
+        case selectionOptions
+    }
+
+    let title: String
+    let content: Content
+    var id: String { title }
+
+    init(_ title: String, _ content: Content) {
+        self.title = title
+        self.content = content
+    }
+}
+
+private struct ModeItem: Identifiable {
+    let title: String
+    let symbol: String
+    let action: QuickCaptureSwitchAction
+    var id: String { title }
+
+    init(_ title: String, _ symbol: String, _ action: QuickCaptureSwitchAction) {
+        self.title = title
+        self.symbol = symbol
+        self.action = action
+    }
+}
+
+@available(macOS 26.0, *)
+private struct GlassModeMenuButtonStyle: ButtonStyle {
+    let isFocused: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration, isFocused: isFocused)
+    }
+
+    private struct Row: View {
+        let configuration: Configuration
+        let isFocused: Bool
+
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var isHovered = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 9)
+            let isHighlighted = isHovered || isFocused || configuration.isPressed
+            configuration.label
+                .font(.system(size: 13, weight: isHighlighted ? .medium : .regular))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .padding(.horizontal, 10)
+                .contentShape(shape)
+                .glassEffect(isHighlighted ? .clear.interactive() : .identity, in: shape)
+                .onHover { isHovered = $0 }
+                .animation(reduceMotion ? nil : AirTheme.gentleEase, value: isHighlighted)
+        }
+    }
+}

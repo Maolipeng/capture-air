@@ -182,88 +182,7 @@ struct CaptureModeDock: View {
                 .frame(width: 1, height: 22)
                 .padding(.horizontal, 4)
 
-            Menu {
-                let hiddenPrimary = QuickCaptureTab.allCases.filter { !state.visibleTabs.contains($0) }
-                if !hiddenPrimary.isEmpty {
-                    Section(L10n.t("已折叠的常用模式", "Hidden Modes")) {
-                        ForEach(hiddenPrimary) { tab in
-                            Button { onAction(.tab(tab)) } label: {
-                                Label("\(tab.title) (\(tab.shortcutDigit))", systemImage: tab.icon)
-                            }
-                        }
-                    }
-                    Divider()
-                }
-                Section(L10n.t("更多捕捉模式", "More Capture Modes")) {
-                    Button { onAction(.window) } label: {
-                        Label(L10n.t("窗口截图", "Capture Window"), systemImage: "macwindow")
-                    }
-                    Button { onAction(.fullScreen) } label: {
-                        Label(L10n.t("全屏截图", "Capture Full Screen"), systemImage: "rectangle.dashed")
-                    }
-                    Button { onAction(.recordFullScreen) } label: {
-                        Label(L10n.t("全屏录屏", "Record Full Screen"), systemImage: "record.circle.fill")
-                    }
-                    Button { onAction(.recordWindow) } label: {
-                        Label(L10n.t("录制指定窗口 (MP4)", "Record Window (MP4)"), systemImage: "macwindow.badge.plus")
-                    }
-                    Button { onAction(.recordWindowGIF) } label: {
-                        Label(L10n.t("录制指定窗口 (GIF)", "Record Window (GIF)"), systemImage: "photo.on.rectangle.angled")
-                    }
-                    Button { onAction(.delayRegion3s) } label: {
-                        Label(L10n.t("延时 3 秒 · 区域截图", "3s Delayed Area Capture"), systemImage: "timer")
-                    }
-                }
-                Divider()
-                Section(L10n.t("选区辅助", "Area Selection")) {
-                    Picker(L10n.t("选区比例", "Aspect Ratio"), selection: Binding(
-                        get: { state.selectionAspect }, set: { onAction(.selectionAspect($0)) }
-                    )) {
-                        ForEach(CaptureSelectionAspect.allCases, id: \.self) { aspect in
-                            Text(aspect.title).tag(aspect)
-                        }
-                    }
-                    Toggle(L10n.t("吸附窗口边缘", "Snap to Window Edges"), isOn: Binding(
-                        get: { state.selectionSnapping }, set: { onAction(.selectionSnapping($0)) }
-                    ))
-                }
-                Divider()
-                Section(L10n.t("测量与工具", "Inspect & Measure")) {
-                    Button { onAction(.colorPicker) } label: {
-                        Label(L10n.t("屏幕取色", "Color Picker"), systemImage: "eyedropper")
-                    }
-                    Button { onAction(.measure) } label: {
-                        Label(L10n.t("像素测量", "Pixel Ruler & Spacing"), systemImage: "ruler")
-                    }
-                }
-                Divider()
-                Section(L10n.t("演示与实时镜像", "Present & Mirror")) {
-                    Button { onAction(.whiteboard) } label: {
-                        Label(L10n.t("开启演示画板", "Screen Whiteboard"), systemImage: "scribble.variable")
-                    }
-                    Button { onAction(.mirrorRegion) } label: {
-                        Label(L10n.t("区域实时镜像", "Live Area Mirror"), systemImage: "rectangle.on.rectangle")
-                    }
-                    Button { onAction(.mirrorWindow) } label: {
-                        Label(L10n.t("窗口实时镜像", "Live Window Mirror"), systemImage: "macwindow.on.rectangle")
-                    }
-                }
-                Divider()
-                Section(L10n.t("窗口与设置", "Workspace & Settings")) {
-                    Button { onAction(.openLibrary) } label: {
-                        Label(L10n.t("资料库与历史 (⌘L)", "Library & History (⌘L)"), systemImage: "tray.full")
-                    }
-                    Button { onAction(.openSettings) } label: {
-                        Label(L10n.t("切换条与偏好设置…", "Preferences…"), systemImage: "gearshape")
-                    }
-                }
-            } label: {
-                moreModesLabel
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(L10n.t("更多模式：窗口截图、取色、像素测量、演示画板与设置", "More modes: Window, Color Picker, Ruler, Whiteboard & Settings"))
+            CaptureModeMenu(state: state, usesGlass: usesGlass, onAction: onAction)
 
             AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 34, height: 34), iconSize: 14) {
                 onAction(.cancel)
@@ -287,33 +206,6 @@ struct CaptureModeDock: View {
         .animation(AirTheme.gentleEase, value: state.isDimmed)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.t("捕捉模式切换", "Capture Mode Switcher"))
-    }
-
-    @ViewBuilder
-    private var moreModesLabel: some View {
-        let label = HStack(spacing: 5) {
-            Image(systemName: state.secondaryLabel == nil ? "ellipsis.circle" : "ellipsis")
-                .font(.system(size: 15, weight: .medium))
-            if let title = state.secondaryLabel {
-                Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .lineLimit(1)
-            }
-        }
-        .padding(.horizontal, state.secondaryLabel == nil ? 0 : 11)
-        .frame(minWidth: 36, minHeight: 36)
-
-        if usesGlass, #available(macOS 26.0, *) {
-            label
-                .foregroundStyle(.white)
-                .glassEffect(.clear.interactive(), in: Capsule())
-        } else if state.secondaryLabel != nil {
-            label
-                .foregroundStyle(AirTheme.selectedPillInk(scheme))
-                .background(AirTheme.selectedPillFill(scheme), in: RoundedRectangle(cornerRadius: 10))
-        } else {
-            label.foregroundStyle(AirTheme.floatingInk(scheme))
-        }
     }
 
     @ViewBuilder
