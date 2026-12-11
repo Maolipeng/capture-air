@@ -40,16 +40,6 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .library: return "lock.shield.fill"
         }
     }
-
-    var badgeColor: Color {
-        switch self {
-        case .general: return Color(red: 0.36, green: 0.42, blue: 0.52)
-        case .capture: return Color(red: 0.08, green: 0.46, blue: 0.92)
-        case .shortcuts: return Color(red: 0.48, green: 0.34, blue: 0.88)
-        case .export: return Color(red: 0.08, green: 0.62, blue: 0.44)
-        case .library: return Color(red: 0.86, green: 0.46, blue: 0.12)
-        }
-    }
 }
 
 struct CaptureSettings: View {
@@ -60,7 +50,8 @@ struct CaptureSettings: View {
 
     @State private var selectedSection: SettingsSection = .general
     @State private var initialLanguage: AppLanguage = L10n.currentOverride
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var sectionSelection
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1"
@@ -69,29 +60,17 @@ struct CaptureSettings: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider()
+                .padding(8)
             detailPane
         }
         .frame(width: 760, height: 570)
+        .airWorkspace()
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(red: 0.12, green: 0.48, blue: 0.96), Color(red: 0.24, green: 0.66, blue: 1.0)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 34, height: 34)
-                    Image(systemName: "viewfinder")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
+                AirWorkspaceIcon(symbol: "viewfinder", size: 34)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L10n.appName)
                         .font(.system(size: 14.5, weight: .bold))
@@ -109,32 +88,12 @@ struct CaptureSettings: View {
                 ForEach(SettingsSection.allCases) { section in
                     let active = selectedSection == section
                     Button {
-                        withAnimation(AirTheme.quickSpring) {
+                        withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) {
                             selectedSection = section
                         }
                     } label: {
-                        HStack(spacing: 9) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(section.badgeColor)
-                                    .frame(width: 22, height: 22)
-                                Image(systemName: section.symbol)
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundStyle(.white)
-                            }
-                            Text(section.title)
-                                .font(.system(size: 13, weight: active ? .semibold : .medium))
-                                .foregroundStyle(active ? .primary : .secondary)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 7)
-                        .background(
-                            active
-                                ? (scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.065))
-                                : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        )
+                        AirWorkspaceNavigationLabel(title: section.title, symbol: section.symbol,
+                                                    active: active, selection: sectionSelection) { EmptyView() }
                     }
                     .buttonStyle(.plain)
                 }
@@ -156,39 +115,45 @@ struct CaptureSettings: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .airWorkspaceWell()
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
         }
         .frame(width: 208)
-        .airGlassBar(fallback: .regularMaterial)
+        .airWorkspaceRail()
     }
 
     private var detailPane: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(selectedSection.title)
-                        .font(.system(size: 18, weight: .bold))
-                    Text(selectedSection.subtitle)
-                        .font(AirType.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.bottom, 2)
-
-                switch selectedSection {
-                case .general: GeneralSettingsView(preferences: preferences, initialLanguage: initialLanguage)
-                case .capture: CaptureAndRecordingSettingsView(preferences: preferences)
-                case .shortcuts: ShortcutSettingsView(shortcuts: shortcuts)
-                case .export: ExportSettingsView(preferences: preferences)
-                case .library: LibrarySettingsView(preferences: preferences, openPermissions: openPermissions, onClipboardToggle: onClipboardToggle)
-                }
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(selectedSection.title)
+                    .font(AirType.windowTitle)
+                    .accessibilityAddTraits(.isHeader)
+                Text(selectedSection.subtitle)
+                    .font(AirType.caption)
+                    .foregroundStyle(.secondary)
             }
-            .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 13)
+            .airGlassBar()
+            Divider().opacity(0.55)
+
+            ScrollView {
+                Group {
+                    switch selectedSection {
+                    case .general: GeneralSettingsView(preferences: preferences, initialLanguage: initialLanguage)
+                    case .capture: CaptureAndRecordingSettingsView(preferences: preferences)
+                    case .shortcuts: ShortcutSettingsView(shortcuts: shortcuts)
+                    case .export: ExportSettingsView(preferences: preferences)
+                    case .library: LibrarySettingsView(preferences: preferences, openPermissions: openPermissions, onClipboardToggle: onClipboardToggle)
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .background(Color(nsColor: AirTheme.workspaceBackground))
     }
 }

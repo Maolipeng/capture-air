@@ -38,7 +38,13 @@ final class MP4StudioModel {
     var guideTitle: String = L10n.t("操作步骤说明", "Step-by-Step Guide")
     var statusMessage: String?
     var isWorking = false
-    var activeTab = 0 // 0 = 裁剪与演示美化, 1 = 图文步骤稿
+    enum Tab: CaseIterable, Identifiable {
+        case preview, stepGuide
+
+        var id: Self { self }
+    }
+
+    var activeTab: Tab = .preview
 
     init(
         url: URL, duration: Double, width: Int, height: Int,

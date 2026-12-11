@@ -59,20 +59,7 @@ private struct OnboardingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(red: 0.08, green: 0.44, blue: 0.94), Color(red: 0.24, green: 0.66, blue: 1.0)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 48, height: 48)
-                    Image(systemName: "viewfinder")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
+                AirWorkspaceIcon(symbol: "viewfinder", size: 48)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.t("拾屏已就绪，常驻顶部菜单栏", "Capture Air is ready in your menu bar"))
                         .font(.system(size: 17, weight: .bold))
@@ -121,11 +108,7 @@ private struct OnboardingView: View {
                     }
                 }
                 .padding(12)
-                .background(AirTheme.cardFill(scheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .strokeBorder(AirTheme.cardBorder(scheme), lineWidth: 1)
-                )
+                .airWorkspaceCard()
 
                 stepRow(
                     number: "3",
@@ -147,6 +130,7 @@ private struct OnboardingView: View {
         }
         .padding(22)
         .frame(width: 520)
+        .airWorkspace()
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             hasScreenPermission = CGPreflightScreenCaptureAccess()
         }
@@ -166,11 +150,7 @@ private struct OnboardingView: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(AirTheme.cardFill(scheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(AirTheme.cardBorder(scheme), lineWidth: 1)
-        )
+        .airWorkspaceCard()
     }
 
     private func stepBadge(_ text: String) -> some View {

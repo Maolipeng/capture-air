@@ -7,12 +7,15 @@ struct MP4StudioView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Picker(L10n.t("视图", "View"), selection: $model.activeTab) {
-                    Text(L10n.t("预览与首尾裁剪", "Preview & Trim")).tag(0)
-                    Text(L10n.t("图文步骤稿 (\(model.markers.count))", "Step Guide (\(model.markers.count))")).tag(1)
+                AirSegmentedControl(options: MP4StudioModel.Tab.allCases, selection: model.activeTab) { tab in
+                    switch tab {
+                    case .preview: L10n.t("预览与首尾裁剪", "Preview & Trim")
+                    case .stepGuide: L10n.t("图文步骤稿 (\(model.markers.count))", "Step Guide (\(model.markers.count))")
+                    }
+                } onSelect: {
+                    model.activeTab = $0
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 300)
+                .accessibilityLabel(L10n.t("视图", "View"))
 
                 Spacer()
 
@@ -57,7 +60,7 @@ struct MP4StudioView: View {
 
             Divider()
 
-            if model.activeTab == 0 {
+            if model.activeTab == .preview {
                 MP4TimelineView(model: model)
             } else {
                 RecordingStepGuideView(model: model)
@@ -76,8 +79,10 @@ struct MP4StudioView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
+            .airGlassBar()
         }
         .frame(minWidth: 860, minHeight: 540)
+        .airWorkspace()
         .onDisappear { model.teardownPlaybackObserver() }
     }
 }

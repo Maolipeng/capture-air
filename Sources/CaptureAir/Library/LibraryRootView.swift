@@ -11,8 +11,10 @@ struct LibraryRootView: View {
     var body: some View {
         HSplitView {
             sidebar
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .airWorkspaceRail()
+                .padding(8)
                 .frame(minWidth: 204, idealWidth: 218, maxWidth: 250, maxHeight: .infinity)
-                .airGlassBar(fallback: .regularMaterial)
 
             VStack(spacing: 0) {
                 if vm.activeTab != .evidence {
@@ -28,9 +30,9 @@ struct LibraryRootView: View {
                 }
             }
             .frame(minWidth: 640, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(nsColor: AirTheme.workspaceBackground))
         }
         .frame(minWidth: 860, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
+        .airWorkspace()
         .sheet(isPresented: $vm.showCollageSheet) {
             ImageCollageSheet(vm: vm)
         }
@@ -46,12 +48,15 @@ struct LibraryRootView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.t("本地资料库", "Local Library"))
-                .font(AirType.captionMedium)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.top, 14)
-                .padding(.bottom, 2)
+            HStack(spacing: 8) {
+                AirWorkspaceIcon(symbol: "tray.full", size: 28)
+                Text(L10n.t("本地资料库", "Local Library"))
+                    .font(AirType.panelTitle)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
 
             ForEach(LibraryTab.allCases) { tab in
                 sidebarRow(tab)
@@ -102,15 +107,8 @@ struct LibraryRootView: View {
                 vm.reloadAll()
             }
         } label: {
-            HStack(spacing: 9) {
-                Image(systemName: tab.icon)
-                    .font(.system(size: 13.5, weight: active ? .semibold : .regular))
-                    .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
-                    .frame(width: 20)
-                Text(tab.title)
-                    .font(.system(size: 13.5, weight: active ? .semibold : .medium))
-                    .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.84))
-                Spacer()
+            AirWorkspaceNavigationLabel(title: tab.title, symbol: tab.icon,
+                                        active: active, selection: tabSelection) {
                 if tab == .clipboard && vm.clipboardMonitor.isRunning {
                     AirLiveDot(color: .green, pulsing: false)
                 }
@@ -123,19 +121,9 @@ struct LibraryRootView: View {
                         .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(
-                            (active ? AirTheme.glacialBlue.opacity(0.16) : Color.primary.opacity(0.06)),
-                            in: Capsule()
-                        )
+                        .background(AirTheme.trayFill(scheme), in: Capsule())
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .airSelectionLens(
-                active: active, in: RoundedRectangle(cornerRadius: 8, style: .continuous),
-                scheme: scheme, fallback: AirTheme.glacialBlue.opacity(0.14), namespace: tabSelection
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
@@ -165,8 +153,7 @@ struct LibraryRootView: View {
             .padding(.horizontal, 9)
             .frame(height: 28)
             .frame(maxWidth: 280)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+            .airWorkspaceWell()
 
             Spacer()
 

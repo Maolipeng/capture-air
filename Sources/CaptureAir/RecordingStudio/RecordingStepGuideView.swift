@@ -78,6 +78,7 @@ struct RecordingStepGuideView: View {
                         }
                     }
                 }
+                .scrollContentBackground(.hidden)
             }
         }
         .onDisappear { model.cancelStepPreviews() }

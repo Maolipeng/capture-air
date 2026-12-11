@@ -126,17 +126,15 @@ struct SuperActionStepCard: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isDropTarget ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.16 : 0.09) : AirTheme.cardFill(scheme))
-                .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : (isHovered || isExpanded ? 0.08 : 0.04)), radius: isHovered || isExpanded ? 6 : 3, y: 1.5)
-        )
+        .background(isDropTarget ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.16 : 0.09) : .clear,
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .airWorkspaceCard()
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
                     isDropTarget
                         ? AirTheme.glacialBlue
-                        : (errorMessage != nil ? AirTheme.adaptiveAmber.opacity(0.85) : (isExpanded ? AirTheme.glacialBlue.opacity(0.35) : AirTheme.cardBorder(scheme))),
+                        : (errorMessage != nil ? AirTheme.adaptiveAmber.opacity(0.85) : (isExpanded ? AirTheme.glacialBlue.opacity(0.35) : .clear)),
                     lineWidth: isDropTarget || errorMessage != nil ? 1.5 : 0.9
                 )
         )

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct LibraryHistoryView: View {
     @Bindable var vm: LibraryViewModel
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -55,15 +56,11 @@ struct LibraryHistoryView: View {
                 .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(
-                    active ? AirTheme.glacialBlue.opacity(0.16) : Color.primary.opacity(0.045),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule().strokeBorder(active ? AirTheme.glacialBlue.opacity(0.38) : .clear, lineWidth: 1)
-                )
+                .background(active ? .clear : AirTheme.trayFill(scheme), in: Capsule())
+                .airSelectionLens(active: active, in: Capsule(), scheme: scheme, fallback: AirTheme.trayFill(scheme))
         }
         .buttonStyle(AirPressButtonStyle())
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -222,15 +219,14 @@ private struct HistoryAssetCard: View {
             .padding(.horizontal, 2)
         }
         .padding(10)
-        .background(Color.primary.opacity(hovered ? 0.06 : 0.032), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .airWorkspaceCard()
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
-                    selected ? AirTheme.glacialBlue : (hovered ? Color.primary.opacity(0.20) : Color.primary.opacity(0.08)),
-                    lineWidth: selected ? 2 : 1
+                    selected ? AirTheme.glacialBlue : (hovered ? Color.primary.opacity(0.20) : .clear),
+                    lineWidth: selected ? 1.5 : 1
                 )
         )
-        .shadow(color: Color.black.opacity(hovered ? 0.14 : 0.04), radius: hovered ? 12 : 3, y: hovered ? 4 : 1)
         .scaleEffect(hovered ? 1.008 : 1.0)
         .onHover { flag in
             withAnimation(AirTheme.quickSpring) { hovered = flag }

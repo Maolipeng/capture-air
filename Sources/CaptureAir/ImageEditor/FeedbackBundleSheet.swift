@@ -26,16 +26,19 @@ struct FeedbackBundleSheet: View {
             Group {
                 Text(L10n.t("现象", "Symptom")).font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $draft.symptom).frame(height: 58)
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
+                    .scrollContentBackground(.hidden)
+                    .airWorkspaceWell()
                 Text(L10n.t("复现步骤", "Steps to Reproduce")).font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $draft.reproSteps).frame(height: 68)
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
+                    .scrollContentBackground(.hidden)
+                    .airWorkspaceWell()
                 Text(L10n.t("预期结果", "Expected Result")).font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $draft.expectedResult).frame(height: 48)
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.15)))
+                    .scrollContentBackground(.hidden)
+                    .airWorkspaceWell()
             }
 
-            GroupBox(L10n.t("附带环境信息（默认精简，仅写入已勾选字段）", "Environment Metadata (only checked fields included)")) {
+            AirInspectorSection(title: L10n.t("附带环境信息（默认精简，仅写入已勾选字段）", "Environment Metadata (only checked fields included)"), icon: "info.circle") {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle(
                         L10n.t(
@@ -56,7 +59,6 @@ struct FeedbackBundleSheet: View {
                     Toggle(L10n.t("macOS 系统版本", "macOS Version"), isOn: $draft.includeOSVersion)
                     Toggle(L10n.t("记录时间戳", "Timestamp"), isOn: $draft.includeTimestamp)
                 }
-                .padding(4)
             }
 
             if let feedbackNotice {
@@ -78,6 +80,7 @@ struct FeedbackBundleSheet: View {
         }
         .padding(18)
         .frame(width: 520)
+        .airWorkspace()
     }
 
     private func exportFolder() {

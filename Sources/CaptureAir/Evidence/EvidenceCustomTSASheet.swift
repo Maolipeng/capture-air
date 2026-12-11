@@ -209,6 +209,7 @@ struct EvidenceCustomTSASheet: View {
         }
         .padding(20)
         .frame(width: 560)
+        .airWorkspace()
         .onDisappear {
             activeTask?.cancel()
             activeTask = nil

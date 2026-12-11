@@ -113,7 +113,6 @@ struct ProjectKitItemRow: View {
                     if labelDraft != item.label || noteDraft != item.note {
                         Button(L10n.t("保存", "Save")) { commitEdits() }
                             .buttonStyle(.borderedProminent)
-                            .tint(AirTheme.glacialBlue)
                             .controlSize(.mini)
                     }
                 }
@@ -157,7 +156,7 @@ struct ProjectKitItemRow: View {
             }
         }
         .padding(10)
-        .background(AirTheme.cardFill(scheme), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .airWorkspaceCard(cornerRadius: 11)
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(

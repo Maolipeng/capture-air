@@ -149,7 +149,6 @@ struct LibraryStashView: View {
             }
         }
         .padding(10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+        .airWorkspaceCard(cornerRadius: 11)
     }
 }

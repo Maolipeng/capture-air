@@ -61,6 +61,7 @@ private struct LargeCapturePreview: View {
                 .toggleStyle(.checkbox)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(10)
+                .airGlassBar()
             Divider()
             if fitWidth {
                 ScrollView {
@@ -71,6 +72,7 @@ private struct LargeCapturePreview: View {
             }
         }
         .frame(minWidth: 320, minHeight: 240)
+        .airWorkspace()
     }
 
     private var preview: Image {

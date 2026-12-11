@@ -25,6 +25,7 @@ struct NewNoteSheet: View {
         }
         .padding(16)
         .frame(width: 400)
+        .airWorkspace()
     }
 }
 
@@ -109,6 +110,7 @@ struct ImageCollageSheet: View {
         }
         .padding(16)
         .frame(width: 740, height: 540)
+        .airWorkspace()
         .onAppear { regenerate() }
         .onChange(of: options) { _, _ in regenerate() }
         .onChange(of: labels) { _, _ in regenerate() }

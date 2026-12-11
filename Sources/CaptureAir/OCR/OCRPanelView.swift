@@ -19,6 +19,7 @@ struct OCRAndTranslateView: View {
             contentArea
         }
         .frame(minWidth: 680, minHeight: 460)
+        .airWorkspace()
         .modifier(NativeTranslationModifier(state: state))
     }
 
@@ -62,7 +63,7 @@ struct OCRAndTranslateView: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
-            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .airWorkspaceWell()
 
             AirPrimaryCTA(
                 title: state.isTranslating ? L10n.t("翻译中…", "Translating…") : L10n.t("本机翻译", "Translate"),
@@ -137,11 +138,7 @@ struct OCRAndTranslateView: View {
                         .scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(8)
-                        .background(AirTheme.cardFill(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(AirTheme.cardBorder(scheme), lineWidth: 1)
-                        )
+                        .airWorkspaceCard(cornerRadius: 10)
 
                     if let barcodes = state.result?.barcodes, !barcodes.isEmpty {
                         barcodesSection(barcodes)
@@ -181,11 +178,7 @@ struct OCRAndTranslateView: View {
                             .font(.system(.body, design: state.readingMode == .codeIndent ? .monospaced : .default))
                             .scrollContentBackground(.hidden)
                             .padding(8)
-                            .background(AirTheme.cardFill(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(AirTheme.cardBorder(scheme), lineWidth: 1)
-                            )
+                            .airWorkspaceCard(cornerRadius: 10)
                     }
 
                     if !state.translatedText.isEmpty || state.translateStatus != nil {
@@ -210,11 +203,7 @@ struct OCRAndTranslateView: View {
                                 .font(.body)
                                 .scrollContentBackground(.hidden)
                                 .padding(8)
-                                .background(AirTheme.cardFill(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(AirTheme.glacialBlue.opacity(0.28), lineWidth: 1)
-                                )
+                                .airWorkspaceCard(cornerRadius: 10)
                                 .frame(minHeight: 120)
                         }
                     }

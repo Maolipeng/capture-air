@@ -132,7 +132,7 @@ struct QuickOverlayPrimaryCardView: View {
                                 commitLabel(kitContext)
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(AirTheme.glacialBlue)
+                            .tint(AirTheme.controlTint)
                             .controlSize(.mini)
                             .disabled(labelDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }

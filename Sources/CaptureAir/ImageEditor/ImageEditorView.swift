@@ -43,14 +43,16 @@ struct ImageEditorView: View {
                 if model.showInspector {
                     ImageEditorInspectorView(model: model)
                         .disabled(model.isCropping)
+                        .airWorkspaceRail()
+                        .padding(8)
                         .frame(width: 296)
-                        .airGlassBar(fallback: .regularMaterial)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
             Divider()
             ImageEditorStatusBarView(model: model)
         }
+        .airWorkspace()
         .sheet(isPresented: $model.showFeedbackSheet) {
             FeedbackBundleSheet(model: model)
         }

@@ -10,6 +10,12 @@ enum AirTheme {
             : NSColor(srgbRed: 0.13, green: 0.38, blue: 0.44, alpha: 1)
     })
 
+    static let controlTint = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.25, green: 0.43, blue: 0.47, alpha: 1)
+            : NSColor(srgbRed: 0.16, green: 0.36, blue: 0.41, alpha: 1)
+    })
+
     /// Adaptive amber/orange for click-through, pause, and warning pills across Light and Dark appearances.
     static let adaptiveAmber = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua

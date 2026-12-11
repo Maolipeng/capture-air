@@ -11,10 +11,14 @@ struct GIFStudioView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    .airWorkspaceWell()
             }
 
-            GroupBox(L10n.t("GIF 范围与参数（已选 \(model.selectedFrames.count) / \(model.frames.count) 帧）", "GIF Range & Options (\(model.selectedFrames.count) / \(model.frames.count) frames)")) {
+            AirInspectorSection(
+                title: L10n.t("GIF 范围与参数（已选 \(model.selectedFrames.count) / \(model.frames.count) 帧）",
+                              "GIF Range & Options (\(model.selectedFrames.count) / \(model.frames.count) frames)"),
+                icon: "photo.stack"
+            ) {
                 VStack(spacing: 8) {
                     if model.frames.count > 1 {
                         HStack {
@@ -51,7 +55,6 @@ struct GIFStudioView: View {
                         Spacer()
                     }
                 }
-                .padding(6)
             }
 
             HStack {
@@ -71,6 +74,7 @@ struct GIFStudioView: View {
         }
         .padding(16)
         .frame(minWidth: 680, minHeight: 480)
+        .airWorkspace()
         .task(id: model.previewIndex) { await model.loadPreview() }
     }
 }

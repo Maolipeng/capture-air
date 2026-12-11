@@ -10,24 +10,22 @@ struct GeneralSettingsView: View {
         VStack(spacing: 14) {
             AirInspectorSection(title: L10n.t("外观、语言与启动", "Appearance, Language & Startup"), icon: "paintbrush") {
                 SettingsRow(L10n.t("应用外观", "Appearance")) {
-                    Picker(L10n.t("应用外观", "Appearance"), selection: $preferences.appearance) {
-                        ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                    AirSegmentedControl(options: AppearanceMode.allCases, selection: preferences.appearance, title: \.title) {
+                        preferences.appearance = $0
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 220)
+                    .accessibilityLabel(L10n.t("应用外观", "Appearance"))
                 }
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsRow(L10n.t("界面材质", "Surface Material")) {
-                        Picker(L10n.t("界面材质", "Surface Material"), selection: $preferences.surfaceStyle) {
-                            ForEach(AirGlassRuntime.isSystemSupported ? VisualSurfaceStyle.allCases : [.auto, .classic]) {
-                                Text($0.title).tag($0)
-                            }
+                        AirSegmentedControl(
+                            options: AirGlassRuntime.isSystemSupported ? VisualSurfaceStyle.allCases : [.auto, .classic],
+                            selection: preferences.surfaceStyle,
+                            title: \.title
+                        ) {
+                            preferences.surfaceStyle = $0
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 240)
+                        .accessibilityLabel(L10n.t("界面材质", "Surface Material"))
                     }
                     SurfaceMaterialPreviewStrip()
                     Text(AirGlassRuntime.shared.statusSummary)
@@ -65,12 +63,10 @@ struct GeneralSettingsView: View {
                     .font(AirType.rowTitle)
                 if preferences.quickOverlayEnabled {
                     SettingsRow(L10n.t("浮窗停留时间", "Overlay Stay Duration")) {
-                        Picker(L10n.t("浮窗停留时间", "Overlay Stay Duration"), selection: $preferences.quickOverlayDuration) {
-                            ForEach(QuickOverlayDuration.allCases) { Text($0.title).tag($0) }
+                        AirSegmentedControl(options: QuickOverlayDuration.allCases, selection: preferences.quickOverlayDuration, title: \.title) {
+                            preferences.quickOverlayDuration = $0
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 280)
+                        .accessibilityLabel(L10n.t("浮窗停留时间", "Overlay Stay Duration"))
                     }
                 }
                 Divider()
@@ -80,12 +76,10 @@ struct GeneralSettingsView: View {
 
             AirInspectorSection(title: L10n.t("屏幕取色偏好", "Color Picker"), icon: "eyedropper") {
                 SettingsRow(L10n.t("默认复制颜色格式", "Default Copy Format")) {
-                    Picker(L10n.t("默认复制颜色格式", "Default Copy Format"), selection: $preferences.colorFormat) {
-                        ForEach(ColorCopyFormat.allCases) { Text($0.title).tag($0) }
+                    AirSegmentedControl(options: ColorCopyFormat.allCases, selection: preferences.colorFormat, title: \.title) {
+                        preferences.colorFormat = $0
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 210)
+                    .accessibilityLabel(L10n.t("默认复制颜色格式", "Default Copy Format"))
                 }
             }
         }

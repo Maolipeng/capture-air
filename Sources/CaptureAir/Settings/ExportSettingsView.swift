@@ -10,30 +10,24 @@ struct ExportSettingsView: View {
         VStack(spacing: 14) {
             AirInspectorSection(title: L10n.t("Retina 分辨率缩放", "Retina Scale"), icon: "display") {
                 SettingsRow(L10n.t("复制默认缩放", "Default Copy Scale")) {
-                    Picker(L10n.t("复制默认缩放", "Default Copy Scale"), selection: $preferences.copyScale) {
-                        ForEach(ExportScale.allCases) { Text($0.title).tag($0) }
+                    AirSegmentedControl(options: ExportScale.allCases, selection: preferences.copyScale, title: \.title) {
+                        preferences.copyScale = $0
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 240)
+                    .accessibilityLabel(L10n.t("复制默认缩放", "Default Copy Scale"))
                 }
                 Divider()
                 SettingsRow(L10n.t("保存默认缩放", "Default Save Scale")) {
-                    Picker(L10n.t("保存默认缩放", "Default Save Scale"), selection: $preferences.saveScale) {
-                        ForEach(ExportScale.allCases) { Text($0.title).tag($0) }
+                    AirSegmentedControl(options: ExportScale.allCases, selection: preferences.saveScale, title: \.title) {
+                        preferences.saveScale = $0
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 240)
+                    .accessibilityLabel(L10n.t("保存默认缩放", "Default Save Scale"))
                 }
                 Divider()
                 SettingsRow(L10n.t("保存格式", "Save Format")) {
-                    Picker(L10n.t("保存格式", "Save Format"), selection: $preferences.saveFormat) {
-                        ForEach(ExportFormat.allCases) { Text($0.title).tag($0) }
+                    AirSegmentedControl(options: ExportFormat.allCases, selection: preferences.saveFormat, title: \.title) {
+                        preferences.saveFormat = $0
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 240)
+                    .accessibilityLabel(L10n.t("保存格式", "Save Format"))
                 }
                 Divider()
                 Toggle(L10n.t("复制截图时同时快速保存到预设目录", "Also quick-save to folder when copying"), isOn: $preferences.copyAlsoSaves)
