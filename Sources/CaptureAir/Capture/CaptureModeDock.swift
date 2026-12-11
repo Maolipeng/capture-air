@@ -136,25 +136,31 @@ final class CaptureModeDockState {
 }
 
 struct CaptureModeDock: View {
+    static let glassCornerRadius: CGFloat = 18
+
     let state: CaptureModeDockState
+    let usesGlass: Bool
     let onAction: (QuickCaptureSwitchAction) -> Void
     let onDragDelta: (CGSize) -> Void
     let onSizeChanged: (CGSize) -> Void
 
     @Namespace private var activePillNS
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredTab: QuickCaptureTab?
+    @State private var tabFrames: [QuickCaptureTab: CGRect] = [:]
+    @GestureState private var dragX: CGFloat?
+
+    private let tabCoordinateSpace = "CaptureModeTabs"
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: usesGlass ? Self.glassCornerRadius : 15, style: .continuous)
         HStack(spacing: 5) {
             // Tactile 6-dot drag grip so the user can reposition the dock anywhere on screen.
             DragGripHandle(onDragDelta: onDragDelta)
                 .help(L10n.t("拖动移动模式切换条", "Drag to reposition mode bar"))
 
-            ForEach(state.visibleTabs) { tab in
-                tabButton(tab)
-            }
+            tabs
 
             if let badge = state.activeProjectKitBadge {
                 HStack(spacing: 5) {
@@ -252,37 +258,7 @@ struct CaptureModeDock: View {
                     }
                 }
             } label: {
-                Group {
-                    if let label = state.secondaryLabel {
-                        HStack(spacing: 5) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text(label)
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 11)
-                        .frame(height: 36)
-                        .foregroundStyle(AirTheme.activePillInk(scheme))
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(AirTheme.activePillFill(scheme))
-                                .overlay {
-                                    if AirGlassRuntime.shared.isLiquidGlassActive {
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.85)
-                                    }
-                                }
-                                .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
-                        )
-                    } else {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.system(size: 15.5, weight: .medium))
-                            .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme))
-                            .frame(width: 36, height: 36)
-                    }
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                moreModesLabel
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -293,28 +269,18 @@ struct CaptureModeDock: View {
                 onAction(.cancel)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, usesGlass ? 8 : 10)
         .padding(.vertical, 7)
         .background {
-            if !AirGlassRuntime.shared.isLiquidGlassActive {
-                shape.fill(AirTheme.floatingSurfaceFill(scheme))
+            if usesGlass {
+                // Keep white glyphs readable if the dock overlaps a bright, undimmed selection.
+                shape.fill(.black.opacity(0.22))
+            } else {
+                shape
+                    .fill(AirTheme.floatingSurfaceFill(scheme))
+                    .strokeBorder(AirTheme.floatingBorder(scheme), lineWidth: 1)
             }
         }
-        .overlay(
-            shape.strokeBorder(
-                AirGlassRuntime.shared.isLiquidGlassActive
-                    ? AnyShapeStyle(LinearGradient(
-                        colors: [
-                            Color.white.opacity(scheme == .dark ? 0.36 : 0.72),
-                            Color.white.opacity(scheme == .dark ? 0.10 : 0.18)
-                        ],
-                        startPoint: .top, endPoint: .bottom
-                    ))
-                    : AnyShapeStyle(AirTheme.floatingBorder(scheme)),
-                lineWidth: 1
-            )
-            .allowsHitTesting(false)
-        )
         .fixedSize()
         .onGeometryChange(for: CGSize.self, of: { $0.size }, action: onSizeChanged)
         .opacity(state.isDimmed ? 0.22 : 1.0)
@@ -323,15 +289,102 @@ struct CaptureModeDock: View {
         .accessibilityLabel(L10n.t("捕捉模式切换", "Capture Mode Switcher"))
     }
 
+    @ViewBuilder
+    private var moreModesLabel: some View {
+        let label = HStack(spacing: 5) {
+            Image(systemName: state.secondaryLabel == nil ? "ellipsis.circle" : "ellipsis")
+                .font(.system(size: 15, weight: .medium))
+            if let title = state.secondaryLabel {
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, state.secondaryLabel == nil ? 0 : 11)
+        .frame(minWidth: 36, minHeight: 36)
+
+        if usesGlass, #available(macOS 26.0, *) {
+            label
+                .foregroundStyle(.white)
+                .glassEffect(.clear.interactive(), in: Capsule())
+        } else if state.secondaryLabel != nil {
+            label
+                .foregroundStyle(AirTheme.selectedPillInk(scheme))
+                .background(AirTheme.selectedPillFill(scheme), in: RoundedRectangle(cornerRadius: 10))
+        } else {
+            label.foregroundStyle(AirTheme.floatingInk(scheme))
+        }
+    }
+
+    @ViewBuilder
+    private var tabs: some View {
+        if usesGlass, #available(macOS 26.0, *) {
+            HStack(spacing: 4) {
+                ForEach(state.visibleTabs) { tab in
+                    tabButton(tab)
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(tabCoordinateSpace)) }) {
+                            tabFrames[tab] = $0
+                        }
+                }
+            }
+            .background(alignment: .topLeading) { glassSelectionLens }
+            .contentShape(Rectangle())
+            .coordinateSpace(name: tabCoordinateSpace)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 5, coordinateSpace: .named(tabCoordinateSpace))
+                    .updating($dragX) { value, x, _ in x = value.location.x }
+                    .onEnded { value in
+                        if let tab = closestTab(to: value.location.x), tab != state.activeTab,
+                           let frame = tabFrames[tab], abs(value.location.y - frame.midY) <= frame.height {
+                            onAction(.tab(tab))
+                        }
+                    }
+            )
+        } else {
+            HStack(spacing: 5) {
+                ForEach(state.visibleTabs) { tab in
+                    tabButton(tab)
+                }
+            }
+            .animation(reduceMotion ? nil : AirTheme.quickSpring, value: state.activeTab)
+        }
+    }
+
+    private func closestTab(to x: CGFloat) -> QuickCaptureTab? {
+        state.visibleTabs
+            .compactMap { tab in tabFrames[tab].map { (tab, abs($0.midX - x)) } }
+            .min { $0.1 < $1.1 }?.0
+    }
+
+    @available(macOS 26.0, *)
+    private var glassSelectionLens: some View {
+        let isDragging = dragX != nil
+        let currentTab = dragX.flatMap(closestTab(to:)) ?? state.activeTab
+        let frame = currentTab.flatMap { tabFrames[$0] } ?? .zero
+        let centers = state.visibleTabs.compactMap { tabFrames[$0]?.midX }
+        let x = dragX.map { min(max($0, centers.min() ?? frame.midX), centers.max() ?? frame.midX) } ?? frame.midX
+        let lifted = isDragging && !reduceMotion
+
+        return GlassEffectContainer(spacing: 0) {
+            Color.white.opacity(lifted ? 0.14 : 0.10)
+                .clipShape(Capsule())
+                .frame(width: lifted ? frame.width + 8 : frame.width, height: lifted ? 40 : 34)
+                .glassEffect(.clear, in: Capsule())
+                .position(x: x, y: frame.midY)
+                .opacity(frame.isEmpty ? 0 : 1)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .animation(reduceMotion ? nil : AirTheme.smoothSpring, value: state.activeTab)
+        .animation(reduceMotion ? nil : AirTheme.quickSpring, value: isDragging)
+    }
+
     private func tabButton(_ tab: QuickCaptureTab) -> some View {
-        let isActive = state.activeTab == tab
+        let isActive = (dragX.flatMap(closestTab(to:)) ?? state.activeTab) == tab
         let isHovered = hoveredTab == tab
-        let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
         let pillShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Button {
-            withAnimation(AirTheme.quickSpring) {
-                onAction(.tab(tab))
-            }
+            onAction(.tab(tab))
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: tab.icon)
@@ -350,30 +403,28 @@ struct CaptureModeDock: View {
                         .fixedSize(horizontal: true, vertical: false)
                 }
             }
-            .foregroundStyle(isActive ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: isHovered))
-            .padding(.horizontal, 13)
+            .foregroundStyle(usesGlass
+                ? Color.white.opacity(isActive || isHovered ? 1 : 0.88)
+                : (isActive ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme)))
+            .padding(.horizontal, usesGlass ? 12 : 13)
             .frame(height: 36)
             .background {
-                if isActive {
+                if isActive, !usesGlass {
                     pillShape
-                        .fill(AirTheme.activePillFill(scheme))
-                        .overlay {
-                            if useGlass {
-                                pillShape.strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.85)
-                            }
-                        }
+                        .fill(AirTheme.selectedPillFill(scheme))
                         .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.15), radius: 2, y: 1)
                         .matchedGeometryEffect(id: "ActiveModePill", in: activePillNS)
-                } else if isHovered {
+                } else if isHovered, !isActive, dragX == nil {
                     pillShape
-                        .fill(useGlass
-                            ? Color.white.opacity(scheme == .dark ? 0.16 : 0.36)
+                        .fill(usesGlass
+                            ? Color.white.opacity(0.08)
                             : Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
                 }
             }
             .contentShape(pillShape)
         }
         .buttonStyle(AirPressButtonStyle())
+        .accessibilityAddTraits(state.activeTab == tab ? .isSelected : [])
         .onHover { hovering in
             withAnimation(AirTheme.gentleEase) {
                 hoveredTab = hovering ? tab : (hoveredTab == tab ? nil : hoveredTab)

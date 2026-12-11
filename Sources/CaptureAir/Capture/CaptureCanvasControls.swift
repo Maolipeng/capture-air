@@ -124,14 +124,36 @@ final class CaptureCanvasControls {
     }
 
     private func makeModeDock() -> NSView {
+        if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = CaptureModeDock.glassCornerRadius
+            glass.style = .clear
+            glass.appearance = NSAppearance(named: .darkAqua)
+            let content = makeModeDockContent(usesGlass: true)
+            let size = content.fittingSize
+            glass.setFrameSize(size)
+            content.frame = CGRect(origin: .zero, size: size)
+            content.autoresizingMask = [.width, .height]
+            glass.contentView = content
+            return glass
+        }
+
+        let content = makeModeDockContent(usesGlass: false)
+        return makeControlContainer(content: content, cornerRadius: 15, size: content.fittingSize)
+    }
+
+    private func makeModeDockContent(usesGlass: Bool) -> NSHostingView<CaptureModeDock> {
         let content = NSHostingView(rootView: CaptureModeDock(
             state: modeDockState,
+            usesGlass: usesGlass,
             onAction: { [weak self] action in self?.onModeAction(action) },
             onDragDelta: { [weak self] delta in self?.moveModeDock(by: delta) },
             onSizeChanged: { [weak self] size in self?.resizeModeDock(to: size) }
         ))
-        let size = content.fittingSize
-        return makeControlContainer(content: content, cornerRadius: 15, size: size)
+        if usesGlass {
+            content.appearance = NSAppearance(named: .darkAqua)
+        }
+        return content
     }
 
     private func makeControlContainer(content: NSView, cornerRadius: CGFloat, size: CGSize) -> NSView {
