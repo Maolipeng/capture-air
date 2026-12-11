@@ -8,7 +8,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var dragStart: CGPoint?
     private var dragPoints: [CGPoint] = []
     private var movingLayerOrig: AnnotationLayer?
-    private var resizingLayerHandle: AnnotationLayer.ControlHandle?
+    private(set) var resizingLayerHandle: AnnotationLayer.ControlHandle?
     private let textEditor = AnnotationTextEditor()
     var cachedComposite: CGImage?
     var cachedOriginal: CGImage?
@@ -265,6 +265,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         if finishText(commit: true) { return }
         if let draft = model.cropDraft {
             beginCropDrag(at: pt, draft: draft)
+            if cropDrag != nil { needsDisplay = true }
             return
         }
 
@@ -412,6 +413,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         dragStart = nil
         dragPoints.removeAll()
         movingLayerOrig = nil
+        if resizingLayerHandle != nil { needsDisplay = true }
         resizingLayerHandle = nil
     }
 

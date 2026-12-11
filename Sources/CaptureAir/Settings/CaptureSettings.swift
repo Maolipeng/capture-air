@@ -189,6 +189,6 @@ struct CaptureSettings: View {
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color(nsColor: AirTheme.workspaceBackground))
     }
 }

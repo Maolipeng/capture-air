@@ -171,16 +171,7 @@ private struct AirGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
             content
                 .glassEffect(resolved, in: shape)
                 .overlay(
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(scheme == .dark ? 0.30 : 0.68),
-                                Color.white.opacity(scheme == .dark ? 0.08 : 0.16)
-                            ],
-                            startPoint: .top, endPoint: .bottom
-                        ),
-                        lineWidth: 0.85
-                    )
+                    shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.85)
                     .allowsHitTesting(false)
                 )
                 .shadow(
@@ -222,18 +213,6 @@ private struct AirGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
 }
 
 extension AirTheme {
-    /// Translucent luminous selection fill tuned for Liquid Glass surfaces with high text contrast.
-    static func glassSelectedFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 0.16, green: 0.50, blue: 0.98).opacity(0.72)
-            : Color(red: 0.05, green: 0.41, blue: 0.94).opacity(0.88)
-    }
-
-    /// Crisp high-contrast ink for selected pills on Liquid Glass (always white over luminous blue glass).
-    static func glassSelectedInk(_ scheme: ColorScheme) -> Color {
-        .white
-    }
-
     /// Adaptive foreground ink for unselected text/icons on floating toolbars.
     /// Uses native vibrancy `.primary` on Liquid Glass so macOS automatically maintains contrast over any wallpaper.
     @MainActor
@@ -244,24 +223,28 @@ extension AirTheme {
         return emphasized ? floatingInk(scheme) : floatingInk(scheme).opacity(0.88)
     }
 
-    static func glassSelectedBorder(_ scheme: ColorScheme) -> LinearGradient {
+    static func glassRim(_ scheme: ColorScheme) -> LinearGradient {
         LinearGradient(
-            colors: [
-                Color.white.opacity(scheme == .dark ? 0.44 : 0.56),
-                Color.white.opacity(scheme == .dark ? 0.12 : 0.16)
+            stops: [
+                .init(color: .white.opacity(scheme == .dark ? 0.44 : 0.72), location: 0),
+                .init(color: .clear, location: 0.44),
+                .init(color: .clear, location: 0.62),
+                .init(color: (scheme == .dark ? Color.white : Color.black).opacity(0.18), location: 1)
             ],
-            startPoint: .top, endPoint: .bottom
+            startPoint: .topLeading, endPoint: .bottomTrailing
         )
     }
 
     @MainActor
     static func activePillFill(_ scheme: ColorScheme) -> Color {
-        AirGlassRuntime.shared.isLiquidGlassActive ? glassSelectedFill(scheme) : selectedPillFill(scheme)
+        AirGlassRuntime.shared.isLiquidGlassActive
+            ? Color.primary.opacity(scheme == .dark ? 0.13 : 0.09)
+            : selectedPillFill(scheme)
     }
 
     @MainActor
     static func activePillInk(_ scheme: ColorScheme) -> Color {
-        AirGlassRuntime.shared.isLiquidGlassActive ? glassSelectedInk(scheme) : selectedPillInk(scheme)
+        AirGlassRuntime.shared.isLiquidGlassActive ? floatingInk(scheme) : selectedPillInk(scheme)
     }
 
     /// Adaptive tint for AppKit `NSGlassEffectView` overlays on top of arbitrary desktop wallpapers.
@@ -269,13 +252,40 @@ extension AirTheme {
     static func appKitGlassTint(for appearance: NSAppearance? = nil) -> NSColor {
         let match = (appearance ?? NSApp?.effectiveAppearance)?.bestMatch(from: [.darkAqua, .aqua])
         if match == .darkAqua {
-            return NSColor(srgbRed: 0.08, green: 0.10, blue: 0.14, alpha: 0.18)
+            return NSColor(srgbRed: 0.10, green: 0.11, blue: 0.12, alpha: 0.12)
         }
-        return NSColor(srgbRed: 0.98, green: 0.99, blue: 1.0, alpha: 0.18)
+        return NSColor(srgbRed: 0.96, green: 0.97, blue: 0.98, alpha: 0.12)
     }
 }
 
 extension View {
+    /// Adds a neutral lens for selection controls while respecting the configured surface style.
+    @ViewBuilder
+    func airSelectionLens<S: InsettableShape>(
+        active: Bool, in shape: S, scheme: ColorScheme, fallback: Color? = nil,
+        namespace: Namespace.ID? = nil
+    ) -> some View {
+        if active {
+            if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
+                background {
+                    let lens = Color.clear
+                        .glassEffect(.clear.interactive(), in: shape)
+                        .overlay { shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 1) }
+                        .allowsHitTesting(false)
+                    if let namespace {
+                        lens.matchedGeometryEffect(id: "SelectionLens", in: namespace)
+                    } else {
+                        lens
+                    }
+                }
+            } else {
+                background(fallback ?? AirTheme.selectedPillFill(scheme), in: shape)
+            }
+        } else {
+            self
+        }
+    }
+
     /// Applies native macOS 26+ Liquid Glass when active, falling back seamlessly to Capture Air's
     /// high-contrast frosted chrome on macOS 14/15 or Classic mode.
     func airGlassSurface<S: InsettableShape>(

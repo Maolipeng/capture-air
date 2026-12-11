@@ -2,15 +2,12 @@ import AppKit
 import CaptureAirCore
 import SwiftUI
 
-/// Capture Air native macOS visual language:
-/// Glacial alpine blue accents, native vibrancy materials, subtle specular hairlines,
-/// and responsive hover/press micro-interactions across Light and Dark appearances.
+/// Capture Air's neutral surfaces, cool accents, and adaptive foreground colors.
 enum AirTheme {
-    /// Adaptive glacial blue: bright sky-ice (#6BB8FF) in Dark Mode, deep legible cobalt (#0D5CD9) in Light Mode.
     static let glacialBlue = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.42, green: 0.72, blue: 1.0, alpha: 1.0)
-            : NSColor(srgbRed: 0.05, green: 0.36, blue: 0.85, alpha: 1.0)
+            ? NSColor(srgbRed: 0.59, green: 0.81, blue: 0.86, alpha: 1)
+            : NSColor(srgbRed: 0.13, green: 0.38, blue: 0.44, alpha: 1)
     })
 
     /// Adaptive amber/orange for click-through, pause, and warning pills across Light and Dark appearances.
@@ -50,8 +47,14 @@ enum AirTheme {
     static func floatingBorder(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color.white.opacity(0.20) : Color.black.opacity(0.14)
     }
-    static let deepHudFill = NSColor(srgbRed: 0.08, green: 0.12, blue: 0.19, alpha: 0.92)
+    static let deepHudFill = NSColor(srgbRed: 0.09, green: 0.10, blue: 0.12, alpha: 0.92)
     static let selectionBlue = NSColor(srgbRed: 0.37, green: 0.65, blue: 1.0, alpha: 1.0)
+
+    static let workspaceBackground = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.10, green: 0.11, blue: 0.12, alpha: 1)
+            : NSColor(srgbRed: 0.95, green: 0.96, blue: 0.97, alpha: 1)
+    }
 
     static let quickSpring = Animation.spring(response: 0.24, dampingFraction: 0.80)
     static let smoothSpring = Animation.spring(response: 0.30, dampingFraction: 0.82)
@@ -127,7 +130,7 @@ extension AirTheme {
     ) {
         window.titlebarAppearsTransparent = unifiedToolbar
         window.isMovableByWindowBackground = false
-        window.backgroundColor = .windowBackgroundColor
+        window.backgroundColor = workspaceBackground
         if unifiedToolbar {
             window.toolbarStyle = .unified
         }

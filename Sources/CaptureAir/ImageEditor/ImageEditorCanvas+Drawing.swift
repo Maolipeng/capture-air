@@ -91,15 +91,24 @@ extension EditorDocumentView {
         if let selID = model.selectedLayerID,
            let layer = model.document.state.layers.first(where: { $0.id == selID }) {
             let box = toViewRect(layer.boundingBox)
-            NSColor.systemBlue.setStroke()
-            let path = NSBezierPath(rect: box)
-            path.lineWidth = 1.5
-            path.setLineDash([4, 3], count: 2, phase: 0)
-            path.stroke()
+            let usesGlass = AirGlassRuntime.shared.isLiquidGlassActive
+            if usesGlass {
+                AirSelectionChrome.drawOutline(box, in: context, dashed: true, active: resizingLayerHandle != nil)
+            } else {
+                NSColor.systemBlue.setStroke()
+                let path = NSBezierPath(rect: box)
+                path.lineWidth = 1.5
+                path.setLineDash([4, 3], count: 2, phase: 0)
+                path.stroke()
+            }
 
             let handleR: CGFloat = 5.0
             for item in layer.controlHandles {
                 let viewPt = toViewRect(CGRect(origin: item.point, size: .zero)).origin
+                if usesGlass {
+                    AirSelectionChrome.drawHandle(at: viewPt, in: context, active: item.handle == resizingLayerHandle)
+                    continue
+                }
                 let hRect = CGRect(x: viewPt.x - handleR, y: viewPt.y - handleR, width: handleR * 2, height: handleR * 2)
                 let circle = NSBezierPath(ovalIn: hRect)
                 NSColor.white.setFill()
@@ -141,18 +150,28 @@ extension EditorDocumentView {
         context.addRect(frame)
         context.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
         context.fillPath(using: .evenOdd)
-        context.setStrokeColor(NSColor.systemBlue.cgColor)
-        context.setLineWidth(2)
-        context.stroke(frame)
-        context.setFillColor(NSColor.white.cgColor)
-        let corners = [CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
-                       CGPoint(x: frame.minX, y: frame.maxY), CGPoint(x: frame.maxX, y: frame.maxY)]
-        let edgeCenters = [CGPoint(x: frame.midX, y: frame.minY), CGPoint(x: frame.midX, y: frame.maxY),
-                           CGPoint(x: frame.minX, y: frame.midY), CGPoint(x: frame.maxX, y: frame.midY)]
-        for point in corners + edgeCenters {
-            let handle = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
-            context.fill(handle)
-            context.stroke(handle)
+        let usesGlass = AirGlassRuntime.shared.isLiquidGlassActive
+        if usesGlass {
+            AirSelectionChrome.drawOutline(frame, in: context, active: cropDrag != nil)
+        } else {
+            context.setStrokeColor(NSColor.systemBlue.cgColor)
+            context.setLineWidth(2)
+            context.stroke(frame)
+            context.setFillColor(NSColor.white.cgColor)
+        }
+        let xPositions: [(NSRectEdge?, CGFloat)] = [(.minX, frame.minX), (nil, frame.midX), (.maxX, frame.maxX)]
+        let yPositions: [(NSRectEdge?, CGFloat)] = [(.minY, frame.minY), (nil, frame.midY), (.maxY, frame.maxY)]
+        for (horizontal, x) in xPositions {
+            for (vertical, y) in yPositions where horizontal != nil || vertical != nil {
+                if usesGlass {
+                    let active = cropDrag.map { $0.horizontal == horizontal && $0.vertical == vertical } ?? false
+                    AirSelectionChrome.drawHandle(at: CGPoint(x: x, y: y), in: context, active: active)
+                } else {
+                    let handle = CGRect(x: x - 4, y: y - 4, width: 8, height: 8)
+                    context.fill(handle)
+                    context.stroke(handle)
+                }
+            }
         }
     }
 

@@ -5,6 +5,8 @@ struct ImageEditorToolbarView: View {
     @Bindable var model: ImageEditorModel
     @State private var showColorPopover = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var toolSelection
 
     var body: some View {
         if model.isCropping {
@@ -33,11 +35,17 @@ struct ImageEditorToolbarView: View {
             }
             Button(L10n.t("取消", "Cancel")) { model.endCrop(apply: false) }
                 .keyboardShortcut(.cancelAction)
-            Button(model.isRemovingBand ? L10n.t("删除中段", "Remove Section") : L10n.t("应用裁剪", "Apply Crop")) {
-                model.endCrop(apply: true)
+            if model.isRemovingBand {
+                Button(L10n.t("删除中段", "Remove Section")) { model.endCrop(apply: true) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                AirPrimaryCTA(title: L10n.t("应用裁剪", "Apply Crop"), icon: "checkmark", height: 28, compact: true) {
+                    model.endCrop(apply: true)
+                }
+                .keyboardShortcut(.defaultAction)
             }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -193,6 +201,7 @@ struct ImageEditorToolbarView: View {
                 }
                 .padding(3)
                 .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .animation(reduceMotion ? nil : AirTheme.smoothSpring, value: model.tool)
 
                 AirColorSwatchGrid(
                     selected: model.color,
@@ -216,9 +225,9 @@ struct ImageEditorToolbarView: View {
                                     .font(.system(size: 12.5, weight: .bold))
                                     .foregroundStyle(active ? AirTheme.activePillInk(scheme) : .secondary)
                                     .frame(width: 24, height: 24)
-                                    .background(
-                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    .airSelectionLens(
+                                        active: active, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous),
+                                        scheme: scheme
                                     )
                             }
                             .buttonStyle(.plain)
@@ -262,9 +271,9 @@ struct ImageEditorToolbarView: View {
                                     .font(.system(size: 12, weight: active ? .semibold : .medium))
                                     .foregroundStyle(active ? AirTheme.activePillInk(scheme) : .secondary)
                                     .frame(width: 26, height: 24)
-                                    .background(
-                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    .airSelectionLens(
+                                        active: active, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous),
+                                        scheme: scheme
                                     )
                             }
                             .buttonStyle(.plain)
@@ -313,9 +322,9 @@ struct ImageEditorToolbarView: View {
                                     .fill(active ? AirTheme.activePillInk(scheme) : Color.secondary)
                                     .frame(width: preset.dotDiameter, height: preset.dotDiameter)
                                     .frame(width: 30, height: 24)
-                                    .background(
-                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    .airSelectionLens(
+                                        active: active, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous),
+                                        scheme: scheme
                                     )
                             }
                             .buttonStyle(.plain)
@@ -337,9 +346,9 @@ struct ImageEditorToolbarView: View {
                                     .font(.system(size: 12, weight: active ? .bold : .medium, design: .rounded))
                                     .foregroundStyle(active ? AirTheme.activePillInk(scheme) : .secondary)
                                     .frame(width: 30, height: 24)
-                                    .background(
-                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    .airSelectionLens(
+                                        active: active, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous),
+                                        scheme: scheme
                                     )
                             }
                             .buttonStyle(.plain)
@@ -360,7 +369,8 @@ struct ImageEditorToolbarView: View {
                 icon: tool.symbol,
                 title: tool.title,
                 isSelected: model.tool == tool,
-                size: CGSize(width: 27, height: 26)
+                size: CGSize(width: 27, height: 26),
+                selectionNamespace: toolSelection
             ) {
                 model.selectTool(tool)
             }

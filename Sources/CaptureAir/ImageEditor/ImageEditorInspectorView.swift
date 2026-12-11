@@ -198,9 +198,9 @@ struct ImageEditorInspectorView: View {
                                 .foregroundStyle(active ? AirTheme.activePillInk(scheme) : .secondary)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 24)
-                                .background(
-                                    active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .airSelectionLens(
+                                    active: active, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous),
+                                    scheme: scheme
                                 )
                             }
                             .buttonStyle(.plain)

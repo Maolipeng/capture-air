@@ -369,6 +369,10 @@ final class ScrollingCapture {
 
 private final class ScrollCaptureBorder: NSView {
     override func draw(_ dirtyRect: NSRect) {
+        if AirGlassRuntime.shared.isLiquidGlassActive, let context = NSGraphicsContext.current?.cgContext {
+            AirSelectionChrome.drawOutline(bounds.insetBy(dx: 1.5, dy: 1.5), in: context, isFlipped: isFlipped)
+            return
+        }
         NSColor.systemBlue.setStroke()
         let line = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1))
         line.lineWidth = 2

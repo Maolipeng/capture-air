@@ -221,7 +221,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             pendingSuggestions: redactionReview.suggestions, mousePosition: mousePosition,
             measureStart: measureStart, measureEnd: measureEnd, colorFormat: colorFormat,
             message: message, stageHint: stageHint, topBadgeY: controls.topBadgeY, topSafeInset: topSafeInset,
-            showGuides: showCrosshairGuides
+            showGuides: showCrosshairGuides, drag: drag
         ).draw()
     }
 

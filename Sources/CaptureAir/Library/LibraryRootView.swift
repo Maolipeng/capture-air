@@ -4,6 +4,9 @@ import SwiftUI
 
 struct LibraryRootView: View {
     @Bindable var vm: LibraryViewModel
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tabSelection
 
     var body: some View {
         HSplitView {
@@ -25,7 +28,7 @@ struct LibraryRootView: View {
                 }
             }
             .frame(minWidth: 640, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Color(nsColor: AirTheme.workspaceBackground))
         }
         .frame(minWidth: 860, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
         .sheet(isPresented: $vm.showCollageSheet) {
@@ -94,7 +97,7 @@ struct LibraryRootView: View {
         case .evidence: vm.evidence.records.count
         }
         return Button {
-            withAnimation(AirTheme.quickSpring) {
+            withAnimation(reduceMotion ? nil : AirTheme.quickSpring) {
                 vm.activeTab = tab
                 vm.reloadAll()
             }
@@ -128,9 +131,9 @@ struct LibraryRootView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(
-                active ? AirTheme.glacialBlue.opacity(0.14) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .airSelectionLens(
+                active: active, in: RoundedRectangle(cornerRadius: 8, style: .continuous),
+                scheme: scheme, fallback: AirTheme.glacialBlue.opacity(0.14), namespace: tabSelection
             )
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }

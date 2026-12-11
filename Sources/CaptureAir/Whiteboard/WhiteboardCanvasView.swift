@@ -85,12 +85,15 @@ final class WhiteboardCanvasView: NSView, NSTextFieldDelegate {
             ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.01))
             ctx.fill(bounds)
 
-            // Subtle glacial-blue screen rim so the user immediately sees Drawing Mode is active.
-            ctx.saveGState()
-            ctx.setStrokeColor(AirTheme.selectionBlue.withAlphaComponent(0.75).cgColor)
-            ctx.setLineWidth(4)
-            ctx.stroke(bounds.insetBy(dx: 2, dy: 2))
-            ctx.restoreGState()
+            if AirGlassRuntime.shared.isLiquidGlassActive {
+                AirSelectionChrome.drawOutline(bounds.insetBy(dx: 2, dy: 2), in: ctx)
+            } else {
+                ctx.saveGState()
+                ctx.setStrokeColor(AirTheme.selectionBlue.withAlphaComponent(0.75).cgColor)
+                ctx.setLineWidth(4)
+                ctx.stroke(bounds.insetBy(dx: 2, dy: 2))
+                ctx.restoreGState()
+            }
         } else {
             // Subtle dashed amber rim in Click-Through Mode (completely non-interactive).
             ctx.saveGState()

@@ -111,8 +111,8 @@ private struct SurfaceMaterialPreviewStrip: View {
         ZStack {
             LinearGradient(
                 colors: scheme == .dark
-                    ? [Color(red: 0.10, green: 0.24, blue: 0.48), Color(red: 0.28, green: 0.14, blue: 0.46), Color(red: 0.08, green: 0.34, blue: 0.42)]
-                    : [Color(red: 0.42, green: 0.72, blue: 1.0), Color(red: 0.68, green: 0.56, blue: 0.98), Color(red: 0.38, green: 0.84, blue: 0.78)],
+                    ? [Color(red: 0.12, green: 0.17, blue: 0.20), Color(red: 0.11, green: 0.24, blue: 0.27)]
+                    : [Color(red: 0.89, green: 0.92, blue: 0.95), Color(red: 0.73, green: 0.86, blue: 0.89)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
             Circle()
@@ -120,7 +120,7 @@ private struct SurfaceMaterialPreviewStrip: View {
                 .frame(width: 58, height: 58)
                 .offset(x: -76, y: -12)
             Circle()
-                .fill(Color.cyan.opacity(scheme == .dark ? 0.32 : 0.45))
+                .fill(AirTheme.glacialBlue.opacity(scheme == .dark ? 0.25 : 0.16))
                 .frame(width: 66, height: 66)
                 .offset(x: 82, y: 14)
 
@@ -134,15 +134,7 @@ private struct SurfaceMaterialPreviewStrip: View {
                 .foregroundStyle(AirTheme.activePillInk(scheme))
                 .padding(.horizontal, 9)
                 .frame(height: 24)
-                .background {
-                    pillShape
-                        .fill(AirTheme.activePillFill(scheme))
-                        .overlay {
-                            if useGlass {
-                                pillShape.strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.8)
-                            }
-                        }
-                }
+                .airSelectionLens(active: true, in: pillShape, scheme: scheme)
 
                 HStack(spacing: 4) {
                     Image(systemName: "scroll")

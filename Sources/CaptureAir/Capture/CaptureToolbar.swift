@@ -61,6 +61,8 @@ struct CaptureToolbar: View {
     let onDragDelta: ((CGSize) -> Void)?
     let perform: (ToolbarAction) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var toolSelection
 
     init(
         state: ToolbarState,
@@ -94,13 +96,7 @@ struct CaptureToolbar: View {
         .overlay(
             shape.strokeBorder(
                 AirGlassRuntime.shared.isLiquidGlassActive
-                    ? AnyShapeStyle(LinearGradient(
-                        colors: [
-                            Color.white.opacity(scheme == .dark ? 0.36 : 0.72),
-                            Color.white.opacity(scheme == .dark ? 0.10 : 0.18)
-                        ],
-                        startPoint: .top, endPoint: .bottom
-                    ))
+                    ? AnyShapeStyle(AirTheme.glassRim(scheme))
                     : AnyShapeStyle(AirTheme.floatingBorder(scheme)),
                 lineWidth: 1
             )
@@ -129,6 +125,7 @@ struct CaptureToolbar: View {
             toolGroup([.blur, .mosaic, .solidRedact])
             Spacer(minLength: 0)
         }
+        .animation(reduceMotion ? nil : AirTheme.smoothSpring, value: state.tool)
     }
 
     private func toolGroup(_ tools: [AnnotationTool]) -> some View {
@@ -139,7 +136,8 @@ struct CaptureToolbar: View {
                     title: tool.title,
                     isSelected: state.tool == tool,
                     size: CGSize(width: 32, height: 32),
-                    iconSize: 14.5
+                    iconSize: 14.5,
+                    selectionNamespace: toolSelection
                 ) {
                     perform(.tool(tool))
                 }
@@ -160,9 +158,9 @@ struct CaptureToolbar: View {
                                 .font(.system(size: 12.5, weight: active ? .semibold : .medium))
                                 .foregroundStyle(active ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                                 .frame(width: 28, height: 24)
-                                .background(
-                                    active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .airSelectionLens(
+                                    active: active, in: RoundedRectangle(cornerRadius: 6, style: .continuous),
+                                    scheme: scheme
                                 )
                         }
                         .buttonStyle(.plain)
@@ -195,9 +193,9 @@ struct CaptureToolbar: View {
                                     .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(active ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                                     .frame(width: 26, height: 24)
-                                    .background(
-                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .airSelectionLens(
+                                        active: active, in: RoundedRectangle(cornerRadius: 6, style: .continuous),
+                                        scheme: scheme
                                     )
                             }
                             .buttonStyle(.plain)
@@ -217,9 +215,9 @@ struct CaptureToolbar: View {
                                     .fill(active ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                                     .frame(width: preset.dotDiameter, height: preset.dotDiameter)
                                     .frame(width: 26, height: 24)
-                                    .background(
-                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .airSelectionLens(
+                                        active: active, in: RoundedRectangle(cornerRadius: 6, style: .continuous),
+                                        scheme: scheme
                                     )
                             }
                             .buttonStyle(.plain)
@@ -239,9 +237,9 @@ struct CaptureToolbar: View {
                                     .font(.system(size: 12, weight: active ? .bold : .medium))
                                     .foregroundStyle(active ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
                                     .frame(width: 26, height: 24)
-                                    .background(
-                                        active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .airSelectionLens(
+                                        active: active, in: RoundedRectangle(cornerRadius: 6, style: .continuous),
+                                        scheme: scheme
                                     )
                             }
                             .buttonStyle(.plain)

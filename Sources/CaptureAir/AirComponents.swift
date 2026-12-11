@@ -87,6 +87,7 @@ struct AirIconButton: View {
     var size: CGSize = CGSize(width: 34, height: 34)
     var iconSize: CGFloat? = nil
     var tint: Color = AirTheme.glacialBlue
+    var selectionNamespace: Namespace.ID? = nil
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -107,12 +108,9 @@ struct AirIconButton: View {
                 .foregroundStyle(foregroundColor)
                 .frame(width: size.width, height: size.height)
                 .background(backgroundShape)
-                .overlay {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .strokeBorder(Color.white.opacity(scheme == .dark ? 0.30 : 0.18), lineWidth: 0.75)
-                    }
-                }
+                .airSelectionLens(active: isSelected,
+                                  in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+                                  scheme: scheme, namespace: selectionNamespace)
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
         .buttonStyle(AirPressButtonStyle())
@@ -134,28 +132,14 @@ struct AirIconButton: View {
     @ViewBuilder
     private var backgroundShape: some View {
         let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
-        if isSelected {
-            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            shape
-                .fill(AirTheme.activePillFill(scheme))
-                .overlay {
-                    if useGlass {
-                        shape.strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.85)
-                    }
-                }
-                .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
-        } else if isHovered && !isDisabled {
+        if !isSelected, isHovered, !isDisabled {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(useGlass
-                    ? Color.white.opacity(scheme == .dark ? 0.16 : 0.36)
-                    : Color.primary.opacity(scheme == .dark ? 0.14 : 0.08))
-        } else {
-            Color.clear
+                .fill(Color.primary.opacity(useGlass ? 0.075 : (scheme == .dark ? 0.14 : 0.08)))
         }
     }
 }
 
-/// Signature Capture Air primary CTA button (crisp ice-blue on dark, rich high-contrast cobalt on light).
+/// Primary action with a cool glass tint or a high-contrast solid gradient.
 struct AirPrimaryCTA: View {
     let title: String
     var icon: String? = nil
@@ -184,7 +168,7 @@ struct AirPrimaryCTA: View {
                         .font(.system(size: fontSize, weight: .semibold))
                 }
             }
-            .foregroundStyle(useGlass ? Color.white : AirTheme.selectedPillInk(scheme))
+            .foregroundStyle(useGlass ? AirTheme.floatingInk(scheme) : AirTheme.selectedPillInk(scheme))
             .padding(.horizontal, showsOnlyIcon ? 0 : (compact ? 13 : 15))
             .frame(width: showsOnlyIcon ? height : nil, height: height)
             .modifier(AirPrimaryCTABacking(
@@ -227,7 +211,7 @@ private struct AirPrimaryCTABacking: ViewModifier {
         if useGlass, #available(macOS 26.0, *) {
             content
                 .glassEffect(
-                    .regular.tint(Color(red: 0.08, green: 0.46, blue: 0.98).opacity(scheme == .dark ? 0.72 : 0.88)).interactive(),
+                    .regular.tint(AirTheme.glacialBlue.opacity(scheme == .dark ? 0.34 : 0.26)).interactive(),
                     in: shape
                 )
         } else {
