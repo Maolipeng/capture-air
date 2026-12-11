@@ -16,6 +16,8 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var lastIsCropping = false
     var cropDrag: (horizontal: NSRectEdge?, vertical: NSRectEdge?, origin: CGPoint, rect: CGRect)?
     var bandStart: CGFloat?
+    private(set) var selectionPointer: CGPoint?
+    private var selectionTrackingArea: NSTrackingArea?
 
     private var isSpaceHeld = false
     private var isPanning = false
@@ -40,6 +42,45 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         Task { @MainActor [weak self] in
             guard let self, let scroll = self.enclosingScrollView else { return }
             self.handleViewportChanged(scroll.contentView.bounds.size)
+        }
+    }
+
+    override func updateTrackingAreas() {
+        if let selectionTrackingArea { removeTrackingArea(selectionTrackingArea) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited],
+            owner: self
+        )
+        addTrackingArea(area)
+        selectionTrackingArea = area
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        updateSelectionPointer(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateSelectionPointer(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        updateSelectionPointer(nil)
+    }
+
+    private func updateSelectionPointer(_ point: CGPoint?) {
+        let previous = selectionPointer
+        selectionPointer = point
+        guard AirGlassRuntime.shared.isLiquidGlassActive, !model.showOriginalPreview,
+              cropDrag == nil, resizingLayerHandle == nil else { return }
+
+        if let draft = model.cropDraft, !model.isRemovingBand {
+            let frame = cropViewRect(draft, in: imageViewRect)
+            AirSelectionChrome.invalidateHover(on: frame, in: self, from: previous, to: point)
+        } else if !model.isCropping,
+                  let layer = model.document.state.layers.first(where: { $0.id == model.selectedLayerID }) {
+            let frame = toViewRect(layer.boundingBox)
+            AirSelectionChrome.invalidateHover(on: frame, in: self, from: previous, to: point)
         }
     }
 
@@ -188,6 +229,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         )
         clip.scroll(to: nextOrigin)
         scroll.reflectScrolledClipView(clip)
+        updateSelectionPointer(convert(windowPoint, from: nil))
     }
 
     override func magnify(with event: NSEvent) {
@@ -205,6 +247,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             }
         }
         super.scrollWheel(with: event)
+        updateSelectionPointer(convert(event.locationInWindow, from: nil))
     }
 
     private func beginPan(with event: NSEvent) {
@@ -212,6 +255,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         isPanning = true
         panStartScreen = NSEvent.mouseLocation
         panStartClipOrigin = clip.bounds.origin
+        updateSelectionPointer(nil)
         NSCursor.closedHand.set()
     }
 
@@ -262,6 +306,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         if model.showOriginalPreview { return }
 
         let pt = convert(event.locationInWindow, from: nil)
+        updateSelectionPointer(pt)
         if finishText(commit: true) { return }
         if let draft = model.cropDraft {
             beginCropDrag(at: pt, draft: draft)
@@ -364,7 +409,9 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         }
         if model.isCropping {
             if cropDrag != nil || bandStart != nil { autoscroll(with: event) }
-            updateCropDrag(at: convert(event.locationInWindow, from: nil))
+            let point = convert(event.locationInWindow, from: nil)
+            selectionPointer = point
+            updateCropDrag(at: point)
             return
         }
         guard let start = dragStart else { return }
@@ -399,8 +446,10 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             endPan()
             return
         }
+        let point = convert(event.locationInWindow, from: nil)
+        selectionPointer = visibleRect.contains(point) ? point : nil
         if model.isCropping {
-            updateCropDrag(at: convert(event.locationInWindow, from: nil))
+            updateCropDrag(at: point)
             cropDrag = nil
             bandStart = nil
             return

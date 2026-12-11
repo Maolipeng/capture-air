@@ -27,6 +27,7 @@ struct CaptureCanvasRenderer {
     let topSafeInset: CGFloat
     var showGuides: Bool = false
     var drag: CaptureCanvas.Drag?
+    var selectionPointer: CGPoint?
 
     private var scaleX: CGFloat { geometry.scaleX }
     private var scaleY: CGFloat { geometry.scaleY }
@@ -91,12 +92,21 @@ struct CaptureCanvasRenderer {
             }
 
             let frame = outline.insetBy(dx: 0.5, dy: 0.5)
+            let handles = stage == .editing ? geometry.handlePoints(of: outline) : []
+            let activeHandle: CaptureSelectionGeometry.HandleKind? = if case .resize(let handle, _) = drag {
+                handle
+            } else {
+                nil
+            }
             if usesGlass {
-                let active = switch drag {
-                case .select, .resize, .move: true
-                default: false
+                let draggedPoint: CGPoint? = switch drag {
+                case .select: mousePosition
+                case .resize: handles.first { $0.0 == activeHandle }?.1
+                default: nil
                 }
-                AirSelectionChrome.drawOutline(frame, in: context, active: active)
+                let rimLight = AirSelectionChrome.highlight(near: draggedPoint ?? selectionPointer,
+                                                            on: frame, dragging: draggedPoint != nil)
+                AirSelectionChrome.drawOutline(frame, in: context, highlight: rimLight)
             } else {
                 AirTheme.selectionBlue.setStroke()
                 let path = NSBezierPath(rect: frame)
@@ -105,12 +115,7 @@ struct CaptureCanvasRenderer {
             }
 
             if stage == .editing {
-                let activeHandle: CaptureSelectionGeometry.HandleKind? = if case .resize(let handle, _) = drag {
-                    handle
-                } else {
-                    nil
-                }
-                for (handle, pt) in geometry.handlePoints(of: outline) {
+                for (handle, pt) in handles {
                     if usesGlass {
                         AirSelectionChrome.drawHandle(at: pt, in: context, active: handle == activeHandle)
                         continue
@@ -227,8 +232,13 @@ struct CaptureCanvasRenderer {
             }
             context.saveGState()
             context.clip(to: clipRect)
-            AirSelectionChrome.drawOutline(toView(layer.boundingBox.insetBy(dx: -4, dy: -4)),
-                                           in: context, dashed: true, active: activeHandle != nil)
+            let box = toView(layer.boundingBox.insetBy(dx: -4, dy: -4))
+            let draggedPoint = layer.controlHandles.first(where: { $0.handle == activeHandle }).map {
+                toView(CGRect(origin: $0.point, size: .zero)).origin
+            }
+            let rimLight = AirSelectionChrome.highlight(near: draggedPoint ?? selectionPointer,
+                                                        on: box, dragging: draggedPoint != nil)
+            AirSelectionChrome.drawOutline(box, in: context, dashed: true, highlight: rimLight)
             for item in layer.controlHandles {
                 let point = toView(CGRect(origin: item.point, size: .zero)).origin
                 AirSelectionChrome.drawHandle(at: point, in: context, active: item.handle == activeHandle)

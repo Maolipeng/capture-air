@@ -39,6 +39,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     let textEditor = AnnotationTextEditor()
     var message: String?
     var mousePosition: CGPoint?
+    private var selectionPointer: CGPoint?
     var colorFormat: ColorCopyFormat
     private let topSafeInset: CGFloat
     private let showModeDock: Bool
@@ -155,6 +156,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         guard let window else { return }
         let pt = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         mousePosition = pt
+        updateSelectionPointer(pt)
         updateHoveredWindow(at: pt)
         needsDisplay = true
     }
@@ -221,7 +223,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
             pendingSuggestions: redactionReview.suggestions, mousePosition: mousePosition,
             measureStart: measureStart, measureEnd: measureEnd, colorFormat: colorFormat,
             message: message, stageHint: stageHint, topBadgeY: controls.topBadgeY, topSafeInset: topSafeInset,
-            showGuides: showCrosshairGuides, drag: drag
+            showGuides: showCrosshairGuides, drag: drag, selectionPointer: selectionPointer
         ).draw()
     }
 
@@ -245,6 +247,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         mousePosition = pt
+        updateSelectionPointer(pt)
         updateHoveredWindow(at: pt)
         if mode.stage == .selecting || mode.stage == .colorPicking || mode.stage == .measuring {
             needsDisplay = true
@@ -252,7 +255,26 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     override func mouseExited(with event: NSEvent) {
+        updateSelectionPointer(nil)
         updateHoveredWindow(at: CGPoint(x: -1, y: -1))
+    }
+
+    private func updateSelectionPointer(_ point: CGPoint?) {
+        let previous = selectionPointer
+        selectionPointer = point.flatMap { location in
+            let overControls = controls.modeDockFrame?.contains(location) == true
+                || controls.toolbarFrame?.contains(location) == true
+            return bounds.contains(location) && !overControls ? location : nil
+        }
+
+        guard AirGlassRuntime.shared.isLiquidGlassActive, mode.stage == .editing, drag == nil,
+              let selection else { return }
+        AirSelectionChrome.invalidateHover(on: selection.insetBy(dx: 0.5, dy: 0.5), in: self,
+                                          from: previous, to: selectionPointer)
+        if let layer = document.state.layers.first(where: { $0.id == selectedLayerID }) {
+            let box = toView(layer.boundingBox.insetBy(dx: -4, dy: -4))
+            AirSelectionChrome.invalidateHover(on: box, in: self, from: previous, to: selectionPointer)
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -453,6 +475,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         }
 
         self.drag = nil
+        updateSelectionPointer(pt)
         spaceMoving = false
         lastSelectPoint = nil
         previewLayer = nil

@@ -93,7 +93,12 @@ extension EditorDocumentView {
             let box = toViewRect(layer.boundingBox)
             let usesGlass = AirGlassRuntime.shared.isLiquidGlassActive
             if usesGlass {
-                AirSelectionChrome.drawOutline(box, in: context, dashed: true, active: resizingLayerHandle != nil)
+                let draggedPoint = layer.controlHandles.first(where: { $0.handle == resizingLayerHandle }).map {
+                    toViewRect(CGRect(origin: $0.point, size: .zero)).origin
+                }
+                let rimLight = AirSelectionChrome.highlight(near: draggedPoint ?? selectionPointer,
+                                                            on: box, dragging: draggedPoint != nil)
+                AirSelectionChrome.drawOutline(box, in: context, dashed: true, highlight: rimLight)
             } else {
                 NSColor.systemBlue.setStroke()
                 let path = NSBezierPath(rect: box)
@@ -152,7 +157,22 @@ extension EditorDocumentView {
         context.fillPath(using: .evenOdd)
         let usesGlass = AirGlassRuntime.shared.isLiquidGlassActive
         if usesGlass {
-            AirSelectionChrome.drawOutline(frame, in: context, active: cropDrag != nil)
+            let draggedPoint = cropDrag.map { drag in
+                let x: CGFloat = switch drag.horizontal {
+                case .minX: frame.minX
+                case .maxX: frame.maxX
+                default: selectionPointer?.x ?? frame.midX
+                }
+                let y: CGFloat = switch drag.vertical {
+                case .minY: frame.minY
+                case .maxY: frame.maxY
+                default: selectionPointer?.y ?? frame.midY
+                }
+                return CGPoint(x: x, y: y)
+            }
+            let rimLight = AirSelectionChrome.highlight(near: draggedPoint ?? selectionPointer,
+                                                        on: frame, dragging: draggedPoint != nil)
+            AirSelectionChrome.drawOutline(frame, in: context, highlight: rimLight)
         } else {
             context.setStrokeColor(NSColor.systemBlue.cgColor)
             context.setLineWidth(2)

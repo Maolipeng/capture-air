@@ -13,6 +13,7 @@ final class ImageEditorWindowManager: NSObject, NSWindowDelegate {
         win.title = title
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.isReleasedWhenClosed = false
+        win.acceptsMouseMovedEvents = true
         win.setContentSize(NSSize(width: 1160, height: 760))
         AirTheme.styleWindow(win, unifiedToolbar: true, level: AirTheme.WindowPriority.workspace)
         win.center()
