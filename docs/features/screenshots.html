@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>截图与标注 · 拾屏 Capture Air</title>
+  <meta name="description" content="框选一块区域、一个窗口，或把两个显示器上的内容截进同一张图。用箭头指出位置，用遮盖挡住敏感内容，然后从浮窗直接拖给同事。">
+  <link rel="icon" type="image/png" href="../icon.png">
+  <script src="../theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./feature.css">
+  <link rel="stylesheet" href="./feature-visuals.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container site-nav__inner">
+      <a class="brand" href="../index.html">
+        <img class="brand__icon" src="../icon.png" alt="" width="30" height="30">
+        <span class="brand__name" data-i18n="brandName">拾屏</span>
+        <span class="brand__sub" data-i18n="brandSub">Capture Air</span>
+      </a>
+      <div class="nav-actions">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch to English" title="Switch to English">EN</button>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换浅色 / 暗黑模式" title="切换浅色 / 暗黑模式">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41m0-14.14-1.41 1.41M6.34 17.66l-1.41 1.41"/>
+          </svg>
+        </button>
+        <a class="btn btn--primary btn--sm" href="../index.html#download" data-i18n="navDownload">免费下载</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="feature-hero">
+      <div class="container">
+        <a class="feature-back" href="../index.html#features" data-i18n="featureBack">全部功能</a>
+        <div class="feature-intro">
+          <div>
+            <p class="feature-topic" data-i18n="featureTopic">截图与标注</p>
+            <h1 data-i18n="featureTitle">把截图变成一条说得清的问题反馈</h1>
+            <p class="feature-lead" data-i18n="featureLead">框选一块区域、一个窗口，或把两个显示器上的内容截进同一张图。用箭头指出位置，用遮盖挡住敏感内容，然后从浮窗直接拖给同事。</p>
+          <a class="feature-card__link" href="../index.html?preview=annotate#showcase" data-i18n="featurePreview">试用首页交互预览</a>
+          </div>
+          <figure class="feature-figure">
+            <div class="feature-diagram" aria-hidden="true">
+              <div class="diagram-window"><strong class="diagram-title" data-i18n="diagramTitle">已标注的截图</strong>
+                <div class="diagram-picture"><img src="../capture-preview.webp" alt="" width="1280" height="721" decoding="async"><span class="diagram-picture__callout" data-i18n="diagramCallout">标出重点</span><span class="diagram-picture__outline"></span>
+                </div>
+              </div>
+            </div>
+            <figcaption data-i18n="diagramCaption">功能示意 · 用框选和指示线把需要讨论的位置标出来。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+    <div class="container feature-content">
+      <section>
+        <h2 data-i18n="featureSteps">怎么用</h2>
+        <ol class="feature-steps">
+          <li>
+            <h3 data-i18n="stepTitle0">选中画面</h3>
+            <p data-i18n="stepBody0">按 ⌥⇧A 开始区域截图。拖动选择范围，或按空格切到窗口模式。按回车可直接复制。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle1">指出问题</h3>
+            <p data-i18n="stepBody1">在标注栏加箭头、矩形和批注。分享前用实色遮盖挡住需要隐藏的账号或字段。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle2">发出去，必要时再改</h3>
+            <p data-i18n="stepBody2">把快捷浮窗里的截图拖进聊天或工单。要改箭头或文字时，在资料库打开原有记录继续编辑。</p>
+          </li>
+        </ol>
+      </section>
+      <div class="feature-outcomes">
+        <section class="feature-example">
+          <h2 data-i18n="exampleTitle">反馈商店页面的按钮错位</h2>
+          <p data-i18n="exampleBody">框住按钮和相邻元素，标出和预期对齐的位置，遮住测试账号后直接拖进工单。</p>
+          <h3 data-i18n="noteTitle" id="cross-display">跨屏截图</h3>
+          <p data-i18n="noteBody">按 ⌥⇧A 后，从任意显示器开始拖选。选区可以跨过显示器边界，拾屏会统一 Retina 与外接屏的像素比例再拼成一张图。</p>
+        </section>
+        <section class="feature-result">
+          <h2 data-i18n="featureResult">你会得到</h2>
+          <ul class="feature-result__list">
+          <li><span data-i18n="resultLabel0">标注图</span><span data-i18n="resultBody0">箭头、编号或评审批注</span></li>
+          <li><span data-i18n="resultLabel1">历史记录</span><span data-i18n="resultBody1">保留底图和可修改的标注</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <section class="container feature-related">
+      <h2 data-i18n="featureRelated">相关功能</h2>
+      <ul class="feature-related__links">
+        <li><a class="feature-card__link" href="./scrolling-capture.html" data-i18n="related0">滚动长截图</a></li>
+        <li><a class="feature-card__link" href="./design-review.html" data-i18n="related1">设计对照与界面验收</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <script type="application/json" id="page-translations">
+    {
+      "pageTitle": "Screenshots & Annotation – Capture Air",
+      "pageDesc": "Capture an area, a window, or a selection spanning two displays. Point out the issue with an arrow, cover sensitive details, then drag the result from the floating thumbnail into a conversation.",
+      "resultLabel0": "Annotated image",
+      "resultBody0": "Arrows, step numbers, or review notes",
+      "resultLabel1": "Editable history",
+      "resultBody1": "Original image and editable annotations",
+      "stepTitle0": "Select the area",
+      "stepBody0": "Press ⌥⇧A for area capture. Drag a selection or press Space to switch to window mode. Press Return to copy it.",
+      "stepTitle1": "Explain the issue",
+      "stepBody1": "Use arrows, rectangles, and labels in the annotation toolbar. Apply a solid mask over private accounts or fields before sharing.",
+      "stepTitle2": "Send it and revise if needed",
+      "stepBody2": "Drag the floating screenshot into chat or a ticket. Open the item from the library if you need to revise an arrow or a label.",
+      "related0": "Scrolling Capture",
+      "related1": "Design Comparison & UI Review",
+      "featureTopic": "Screenshots & Annotation",
+      "featureTitle": "Turn a screenshot into clear feedback",
+      "featureLead": "Capture an area, a window, or a selection spanning two displays. Point out the issue with an arrow, cover sensitive details, then drag the result from the floating thumbnail into a conversation.",
+      "exampleTitle": "Report a misaligned button",
+      "exampleBody": "Capture the button and nearby elements, mark the expected alignment, and cover the test account before dragging the image into a ticket.",
+      "noteTitle": "Capture across displays",
+      "noteBody": "Press ⌥⇧A and start dragging from either display. The selection can cross display boundaries. Capture Air normalizes pixel density before stitching the result.",
+      "diagramTitle": "Annotated screenshot",
+      "diagramCallout": "Point out a detail",
+      "diagramCaption": "Illustration · Mark the area you want to discuss with a box and a callout."
+    }
+  </script>
+  <script src="../i18n.js"></script>
+</body>
+</html>

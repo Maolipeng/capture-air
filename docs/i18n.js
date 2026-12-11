@@ -7,6 +7,24 @@
     navScenarios: 'Workflows',
     navSpecs: 'Privacy & Shortcuts',
     navDownload: 'Download',
+    themeToggle: 'Switch light or dark appearance',
+    learnScreenshots: 'How to capture and annotate',
+    learnCrossDisplay: 'How to capture across displays',
+    learnScrolling: 'How to capture a scrolling page',
+    learnRecording: 'How to record a demo and capture steps',
+    learnOCR: 'How to copy and translate text',
+    learnPinMirror: 'How to pin and mirror your screen',
+    learnKits: 'How to organize and hand off a project',
+    learnEvidence: 'How to archive and verify evidence',
+    learnActions: 'How to build a Super Action',
+    learnDesign: 'How to review a UI against a design',
+    designReviewTitle: 'Design comparison and UI review',
+    designReviewDesc: 'Overlay the design on the implemented UI, measure spacing and colors, and send an annotated screenshot to the developer.',
+    featureBack: 'All features',
+    featurePreview: 'Try the interactive preview',
+    featureSteps: 'How to use it',
+    featureResult: 'What you get',
+    featureRelated: 'Related features',
     brandName: 'Capture Air',
     brandSub: '拾屏',
     heroBadgePrefix: 'Native Open-Source macOS · Apple Silicon DMG ',
@@ -86,7 +104,7 @@
     stageCapLeft: '<strong>Tip</strong>: Click tabs above or press keys <kbd class="kbd">1</kbd>–<kbd class="kbd">5</kbd> to explore workflows',
     stageCapRight: 'Native Light & Dark Mode · EN / 中文',
     featHeadH2: 'Capture, annotate, record, and organize',
-    featHeadP: 'Crafted from the ground up with Swift 6, AppKit & ScreenCaptureKit — instant response, zero Electron bloat, zero subscriptions.',
+    featHeadP: 'Pick a task to see how to do it in Capture Air and what you will get at the end.',
     f1Title: '16 Non-Destructive Tools & History Re-Editing',
     f1Desc: 'Crop and annotate after capture. Drag the bottom crop edge to trim excess content from a scrolling capture. Use 16 annotation tools, double-click text to edit it, and reopen annotated screenshots from History.',
     f1L1: 'Line / Ellipse / Callout / Review Stamps',
@@ -122,7 +140,7 @@
     evidenceAuto: 'Optional automatic timestamping for unedited screenshots and completed recordings',
     evidenceExport: 'Export originals, timestamp receipts, a Chinese verification guide, and an evidence index',
     evidenceVerify: 'Recipients can verify the archive independently with OpenSSL',
-    evidenceGuide: 'Read the evidence and verification guide →',
+    evidenceGuide: 'Read the verification guide',
     automationTitle: 'Chain routine tasks with Super Actions',
     automationDesc: 'Pass images or recognized text to a configured macOS shortcut or a local script, then use its output in the next step. Retry preserves completed steps for the same workflow and input.',
     scenHeadH2: 'Built for everyday communication, writing, engineering & design',
@@ -198,11 +216,13 @@
 
   var zhCache = {};
   var htmlKeys = { heroTitle: true, heroLead: true, toolDockLeft: true, crossP: true, stageCapLeft: true };
+  var pageTranslations = document.getElementById('page-translations');
+  var english = Object.assign({}, EN, pageTranslations ? JSON.parse(pageTranslations.textContent) : {});
+  var langFromURL = /[?&]lang=(en|zh)(?:&|$)/i.exec(window.location.search);
 
   function detectInitialLang() {
+    if (langFromURL) return langFromURL[1].toLowerCase();
     try {
-      var m = /[?&]lang=(en|zh)/i.exec(window.location.search);
-      if (m) return m[1].toLowerCase();
       var saved = localStorage.getItem('ca-lang');
       if (saved === 'en' || saved === 'zh') return saved;
     } catch (e) {}
@@ -240,7 +260,7 @@
     document.documentElement.lang = currentLang === 'en' ? 'en' : 'zh-CN';
     document.documentElement.setAttribute('data-lang', currentLang);
 
-    var dict = currentLang === 'en' ? EN : zhCache;
+    var dict = currentLang === 'en' ? english : zhCache;
     document.title = dict.pageTitle || zhCache.pageTitle;
     var evidenceGuide = document.querySelector('[data-evidence-guide]');
     if (evidenceGuide) {
@@ -286,18 +306,34 @@
       toggle.setAttribute('aria-label', currentLang === 'en' ? '切换到简体中文' : 'Switch to English');
       toggle.setAttribute('title', currentLang === 'en' ? '切换到简体中文' : 'Switch to English');
     }
+    var themeToggle = document.getElementById('theme-toggle');
+    if (themeToggle) {
+      var themeLabel = currentLang === 'en' ? EN.themeToggle : '切换浅色 / 暗黑模式';
+      themeToggle.setAttribute('aria-label', themeLabel);
+      themeToggle.setAttribute('title', themeLabel);
+    }
+  }
+
+  function saveLanguage(lang) {
+    try { localStorage.setItem('ca-lang', lang); } catch (e) {}
   }
 
   window.__caGetLang = function () { return currentLang; };
 
   cacheOriginalChinese();
   applyLanguage(detectInitialLang());
+  if (langFromURL) saveLanguage(currentLang);
 
   var toggleBtn = document.getElementById('lang-toggle');
   if (toggleBtn) {
     toggleBtn.addEventListener('click', function () {
       var next = currentLang === 'en' ? 'zh' : 'en';
-      try { localStorage.setItem('ca-lang', next); } catch (e) {}
+      saveLanguage(next);
+      if (langFromURL) {
+        var url = new URL(window.location.href);
+        url.searchParams.set('lang', next);
+        window.history.replaceState(window.history.state, '', url);
+      }
       applyLanguage(next);
     });
   }

@@ -8,16 +8,7 @@
   <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="./icon.png">
-  <script>
-    (function () {
-      try {
-        var saved = localStorage.getItem('ca-theme');
-        if (saved === 'dark' || saved === 'light') {
-          document.documentElement.setAttribute('data-theme', saved);
-        }
-      } catch (e) {}
-    })();
-  </script>
+  <script src="./theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
@@ -37,7 +28,7 @@
       <nav aria-label="Primary Navigation">
         <ul class="nav-links">
           <li><a href="#showcase" data-i18n="navShowcase">交互预览</a></li>
-          <li><a href="#features" data-i18n="navFeatures">全能合集</a></li>
+          <li><a href="#features" data-i18n="navFeatures">功能介绍</a></li>
           <li><a href="#scenarios" data-i18n="navScenarios">高频场景</a></li>
           <li><a href="#specs" data-i18n="navSpecs">隐私与快捷键</a></li>
           <li><a href="https://github.com/Maolipeng/capture-air" target="_blank" rel="noopener">GitHub</a></li>
@@ -400,7 +391,7 @@
       <div class="container">
         <div class="section-head">
           <h2 data-i18n="featHeadH2">从截图与标注，到录屏和整理交付</h2>
-          <p data-i18n="featHeadP">每个工具都按 macOS 原生质感从底层打磨，响应快如系统自带，没有任何冗重弹窗与订阅套路。</p>
+          <p data-i18n="featHeadP">选一个你想完成的任务，查看在拾屏里的具体做法和最终能拿到的结果。</p>
         </div>
 
         <div class="feature-grid">
@@ -417,6 +408,7 @@
               <li data-i18n="f1L2">高斯模糊 / 马赛克 / 本地智能脱敏</li>
               <li data-i18n="f1L3">2× 放大镜 / 聚光灯 / 非破坏性历史</li>
             </ul>
+            <a class="feature-card__link" href="./features/screenshots.html" data-i18n="learnScreenshots">查看截图与标注用法</a>
           </article>
 
           <article class="feature-card">
@@ -431,6 +423,7 @@
               <li data-i18n="f2L1">任意副屏直截</li>
               <li data-i18n="f2L2">跨屏自动统一 DPI</li>
             </ul>
+            <a class="feature-card__link" href="./features/screenshots.html#cross-display" data-i18n="learnCrossDisplay">查看跨屏截图用法</a>
           </article>
 
           <article class="feature-card">
@@ -445,6 +438,7 @@
               <li data-i18n="f3L1">闭环自适应滚动 · 自动触底停止</li>
               <li data-i18n="f3L2">实时长图预览与接缝检查</li>
             </ul>
+            <a class="feature-card__link" href="./features/scrolling-capture.html" data-i18n="learnScrolling">查看长截图用法</a>
           </article>
 
           <article class="feature-card">
@@ -459,6 +453,7 @@
               <li data-i18n="f4L1">逐点编辑运镜 + 实时预览</li>
               <li data-i18n="f4L2">录屏自动隐藏桌面图标</li>
             </ul>
+            <a class="feature-card__link" href="./features/recording.html" data-i18n="learnRecording">查看录屏与步骤稿用法</a>
           </article>
 
           <article class="feature-card">
@@ -473,6 +468,7 @@
               <li data-i18n="f5L1">二维码自动识别</li>
               <li data-i18n="f5L2">零数据上传云端</li>
             </ul>
+            <a class="feature-card__link" href="./features/ocr.html" data-i18n="learnOCR">查看识字与翻译用法</a>
           </article>
 
           <article class="feature-card">
@@ -487,6 +483,7 @@
               <li data-i18n="f6L1">右下角 4 卡堆叠快捷浮窗</li>
               <li data-i18n="f6L2">Shottr 风格自动边缘测距</li>
             </ul>
+            <a class="feature-card__link" href="./features/pin-and-mirror.html" data-i18n="learnPinMirror">查看贴图与实时镜像用法</a>
           </article>
 
           <article class="feature-card feature-card--wide">
@@ -502,9 +499,10 @@
               <li data-i18n="f7L2">自动生成 README.md 图文索引</li>
               <li data-i18n="f7L3">历史清理自动保护物料集文件</li>
             </ul>
+            <a class="feature-card__link" href="./features/material-kits.html" data-i18n="learnKits">查看物料集用法</a>
           </article>
 
-          <article class="feature-card feature-card--wide" id="evidence">
+          <article class="feature-card" id="evidence">
             <h3 class="feature-card__title"><span data-i18n="evidenceTitle">原件存证与独立核验</span></h3>
             <p data-i18n="evidenceDesc">在「资料库 → 存证」归档截图、录屏或本地文件。拾屏为原件生成 SHA-256 清单，可按需向配置好的大陆服务或内置国际服务申请 RFC 3161 时间戳。</p>
             <ul class="feature-card__list">
@@ -512,12 +510,19 @@
               <li data-i18n="evidenceExport">导出原件、签发回执、中文核验说明和证据清单</li>
               <li data-i18n="evidenceVerify">接收方可用 OpenSSL 独立复核</li>
             </ul>
-            <p><a href="https://github.com/Maolipeng/capture-air/blob/main/README.zh-CN.md#存证与核验" data-evidence-guide data-i18n="evidenceGuide">查看存证与核验说明 →</a></p>
+            <a class="feature-card__link" href="./features/evidence.html" data-i18n="learnEvidence">查看存证与核验用法</a>
           </article>
 
-          <article class="feature-card feature-card--wide">
+          <article class="feature-card">
+            <h3 class="feature-card__title"><span data-i18n="designReviewTitle">设计稿对照与界面验收</span></h3>
+            <p data-i18n="designReviewDesc">把实现页面与设计稿叠加对照，用取色和测距标明差异，再将带标注的截图发给开发。</p>
+            <a class="feature-card__link" href="./features/design-review.html" data-i18n="learnDesign">查看界面验收用法</a>
+          </article>
+
+          <article class="feature-card">
             <h3 class="feature-card__title"><span data-i18n="automationTitle">用超级动作串起常用操作</span></h3>
             <p data-i18n="automationDesc">将裁剪后的图片或识别出的文字交给已配置的 macOS 快捷指令与本地脚本，再把结果传给下一步。重试沿用同一流程和输入的已完成步骤。</p>
+            <a class="feature-card__link" href="./features/super-actions.html" data-i18n="learnActions">查看超级动作用法</a>
           </article>
         </div>
       </div>
@@ -558,6 +563,7 @@
             <h3 data-i18n="s4H3">自动边缘测距、PSD 走查对比与演示画板</h3>
             <p data-i18n="s4P">内置屏幕取色（HEX/RGB）、悬停自动边缘十字测距、PNG/PSD 设计稿叠加像素对比、全屏演示白板与可编排的「超级动作」工作流，专业场景同样从容。</p>
             <div class="scenario-card__flow" data-i18n="s4Flow">取色 / 自动测距 / PSD 像素比对 / 演示画板 / 超级动作</div>
+            <a class="feature-card__link" href="./features/design-review.html" data-i18n="learnDesign">查看界面验收用法</a>
           </article>
         </div>
       </div>
@@ -700,23 +706,6 @@
 
   <script>
     (function () {
-      var root = document.documentElement;
-      var themeBtn = document.getElementById('theme-toggle');
-
-      function currentTheme() {
-        var explicit = root.getAttribute('data-theme');
-        if (explicit === 'dark' || explicit === 'light') return explicit;
-        return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      }
-
-      if (themeBtn) {
-        themeBtn.addEventListener('click', function () {
-          var next = currentTheme() === 'dark' ? 'light' : 'dark';
-          root.setAttribute('data-theme', next);
-          try { localStorage.setItem('ca-theme', next); } catch (e) {}
-        });
-      }
-
       // Interactive Mode Switcher (Click + Number Keys 1-5)
       var modeButtons = Array.prototype.slice.call(document.querySelectorAll('[data-mode]'));
       var modePanels = Array.prototype.slice.call(document.querySelectorAll('[data-panel]'));
@@ -728,6 +717,11 @@
         modePanels.forEach(function (panel) {
           panel.hidden = panel.getAttribute('data-panel') !== mode;
         });
+      }
+
+      var preview = new URLSearchParams(window.location.search).get('preview');
+      if (modeButtons.some(function (button) { return button.getAttribute('data-mode') === preview; })) {
+        selectMode(preview);
       }
 
       modeButtons.forEach(function (btn) {

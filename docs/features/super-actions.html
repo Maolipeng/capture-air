@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>超级动作 · 拾屏 Capture Air</title>
+  <meta name="description" content="把加水印、识字、保存等处理排好顺序。需要接入自己的工作流时，可以把图片或文字传给已配置的 macOS 快捷指令或本地脚本。">
+  <link rel="icon" type="image/png" href="../icon.png">
+  <script src="../theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./feature.css">
+  <link rel="stylesheet" href="./feature-visuals.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container site-nav__inner">
+      <a class="brand" href="../index.html">
+        <img class="brand__icon" src="../icon.png" alt="" width="30" height="30">
+        <span class="brand__name" data-i18n="brandName">拾屏</span>
+        <span class="brand__sub" data-i18n="brandSub">Capture Air</span>
+      </a>
+      <div class="nav-actions">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch to English" title="Switch to English">EN</button>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换浅色 / 暗黑模式" title="切换浅色 / 暗黑模式">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41m0-14.14-1.41 1.41M6.34 17.66l-1.41 1.41"/>
+          </svg>
+        </button>
+        <a class="btn btn--primary btn--sm" href="../index.html#download" data-i18n="navDownload">免费下载</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="feature-hero">
+      <div class="container">
+        <a class="feature-back" href="../index.html#features" data-i18n="featureBack">全部功能</a>
+        <div class="feature-intro">
+          <div>
+            <p class="feature-topic" data-i18n="featureTopic">超级动作</p>
+            <h1 data-i18n="featureTitle">把反复做的截图处理存成一套流程</h1>
+            <p class="feature-lead" data-i18n="featureLead">把加水印、识字、保存等处理排好顺序。需要接入自己的工作流时，可以把图片或文字传给已配置的 macOS 快捷指令或本地脚本。</p>
+          </div>
+          <figure class="feature-figure">
+            <div class="feature-diagram" aria-hidden="true">
+              <div class="diagram-actions">
+                <div class="diagram-window">
+                  <div class="diagram-row"><strong data-i18n="diagramInput">打开一张截图</strong>
+                  </div>
+                </div><span class="diagram-arrow">↓</span>
+                <div class="diagram-window">
+                  <div class="diagram-row"><strong data-i18n="diagramAction">加水印</strong><small data-i18n="diagramRepeat">沿用同一设置</small>
+                  </div>
+                </div><span class="diagram-arrow">↓</span>
+                <div class="diagram-window">
+                  <div class="diagram-row"><strong data-i18n="diagramSave">保存到项目目录</strong><small class="diagram-mono">PNG</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <figcaption data-i18n="diagramCaption">功能示意 · 保存一次动作顺序，后续图片直接复用。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+    <div class="container feature-content">
+      <section>
+        <h2 data-i18n="featureSteps">怎么用</h2>
+        <ol class="feature-steps">
+          <li>
+            <h3 data-i18n="stepTitle0">用一张样图开始</h3>
+            <p data-i18n="stepBody0">在图片编辑器打开「超级动作」，新建流程。先把必需的两三个处理排好，例如加水印后保存。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle1">接上现有的处理方式</h3>
+            <p data-i18n="stepBody1">有现成的快捷指令或本地脚本时，把它加入步骤，并明确需要传入图片还是文字、如何读取结果。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle2">检查结果后复用</h3>
+            <p data-i18n="stepBody2">先运行一次验证图片或文件。相同流程和输入出错后重试时，拾屏会保留已完成步骤。</p>
+          </li>
+        </ol>
+      </section>
+      <div class="feature-outcomes">
+        <section class="feature-example">
+          <h2 data-i18n="exampleTitle">为内部教程统一截图格式</h2>
+          <p data-i18n="exampleBody">把加水印和存到指定位置保存为一个动作。下一张截图直接运行同一流程，无需再逐项设置。</p>
+          <h3 data-i18n="noteTitle">脚本步骤</h3>
+          <p data-i18n="noteBody">本地脚本可使用 Bash、Zsh 或 Python。运行前检查脚本内容、输入输出和目标路径。</p>
+        </section>
+        <section class="feature-result">
+          <h2 data-i18n="featureResult">你会得到</h2>
+          <ul class="feature-result__list">
+          <li><span data-i18n="resultLabel0">可复用流程</span><span data-i18n="resultBody0">保存步骤顺序和各步参数</span></li>
+          <li><span data-i18n="resultLabel1">流程输出</span><span data-i18n="resultBody1">取决于最后一步，可产出图片、识别文本或文件</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <section class="container feature-related">
+      <h2 data-i18n="featureRelated">相关功能</h2>
+      <ul class="feature-related__links">
+        <li><a class="feature-card__link" href="./ocr.html" data-i18n="related0">本机识字与翻译</a></li>
+        <li><a class="feature-card__link" href="./material-kits.html" data-i18n="related1">项目物料集</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <script type="application/json" id="page-translations">
+    {
+      "pageTitle": "Super Actions – Capture Air",
+      "pageDesc": "Arrange steps such as watermarking, OCR, and saving. Pass images or text to a configured macOS shortcut or local script when you need to connect your own workflow.",
+      "resultLabel0": "Reusable workflow",
+      "resultBody0": "Saved step order and settings",
+      "resultLabel1": "Workflow output",
+      "resultBody1": "An image, recognized text, or a file, depending on the final step",
+      "stepTitle0": "Start with one sample image",
+      "stepBody0": "Open Super Actions from the image editor and create a workflow. Begin with essentials such as watermarking and saving.",
+      "stepTitle1": "Connect an existing action",
+      "stepBody1": "Add a shortcut or local script when needed. Set the expected input, such as an image or text, and how to read its output.",
+      "stepTitle2": "Check the result and reuse it",
+      "stepBody2": "Run it once and inspect the result. When retrying with the same workflow and input, Capture Air keeps the steps that already completed.",
+      "related0": "On-Device OCR & Translation",
+      "related1": "Project Kits",
+      "featureTopic": "Super Actions",
+      "featureTitle": "Save repetitive screenshot edits as a workflow",
+      "featureLead": "Arrange steps such as watermarking, OCR, and saving. Pass images or text to a configured macOS shortcut or local script when you need to connect your own workflow.",
+      "exampleTitle": "Standardize screenshots for internal guides",
+      "exampleBody": "Save watermarking and export to a chosen location as one action. Run it on the next screenshot without re-entering each setting.",
+      "noteTitle": "Script steps",
+      "noteBody": "Local script steps can use Bash, Zsh, or Python. Review the script, its inputs and outputs, and its destination before running it.",
+      "diagramInput": "Open a screenshot",
+      "diagramAction": "Add watermark",
+      "diagramRepeat": "Reuse settings",
+      "diagramSave": "Save to project folder",
+      "diagramCaption": "Illustration · Save the sequence once and reuse it on future screenshots."
+    }
+  </script>
+  <script src="../i18n.js"></script>
+</body>
+</html>

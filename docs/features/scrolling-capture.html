@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>滚动长截图 · 拾屏 Capture Air</title>
+  <meta name="description" content="保存网页、聊天记录或多屏高的文档时，让拾屏一边采集一边拼接，再在实时预览里检查接缝。">
+  <link rel="icon" type="image/png" href="../icon.png">
+  <script src="../theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./feature.css">
+  <link rel="stylesheet" href="./feature-visuals.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container site-nav__inner">
+      <a class="brand" href="../index.html">
+        <img class="brand__icon" src="../icon.png" alt="" width="30" height="30">
+        <span class="brand__name" data-i18n="brandName">拾屏</span>
+        <span class="brand__sub" data-i18n="brandSub">Capture Air</span>
+      </a>
+      <div class="nav-actions">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch to English" title="Switch to English">EN</button>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换浅色 / 暗黑模式" title="切换浅色 / 暗黑模式">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41m0-14.14-1.41 1.41M6.34 17.66l-1.41 1.41"/>
+          </svg>
+        </button>
+        <a class="btn btn--primary btn--sm" href="../index.html#download" data-i18n="navDownload">免费下载</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="feature-hero">
+      <div class="container">
+        <a class="feature-back" href="../index.html#features" data-i18n="featureBack">全部功能</a>
+        <div class="feature-intro">
+          <div>
+            <p class="feature-topic" data-i18n="featureTopic">滚动长截图</p>
+            <h1 data-i18n="featureTitle">把一整段长内容保存成一张图</h1>
+            <p class="feature-lead" data-i18n="featureLead">保存网页、聊天记录或多屏高的文档时，让拾屏一边采集一边拼接，再在实时预览里检查接缝。</p>
+          <a class="feature-card__link" href="../index.html?preview=scroll#showcase" data-i18n="featurePreview">试用首页交互预览</a>
+          </div>
+          <figure class="feature-figure">
+            <div class="feature-diagram" aria-hidden="true">
+              <div class="diagram-columns diagram-columns--flow">
+                <div>
+                  <div class="diagram-row diagram-scroll-frame"><span data-i18n="diagramFrameOne">第一屏</span>
+                  </div>
+                  <div class="diagram-row diagram-scroll-frame"><span data-i18n="diagramFrameTwo">第二屏</span>
+                  </div>
+                  <div class="diagram-row diagram-scroll-frame"><span data-i18n="diagramFrameThree">第三屏</span>
+                  </div>
+                </div><span class="diagram-arrow">→</span>
+                <div class="diagram-window diagram-scroll-result"><strong class="diagram-title" data-i18n="diagramTitle">拼接后的长图</strong>
+                  <div class="diagram-row"><span data-i18n="diagramTop">顶部</span>
+                  </div>
+                  <div class="diagram-row"><span data-i18n="diagramMiddle">正文</span>
+                  </div>
+                  <div class="diagram-row"><span data-i18n="diagramBottom">末尾</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <figcaption data-i18n="diagramCaption">功能示意 · 把滚动中的多屏内容拼成一张连续的图。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+    <div class="container feature-content">
+      <section>
+        <h2 data-i18n="featureSteps">怎么用</h2>
+        <ol class="feature-steps">
+          <li>
+            <h3 data-i18n="stepTitle0">选中滚动区域</h3>
+            <p data-i18n="stepBody0">按 ⌥⇧L，框住正文或聊天消息所在的滚动区域。侧栏和浮层尽量留在选区外。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle1">开始滚动并检查拼接</h3>
+            <p data-i18n="stepBody1">使用自动滚动，或手动向上、向下补截。在实时预览里检查接缝，自动滚动到内容底部会停止。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle2">裁掉多余内容</h3>
+            <p data-i18n="stepBody2">完成后在编辑器里裁掉多余的顶栏或末尾空白，再复制、保存或标注。</p>
+          </li>
+        </ol>
+      </section>
+      <div class="feature-outcomes">
+        <section class="feature-example">
+          <h2 data-i18n="exampleTitle">保留一段完整的客服沟通</h2>
+          <p data-i18n="exampleBody">从首次反馈滚到解决记录，保存成一张按顺序阅读的图片，让后来接手的人一次看到上下文。</p>
+          <h3 data-i18n="noteTitle">自动滚动权限</h3>
+          <p data-i18n="noteBody">自动滚动需要 macOS 辅助功能权限。也可以直接选择手动滚动来完成拼接。</p>
+        </section>
+        <section class="feature-result">
+          <h2 data-i18n="featureResult">你会得到</h2>
+          <ul class="feature-result__list">
+          <li><span data-i18n="resultLabel0">长图</span><span data-i18n="resultBody0">一张连续图片，最高 16,000 px</span></li>
+          <li><span data-i18n="resultLabel1">可编辑图片</span><span data-i18n="resultBody1">去掉多余的顶部和底部，再标注</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <section class="container feature-related">
+      <h2 data-i18n="featureRelated">相关功能</h2>
+      <ul class="feature-related__links">
+        <li><a class="feature-card__link" href="./screenshots.html" data-i18n="related0">截图与标注</a></li>
+        <li><a class="feature-card__link" href="./ocr.html" data-i18n="related1">本机识字与翻译</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <script type="application/json" id="page-translations">
+    {
+      "pageTitle": "Scrolling Capture – Capture Air",
+      "pageDesc": "Save a web page, chat thread, or multi-screen document. Capture Air stitches frames as you scroll, with a live preview for checking seams.",
+      "resultLabel0": "Long image",
+      "resultBody0": "One stitched image up to 16,000 px tall",
+      "resultLabel1": "Editable image",
+      "resultBody1": "Trim unwanted material and add annotations",
+      "stepTitle0": "Select the scroll area",
+      "stepBody0": "Press ⌥⇧L and select the scrolling text or message area. Keep sidebars and overlays outside the selection where possible.",
+      "stepTitle1": "Scroll and check the seams",
+      "stepBody1": "Start auto-scroll or scroll up and down manually to fill in the capture. Check seams in the live preview. Auto-scroll stops at the bottom.",
+      "stepTitle2": "Trim the result",
+      "stepBody2": "Open the result in the editor, trim unwanted headers or blank space, then copy, save, or annotate it.",
+      "related0": "Screenshots & Annotation",
+      "related1": "On-Device OCR & Translation",
+      "featureTopic": "Scrolling Capture",
+      "featureTitle": "Save a long page as one image",
+      "featureLead": "Save a web page, chat thread, or multi-screen document. Capture Air stitches frames as you scroll, with a live preview for checking seams.",
+      "exampleTitle": "Keep a full support conversation",
+      "exampleBody": "Capture from the initial report to the resolution. The next person can read the entire exchange in order from one image.",
+      "noteTitle": "Permission for auto-scroll",
+      "noteBody": "Auto-scroll requires macOS Accessibility permission. You can also scroll manually to stitch the capture.",
+      "diagramFrameOne": "First screen",
+      "diagramFrameTwo": "Second screen",
+      "diagramFrameThree": "Third screen",
+      "diagramTitle": "Stitched capture",
+      "diagramTop": "Top",
+      "diagramMiddle": "Content",
+      "diagramBottom": "End",
+      "diagramCaption": "Illustration · Stitch multiple screenfuls of a scrolling page into one continuous image."
+    }
+  </script>
+  <script src="../i18n.js"></script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>原件存证与独立核验 · 拾屏 Capture Air</title>
+  <meta name="description" content="归档截图、录屏或本地文件，生成 SHA-256 清单。需要签发时间记录时，可以给清单申请 RFC 3161 时间戳，并把核验所需材料一起导出。">
+  <link rel="icon" type="image/png" href="../icon.png">
+  <script src="../theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./feature.css">
+  <link rel="stylesheet" href="./feature-visuals.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container site-nav__inner">
+      <a class="brand" href="../index.html">
+        <img class="brand__icon" src="../icon.png" alt="" width="30" height="30">
+        <span class="brand__name" data-i18n="brandName">拾屏</span>
+        <span class="brand__sub" data-i18n="brandSub">Capture Air</span>
+      </a>
+      <div class="nav-actions">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch to English" title="Switch to English">EN</button>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换浅色 / 暗黑模式" title="切换浅色 / 暗黑模式">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41m0-14.14-1.41 1.41M6.34 17.66l-1.41 1.41"/>
+          </svg>
+        </button>
+        <a class="btn btn--primary btn--sm" href="../index.html#download" data-i18n="navDownload">免费下载</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="feature-hero">
+      <div class="container">
+        <a class="feature-back" href="../index.html#features" data-i18n="featureBack">全部功能</a>
+        <div class="feature-intro">
+          <div>
+            <p class="feature-topic" data-i18n="featureTopic">原件存证与独立核验</p>
+            <h1 data-i18n="featureTitle">把原件和复核材料一起交给接收方</h1>
+            <p class="feature-lead" data-i18n="featureLead">归档截图、录屏或本地文件，生成 SHA-256 清单。需要签发时间记录时，可以给清单申请 RFC 3161 时间戳，并把核验所需材料一起导出。</p>
+          </div>
+          <figure class="feature-figure">
+            <div class="feature-diagram" aria-hidden="true">
+              <div class="diagram-window"><strong class="diagram-title" data-i18n="diagramBundle">导出的证据文件夹</strong>
+                <div class="diagram-row"><span class="diagram-file"></span><span class="diagram-mono">originals/</span><small data-i18n="diagramOriginal">归档原件</small>
+                </div>
+                <div class="diagram-row"><span class="diagram-file"></span><span class="diagram-mono">manifest.json</span><small data-i18n="diagramManifest">文件摘要清单</small>
+                </div>
+                <div class="diagram-row"><span class="diagram-file"></span><span class="diagram-mono">verification.json</span><small data-i18n="diagramReport">核验记录</small>
+                </div>
+                <div class="diagram-row"><span class="diagram-file"></span><span class="diagram-mono">timestamps/</span><small data-i18n="diagramReceipt">已有签发回执</small>
+                </div>
+              </div>
+              <div class="diagram-receipt"><span class="diagram-tag" data-i18n="diagramHash">重算文件摘要</span><span class="diagram-tag" data-i18n="diagramCheck">复核时间戳</span>
+              </div>
+            </div>
+            <figcaption data-i18n="diagramCaption">功能示意 · 证据文件夹把原件、摘要和核验材料一起交付，时间戳目录随签发回执生成。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+    <div class="container feature-content">
+      <section>
+        <h2 data-i18n="featureSteps">怎么用</h2>
+        <ol class="feature-steps">
+          <li>
+            <h3 data-i18n="stepTitle0">选择要保留的文件</h3>
+            <p data-i18n="stepBody0">从菜单栏「资料库与置顶贴图」进入「存证与核验…」，归档截图、录屏或本地文件。图片编辑器提供原图与编辑图各自的归档入口。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle1">按需申请时间戳</h3>
+            <p data-i18n="stepBody1">用已配置的服务对清单申请时间戳。同一份清单可关联多家机构的签发回执。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle2">交付并复核</h3>
+            <p data-i18n="stepBody2">导出证据文件夹，把文件和清单一起交给接收方。对方可用拾屏核验外部文件夹，也可按导出的说明用 OpenSSL 复核时间戳。</p>
+          </li>
+        </ol>
+      </section>
+      <div class="feature-outcomes">
+        <section class="feature-example">
+          <h2 data-i18n="exampleTitle">保留一次软件交付的原始记录</h2>
+          <p data-i18n="exampleBody">归档当日的验收截图、录屏与本地文件。将证据文件夹随交付单递交，接收方可以重算摘要并检查签发时间。</p>
+          <h3 data-i18n="noteTitle">时间戳说明什么</h3>
+          <p data-i18n="noteBody">通过核验的时间戳表明，与清单匹配的文件字节最迟在签发时已经存在。签发请求发送清单摘要和协议字段，原件留在本机。自动签发默认关闭。</p>
+          <a class="feature-card__link" href="https://github.com/Maolipeng/capture-air/blob/main/README.zh-CN.md#存证与核验" data-evidence-guide data-i18n="evidenceGuide">查看详细核验说明</a>
+        </section>
+        <section class="feature-result">
+          <h2 data-i18n="featureResult">你会得到</h2>
+          <ul class="feature-result__list">
+          <li><span data-i18n="resultLabel0">归档副本</span><span data-i18n="resultBody0">文件及对应的 SHA-256 清单</span></li>
+          <li><span data-i18n="resultLabel1">可独立核验的文件夹</span><span data-i18n="resultBody1">证据索引、核验报告，以及已有的签发回执和核验说明</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <section class="container feature-related">
+      <h2 data-i18n="featureRelated">相关功能</h2>
+      <ul class="feature-related__links">
+        <li><a class="feature-card__link" href="./screenshots.html" data-i18n="related0">截图与标注</a></li>
+        <li><a class="feature-card__link" href="./material-kits.html" data-i18n="related1">项目物料集</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <script type="application/json" id="page-translations">
+    {
+      "pageTitle": "Evidence & Independent Verification – Capture Air",
+      "pageDesc": "Archive screenshots, recordings, or local files with a SHA-256 manifest. When you need a record of when the data existed, request an RFC 3161 timestamp for the manifest and export the verification materials with it.",
+      "resultLabel0": "Archived files",
+      "resultBody0": "File copies and their SHA-256 manifest",
+      "resultLabel1": "Verifiable folder",
+      "resultBody1": "Evidence index, verification report, and any timestamp receipts and instructions",
+      "stepTitle0": "Select what to archive",
+      "stepBody0": "Open Evidence & Verification from Library & Pins in the menu bar. Archive screenshots, recordings, or local files. The editor provides separate options for original and edited images.",
+      "stepTitle1": "Request a timestamp when needed",
+      "stepBody1": "Use a configured service to timestamp the manifest. You can attach receipts from multiple issuers to the same manifest.",
+      "stepTitle2": "Export and verify",
+      "stepBody2": "Export and share the evidence folder. The recipient can verify it in Capture Air or follow the exported instructions to check the timestamp with OpenSSL.",
+      "related0": "Screenshots & Annotation",
+      "related1": "Project Kits",
+      "featureTopic": "Evidence & Independent Verification",
+      "featureTitle": "Share original files with the materials to verify them",
+      "featureLead": "Archive screenshots, recordings, or local files with a SHA-256 manifest. When you need a record of when the data existed, request an RFC 3161 timestamp for the manifest and export the verification materials with it.",
+      "exampleTitle": "Preserve a software handoff record",
+      "exampleBody": "Archive that day’s review screenshots, recordings, and local files. Include the evidence folder with the handoff so the recipient can recompute hashes and check the issuance time.",
+      "noteTitle": "What a timestamp shows",
+      "noteBody": "A verified timestamp shows that file bytes matching the manifest existed by the issuance time. The service receives the manifest digest and protocol fields. Originals stay on your Mac. Automatic timestamping is off by default.",
+      "diagramBundle": "Exported evidence folder",
+      "diagramOriginal": "Archived originals",
+      "diagramManifest": "File hash manifest",
+      "diagramReport": "Verification report",
+      "diagramReceipt": "If issued",
+      "diagramHash": "Recompute file hashes",
+      "diagramCheck": "Check timestamps",
+      "diagramCaption": "Illustration · The evidence folder includes originals, hashes, and verification materials. The timestamps folder is present when receipts have been attached."
+    }
+  </script>
+  <script src="../i18n.js"></script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>项目物料集 · 拾屏 Capture Air</title>
+  <meta name="description" content="开始写教程或做验收时，先开启项目物料集。之后的截图、长图和录屏自动归到同一个项目，可以排序、补备注，再一次性打包。">
+  <link rel="icon" type="image/png" href="../icon.png">
+  <script src="../theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./feature.css">
+  <link rel="stylesheet" href="./feature-visuals.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container site-nav__inner">
+      <a class="brand" href="../index.html">
+        <img class="brand__icon" src="../icon.png" alt="" width="30" height="30">
+        <span class="brand__name" data-i18n="brandName">拾屏</span>
+        <span class="brand__sub" data-i18n="brandSub">Capture Air</span>
+      </a>
+      <div class="nav-actions">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch to English" title="Switch to English">EN</button>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换浅色 / 暗黑模式" title="切换浅色 / 暗黑模式">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41m0-14.14-1.41 1.41M6.34 17.66l-1.41 1.41"/>
+          </svg>
+        </button>
+        <a class="btn btn--primary btn--sm" href="../index.html#download" data-i18n="navDownload">免费下载</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="feature-hero">
+      <div class="container">
+        <a class="feature-back" href="../index.html#features" data-i18n="featureBack">全部功能</a>
+        <div class="feature-intro">
+          <div>
+            <p class="feature-topic" data-i18n="featureTopic">项目物料集</p>
+            <h1 data-i18n="featureTitle">把项目里的截图和录屏成套交付</h1>
+            <p class="feature-lead" data-i18n="featureLead">开始写教程或做验收时，先开启项目物料集。之后的截图、长图和录屏自动归到同一个项目，可以排序、补备注，再一次性打包。</p>
+          <a class="feature-card__link" href="../index.html?preview=workflow#showcase" data-i18n="featurePreview">试用首页交互预览</a>
+          </div>
+          <figure class="feature-figure">
+            <div class="feature-diagram" aria-hidden="true">
+              <div class="diagram-window"><strong class="diagram-title" data-i18n="diagramFolder">项目交付包</strong>
+                <div class="diagram-row"><span class="diagram-file"></span><span class="diagram-mono">01-entry.png</span><small data-i18n="diagramEntry">入口截图</small>
+                </div>
+                <div class="diagram-row"><span class="diagram-file"></span><span class="diagram-mono">02-setup.mp4</span><small data-i18n="diagramSetup">配置演示</small>
+                </div>
+                <div class="diagram-row"><span class="diagram-file"></span><span class="diagram-mono">README.md</span><small data-i18n="diagramIndex">素材索引</small>
+                </div>
+              </div>
+              <div class="diagram-receipt"><span class="diagram-tag" data-i18n="diagramArchive">文件夹或 ZIP</span>
+              </div>
+            </div>
+            <figcaption data-i18n="diagramCaption">功能示意 · 文件按阅读顺序编号，接收方可以从 README 打开素材。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+    <div class="container feature-content">
+      <section>
+        <h2 data-i18n="featureSteps">怎么用</h2>
+        <ol class="feature-steps">
+          <li>
+            <h3 data-i18n="stepTitle0">开启项目</h3>
+            <p data-i18n="stepBody0">从菜单栏打开「项目物料集」工作台，新建或切换到本次要交付的项目。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle1">采集并补上下文</h3>
+            <p data-i18n="stepBody1">照常截图、标注和录屏。随后在物料集里按阅读顺序拖动素材，为关键图片补一行说明。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle2">导出给接收方</h3>
+            <p data-i18n="stepBody2">选好命名规则，导出文件夹或 ZIP。接收方可以先打开 Markdown 索引，再查看对应素材。</p>
+          </li>
+        </ol>
+      </section>
+      <div class="feature-outcomes">
+        <section class="feature-example">
+          <h2 data-i18n="exampleTitle">交付一个后台功能的验收材料</h2>
+          <p data-i18n="exampleBody">把入口截图、配置过程、异常状态以及最终录屏放在同一套物料里，按验收顺序编号并打包。</p>
+          <h3 data-i18n="noteTitle">编辑稿跟进定稿</h3>
+          <p data-i18n="noteBody">同一张截图从草稿进入编辑器并定稿后，项目物料集会用定稿更新对应素材。</p>
+        </section>
+        <section class="feature-result">
+          <h2 data-i18n="featureResult">你会得到</h2>
+          <ul class="feature-result__list">
+          <li><span data-i18n="resultLabel0">编号后的素材</span><span data-i18n="resultBody0">按交付顺序排列的截图、长图和录屏</span></li>
+          <li><span data-i18n="resultLabel1">项目包</span><span data-i18n="resultBody1">可导出文件夹或 ZIP，附 Markdown 索引</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <section class="container feature-related">
+      <h2 data-i18n="featureRelated">相关功能</h2>
+      <ul class="feature-related__links">
+        <li><a class="feature-card__link" href="./recording.html" data-i18n="related0">录屏 Studio</a></li>
+        <li><a class="feature-card__link" href="./design-review.html" data-i18n="related1">设计对照与界面验收</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <script type="application/json" id="page-translations">
+    {
+      "pageTitle": "Project Kits – Capture Air",
+      "pageDesc": "Start a Project Kit before writing a tutorial or reviewing a release. Screenshots, scrolling captures, and recordings go into the same kit, ready to reorder, annotate, and export together.",
+      "resultLabel0": "Numbered files",
+      "resultBody0": "Screenshots, long captures, and recordings in delivery order",
+      "resultLabel1": "Project package",
+      "resultBody1": "A folder or ZIP with a Markdown index",
+      "stepTitle0": "Open a project",
+      "stepBody0": "Open Project Kits from the menu bar, then create or switch to the kit for this delivery.",
+      "stepTitle1": "Capture and add context",
+      "stepBody1": "Capture, annotate, and record as usual. Drag items into reading order and add a note to key images.",
+      "stepTitle2": "Export for the recipient",
+      "stepBody2": "Choose a naming convention and export a folder or ZIP. Recipients can start with the Markdown index and open the linked assets.",
+      "related0": "Recording Studio",
+      "related1": "Design Comparison & UI Review",
+      "featureTopic": "Project Kits",
+      "featureTitle": "Hand off a project’s screenshots and recordings together",
+      "featureLead": "Start a Project Kit before writing a tutorial or reviewing a release. Screenshots, scrolling captures, and recordings go into the same kit, ready to reorder, annotate, and export together.",
+      "exampleTitle": "Hand off acceptance materials for an admin feature",
+      "exampleBody": "Collect the entry screen, setup process, error state, and final recording in one kit. Number the items in review order and export them together.",
+      "noteTitle": "The kit follows the edit",
+      "noteBody": "When a draft capture is finalized in the editor, the kit updates the corresponding item with the finished version.",
+      "diagramFolder": "Project handoff",
+      "diagramEntry": "Entry screen",
+      "diagramSetup": "Setup demo",
+      "diagramIndex": "Asset index",
+      "diagramArchive": "Folder or ZIP",
+      "diagramCaption": "Illustration · Files follow reading order and link from the README."
+    }
+  </script>
+  <script src="../i18n.js"></script>
+</body>
+</html>

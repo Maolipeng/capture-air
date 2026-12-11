@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>置顶贴图与实时镜像 · 拾屏 Capture Air</title>
+  <meta name="description" content="对照设计稿时把一张图片固定在桌面。想一边工作一边看构建日志，就把对应区域或窗口放进持续更新的浮窗。">
+  <link rel="icon" type="image/png" href="../icon.png">
+  <script src="../theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./feature.css">
+  <link rel="stylesheet" href="./feature-visuals.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container site-nav__inner">
+      <a class="brand" href="../index.html">
+        <img class="brand__icon" src="../icon.png" alt="" width="30" height="30">
+        <span class="brand__name" data-i18n="brandName">拾屏</span>
+        <span class="brand__sub" data-i18n="brandSub">Capture Air</span>
+      </a>
+      <div class="nav-actions">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch to English" title="Switch to English">EN</button>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换浅色 / 暗黑模式" title="切换浅色 / 暗黑模式">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41m0-14.14-1.41 1.41M6.34 17.66l-1.41 1.41"/>
+          </svg>
+        </button>
+        <a class="btn btn--primary btn--sm" href="../index.html#download" data-i18n="navDownload">免费下载</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="feature-hero">
+      <div class="container">
+        <a class="feature-back" href="../index.html#features" data-i18n="featureBack">全部功能</a>
+        <div class="feature-intro">
+          <div>
+            <p class="feature-topic" data-i18n="featureTopic">置顶贴图与实时镜像</p>
+            <h1 data-i18n="featureTitle">把参考图或实时画面留在手边</h1>
+            <p class="feature-lead" data-i18n="featureLead">对照设计稿时把一张图片固定在桌面。想一边工作一边看构建日志，就把对应区域或窗口放进持续更新的浮窗。</p>
+          </div>
+          <figure class="feature-figure">
+            <div class="feature-diagram" aria-hidden="true">
+              <div class="diagram-mirror">
+                <div class="diagram-columns">
+                  <div class="diagram-window"><strong class="diagram-title" data-i18n="diagramPin">静态贴图</strong>
+                    <div class="diagram-picture"><img src="../capture-preview.webp" alt="" width="1280" height="721" decoding="async">
+                    </div>
+                    <div class="diagram-row"><span data-i18n="diagramPinNote">参考图保持原样</span>
+                    </div>
+                  </div>
+                  <div class="diagram-window"><strong class="diagram-title" data-i18n="diagramMirror">实时镜像</strong>
+                    <div class="diagram-log diagram-mono"><span>build started</span><span>compiling…</span><strong>build complete</strong>
+                    </div>
+                    <div class="diagram-row"><span data-i18n="diagramMirrorNote">随源窗口更新</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <figcaption data-i18n="diagramCaption">功能示意 · 左侧固定参考图，右侧持续更新构建日志。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+    <div class="container feature-content">
+      <section>
+        <h2 data-i18n="featureSteps">怎么用</h2>
+        <ol class="feature-steps">
+          <li>
+            <h3 data-i18n="stepTitle0">固定一张参考图</h3>
+            <p data-i18n="stepBody0">复制图片后按 ⌥⇧P 把它贴到桌面。调整位置或透明度，必要时开启鼠标穿透，以便操作下面的窗口。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle1">镜像正在变化的画面</h3>
+            <p data-i18n="stepBody1">从菜单栏的「效率工具与演示」选择「实时区域镜像…」或「实时窗口镜像…」，然后指定要持续查看的内容。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle2">继续工作或留下当前画面</h3>
+            <p data-i18n="stepBody2">把浮窗放到顺手的位置。需要保留此刻的画面时，可将镜像快照复制到剪贴板。</p>
+          </li>
+        </ol>
+      </section>
+      <div class="feature-outcomes">
+        <section class="feature-example">
+          <h2 data-i18n="exampleTitle">一边改代码，一边看构建进度</h2>
+          <p data-i18n="exampleBody">镜像终端的日志区域，把它缩小放到编辑器旁边。日志继续更新，你可以留在编辑器里处理下一处改动。</p>
+          <h3 data-i18n="noteTitle">穿透贴图的恢复入口</h3>
+          <p data-i18n="noteBody">在菜单栏打开「资料库与置顶贴图」，可用「恢复鼠标穿透贴图」重新操作已经开启鼠标穿透的贴图。</p>
+        </section>
+        <section class="feature-result">
+          <h2 data-i18n="featureResult">你会得到</h2>
+          <ul class="feature-result__list">
+          <li><span data-i18n="resultLabel0">静态贴图</span><span data-i18n="resultBody0">适合对照固定的设计稿或参考图</span></li>
+          <li><span data-i18n="resultLabel1">实时镜像</span><span data-i18n="resultBody1">随来源更新的静音浮窗</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <section class="container feature-related">
+      <h2 data-i18n="featureRelated">相关功能</h2>
+      <ul class="feature-related__links">
+        <li><a class="feature-card__link" href="./design-review.html" data-i18n="related0">设计对照与界面验收</a></li>
+        <li><a class="feature-card__link" href="./screenshots.html" data-i18n="related1">截图与标注</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <script type="application/json" id="page-translations">
+    {
+      "pageTitle": "Pins & Live Mirror – Capture Air",
+      "pageDesc": "Pin a design image while you work against it. To follow a build log as you work, mirror its area or window in a floating live view.",
+      "resultLabel0": "Static pin",
+      "resultBody0": "A fixed reference image for comparison",
+      "resultLabel1": "Live mirror",
+      "resultBody1": "A muted floating view that updates with the source",
+      "stepTitle0": "Pin a reference",
+      "stepBody0": "Copy an image and press ⌥⇧P to pin it. Adjust position or opacity and enable click-through if you need to interact with the window underneath.",
+      "stepTitle1": "Mirror a changing view",
+      "stepBody1": "In Tools & Presentation in the menu bar, choose Live Area Mirror or Live Window Mirror, then select what to keep in view.",
+      "stepTitle2": "Keep working or save the current view",
+      "stepBody2": "Move the floating window somewhere convenient. Copy a mirror snapshot to the clipboard when you want to keep the current frame.",
+      "related0": "Design Comparison & UI Review",
+      "related1": "Screenshots & Annotation",
+      "featureTopic": "Pins & Live Mirror",
+      "featureTitle": "Keep a reference or live view in sight",
+      "featureLead": "Pin a design image while you work against it. To follow a build log as you work, mirror its area or window in a floating live view.",
+      "exampleTitle": "Watch a build without leaving the editor",
+      "exampleBody": "Mirror the terminal’s log area and put the smaller view beside your editor. The log keeps updating while you work on the next change.",
+      "noteTitle": "Restore interaction with pins",
+      "noteBody": "Open Library & Pins in the menu bar and choose Restore Ghost Pins to interact with pins that were set to click through.",
+      "diagramPin": "Static pin",
+      "diagramPinNote": "Reference image stays fixed",
+      "diagramMirror": "Live mirror",
+      "diagramMirrorNote": "Updates with the source",
+      "diagramCaption": "Illustration · A fixed reference on the left, a live build log on the right."
+    }
+  </script>
+  <script src="../i18n.js"></script>
+</body>
+</html>

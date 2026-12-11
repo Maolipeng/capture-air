@@ -1054,6 +1054,22 @@ body {
   font-weight: 700;
 }
 
+.feature-card__link {
+  align-self: flex-start;
+  color: var(--color-accent);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.feature-card__link::after {
+  content: ' →';
+}
+
+.feature-card__link:hover {
+  text-decoration: underline;
+}
+
 /* ---------- Universal-First Scenarios ---------- */
 .scenario-grid {
   display: grid;

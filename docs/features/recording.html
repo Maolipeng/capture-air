@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>录屏 Studio · 拾屏 Capture Air</title>
+  <meta name="description" content="录下应用里的操作，再用点击自动放大突出关键动作。遇到需要复现的步骤，用标记保留截图和时间点，方便交给同事跟做。">
+  <link rel="icon" type="image/png" href="../icon.png">
+  <script src="../theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./feature.css">
+  <link rel="stylesheet" href="./feature-visuals.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container site-nav__inner">
+      <a class="brand" href="../index.html">
+        <img class="brand__icon" src="../icon.png" alt="" width="30" height="30">
+        <span class="brand__name" data-i18n="brandName">拾屏</span>
+        <span class="brand__sub" data-i18n="brandSub">Capture Air</span>
+      </a>
+      <div class="nav-actions">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch to English" title="Switch to English">EN</button>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换浅色 / 暗黑模式" title="切换浅色 / 暗黑模式">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41m0-14.14-1.41 1.41M6.34 17.66l-1.41 1.41"/>
+          </svg>
+        </button>
+        <a class="btn btn--primary btn--sm" href="../index.html#download" data-i18n="navDownload">免费下载</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="feature-hero">
+      <div class="container">
+        <a class="feature-back" href="../index.html#features" data-i18n="featureBack">全部功能</a>
+        <div class="feature-intro">
+          <div>
+            <p class="feature-topic" data-i18n="featureTopic">录屏 Studio</p>
+            <h1 data-i18n="featureTitle">录一次演示，同时留下视频和步骤稿</h1>
+            <p class="feature-lead" data-i18n="featureLead">录下应用里的操作，再用点击自动放大突出关键动作。遇到需要复现的步骤，用标记保留截图和时间点，方便交给同事跟做。</p>
+          <a class="feature-card__link" href="../index.html?preview=record#showcase" data-i18n="featurePreview">试用首页交互预览</a>
+          </div>
+          <figure class="feature-figure">
+            <div class="feature-diagram" aria-hidden="true">
+              <div class="diagram-window"><strong class="diagram-title" data-i18n="diagramTitle">录屏预览</strong>
+                <div class="diagram-record-preview"><strong class="diagram-record-target" data-i18n="diagramTarget">放大关键点击</strong>
+                </div>
+                <div class="diagram-timeline diagram-mono"><span>00:04</span><span class="diagram-timeline__active">00:12</span><span>00:24</span>
+                </div>
+              </div>
+              <div class="diagram-receipt"><span class="diagram-tag" data-i18n="diagramFormat">MP4 成片</span><span class="diagram-tag" data-i18n="diagramGuide">Markdown 步骤稿</span>
+              </div>
+            </div>
+            <figcaption data-i18n="diagramCaption">功能示意 · 高亮的时间点对应一次关键操作，可保留视频和图文步骤。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+    <div class="container feature-content">
+      <section>
+        <h2 data-i18n="featureSteps">怎么用</h2>
+        <ol class="feature-steps">
+          <li>
+            <h3 data-i18n="stepTitle0">选择录制范围</h3>
+            <p data-i18n="stepBody0">在菜单栏的「屏幕录制与 GIF」里选区域、指定窗口或全屏录制。需要讲解时再打开麦克风或摄像头。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle1">标记需要复现的步骤</h3>
+            <p data-i18n="stepBody1">录制 MP4 时按 ⌥⇧M 标记关键位置。结束后，在「图文步骤稿」标签中校对节点，再导出带截图的 Markdown 文件夹。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle2">预览并导出</h3>
+            <p data-i18n="stepBody2">在 MP4 预览中保留真正需要放大的点击、调整焦点，剪掉等待时间。简短循环示例也可直接用 GIF 录制。</p>
+          </li>
+        </ol>
+      </section>
+      <div class="feature-outcomes">
+        <section class="feature-example">
+          <h2 data-i18n="exampleTitle">演示一个后台配置流程</h2>
+          <p data-i18n="exampleBody">录制指定窗口，在入口、保存和结果检查三个位置打点。给同事发 MP4，也附上步骤稿供他们边看边操作。</p>
+          <h3 data-i18n="noteTitle">适合逐步交接的结果</h3>
+          <p data-i18n="noteBody">视频保留操作节奏，步骤稿让接收方快速定位想复现的节点。用项目物料集可以把同一次演示的素材一起交付。</p>
+        </section>
+        <section class="feature-result">
+          <h2 data-i18n="featureResult">你会得到</h2>
+          <ul class="feature-result__list">
+          <li><span data-i18n="resultLabel0">演示视频</span><span data-i18n="resultBody0">可编辑运镜和裁剪的 MP4，或短 GIF</span></li>
+          <li><span data-i18n="resultLabel1">图文步骤稿</span><span data-i18n="resultBody1">用记录的节点生成 Markdown</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <section class="container feature-related">
+      <h2 data-i18n="featureRelated">相关功能</h2>
+      <ul class="feature-related__links">
+        <li><a class="feature-card__link" href="./material-kits.html" data-i18n="related0">项目物料集</a></li>
+        <li><a class="feature-card__link" href="./screenshots.html" data-i18n="related1">截图与标注</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <script type="application/json" id="page-translations">
+    {
+      "pageTitle": "Recording Studio – Capture Air",
+      "pageDesc": "Record your workflow and use click-to-zoom to highlight key actions. Mark important moments to capture step screenshots and timestamps for teammates who need to follow along.",
+      "resultLabel0": "Demo recording",
+      "resultBody0": "An MP4 with editable zooms and trims, or a short GIF",
+      "resultLabel1": "Illustrated guide",
+      "resultBody1": "A Markdown guide from marked moments",
+      "stepTitle0": "Choose what to record",
+      "stepBody0": "From Screen Recording & GIF in the menu bar, record an area or window, or choose full screen for MP4. Turn on the microphone or camera when the demo needs narration.",
+      "stepTitle1": "Mark important steps",
+      "stepBody1": "Press ⌥⇧M while recording an MP4 to mark key moments. After recording, review the markers in the Step Guide tab and export a Markdown folder with screenshots.",
+      "stepTitle2": "Preview and export",
+      "stepBody2": "In the MP4 preview, keep the zooms that matter, adjust their focus, and cut idle time. For a short looping example, record directly as a GIF.",
+      "related0": "Project Kits",
+      "related1": "Screenshots & Annotation",
+      "featureTopic": "Recording Studio",
+      "featureTitle": "Record a demo and capture its steps",
+      "featureLead": "Record your workflow and use click-to-zoom to highlight key actions. Mark important moments to capture step screenshots and timestamps for teammates who need to follow along.",
+      "exampleTitle": "Show an admin setup workflow",
+      "exampleBody": "Record the window and mark the entry point, save action, and result check. Send the MP4 alongside a step-by-step guide teammates can follow.",
+      "noteTitle": "Make the handoff easy to follow",
+      "noteBody": "The video preserves the sequence of actions. The guide helps recipients jump to the steps they need. Use a Project Kit to hand off the related materials together.",
+      "diagramTitle": "Recording preview",
+      "diagramTarget": "Zoom into a click",
+      "diagramFormat": "MP4 recording",
+      "diagramGuide": "Markdown guide",
+      "diagramCaption": "Illustration · A marked moment captures a key action for the video and illustrated guide."
+    }
+  </script>
+  <script src="../i18n.js"></script>
+</body>
+</html>

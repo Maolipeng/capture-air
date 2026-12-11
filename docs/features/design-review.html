@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>设计对照与界面验收 · 拾屏 Capture Air</title>
+  <meta name="description" content="拿设计稿对照实际页面，用测距和取色记录偏差，再交付一张带位置、数值和说明的截图。">
+  <link rel="icon" type="image/png" href="../icon.png">
+  <script src="../theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../base.css">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="./feature.css">
+  <link rel="stylesheet" href="./feature-visuals.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="container site-nav__inner">
+      <a class="brand" href="../index.html">
+        <img class="brand__icon" src="../icon.png" alt="" width="30" height="30">
+        <span class="brand__name" data-i18n="brandName">拾屏</span>
+        <span class="brand__sub" data-i18n="brandSub">Capture Air</span>
+      </a>
+      <div class="nav-actions">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch to English" title="Switch to English">EN</button>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="切换浅色 / 暗黑模式" title="切换浅色 / 暗黑模式">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41m0-14.14-1.41 1.41M6.34 17.66l-1.41 1.41"/>
+          </svg>
+        </button>
+        <a class="btn btn--primary btn--sm" href="../index.html#download" data-i18n="navDownload">免费下载</a>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="feature-hero">
+      <div class="container">
+        <a class="feature-back" href="../index.html#features" data-i18n="featureBack">全部功能</a>
+        <div class="feature-intro">
+          <div>
+            <p class="feature-topic" data-i18n="featureTopic">设计对照与界面验收</p>
+            <h1 data-i18n="featureTitle">把设计稿和实现之间的差异说清楚</h1>
+            <p class="feature-lead" data-i18n="featureLead">拿设计稿对照实际页面，用测距和取色记录偏差，再交付一张带位置、数值和说明的截图。</p>
+          </div>
+          <figure class="feature-figure">
+            <div class="feature-diagram" aria-hidden="true">
+              <div class="diagram-columns">
+                <div class="diagram-window"><strong class="diagram-title" data-i18n="diagramExpected">设计稿</strong>
+                  <div class="diagram-ruler"><span class="diagram-ruler__block"></span><span class="diagram-ruler__gap">24 px</span><span class="diagram-ruler__block"></span>
+                  </div>
+                </div>
+                <div class="diagram-window"><strong class="diagram-title" data-i18n="diagramActual">实现页面</strong>
+                  <div class="diagram-ruler"><span class="diagram-ruler__block"></span><span class="diagram-ruler__gap diagram-ruler__gap--short">16 px</span><span class="diagram-ruler__block"></span>
+                  </div>
+                </div>
+              </div>
+              <div><span class="diagram-tag" data-i18n="diagramDelta">间距差 8 px</span>
+              </div>
+            </div>
+            <figcaption data-i18n="diagramCaption">功能示意 · 在相同比例下量出设计稿与实现页面的间距差。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+    <div class="container feature-content">
+      <section>
+        <h2 data-i18n="featureSteps">怎么用</h2>
+        <ol class="feature-steps">
+          <li>
+            <h3 data-i18n="stepTitle0">对齐参考图</h3>
+            <p data-i18n="stepBody0">截取实现页面，在图片编辑器的差异对比里导入 PNG、JPG 或 PSD 基准图。选一个能看清目标差异的对比模式。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle1">测量偏差</h3>
+            <p data-i18n="stepBody1">从菜单栏的「效率工具与演示」调用像素测量或屏幕取色，记下需要修正的间距和色值。</p>
+          </li>
+          <li>
+            <h3 data-i18n="stepTitle2">发送可复现的反馈</h3>
+            <p data-i18n="stepBody2">在最终截图上标明位置，写上实测值与预期值，再复制或拖进工单。</p>
+          </li>
+        </ol>
+      </section>
+      <div class="feature-outcomes">
+        <section class="feature-example">
+          <h2 data-i18n="exampleTitle">验收表单按钮的间距</h2>
+          <p data-i18n="exampleBody">设计稿间距是 24 px，实现在同一比例下测得 16 px。把两处边缘和数值标在截图上，同事可以直接定位差异。</p>
+          <h3 data-i18n="noteTitle">测量前先对齐比例</h3>
+          <p data-i18n="noteBody">比较同一尺寸的目标区域，并检查浏览器缩放和截图分辨率。报告时附上测量条件，方便同事复查。</p>
+        </section>
+        <section class="feature-result">
+          <h2 data-i18n="featureResult">你会得到</h2>
+          <ul class="feature-result__list">
+          <li><span data-i18n="resultLabel0">可复查的对照</span><span data-i18n="resultBody0">保留设计稿与实际页面的差异位置</span></li>
+          <li><span data-i18n="resultLabel1">可处理的反馈</span><span data-i18n="resultBody1">带像素值、色值和说明的截图</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+    <section class="container feature-related">
+      <h2 data-i18n="featureRelated">相关功能</h2>
+      <ul class="feature-related__links">
+        <li><a class="feature-card__link" href="./pin-and-mirror.html" data-i18n="related0">置顶贴图与实时镜像</a></li>
+        <li><a class="feature-card__link" href="./screenshots.html" data-i18n="related1">截图与标注</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <script type="application/json" id="page-translations">
+    {
+      "pageTitle": "Design Comparison & UI Review – Capture Air",
+      "pageDesc": "Compare the actual UI with the design, measure spacing and colors, and hand off a screenshot with locations, values, and notes.",
+      "resultLabel0": "Reviewable comparison",
+      "resultBody0": "Clear locations for discrepancies between the design and the UI",
+      "resultLabel1": "Actionable feedback",
+      "resultBody1": "A screenshot with dimensions, color values, and notes",
+      "stepTitle0": "Align the reference",
+      "stepBody0": "Capture the implemented UI and load a PNG, JPG, or PSD reference in the editor’s comparison tool. Pick a view that makes the discrepancy visible.",
+      "stepTitle1": "Measure the discrepancy",
+      "stepBody1": "Open Pixel Ruler or Color Picker from Tools & Presentation and note the actual spacing or color values.",
+      "stepTitle2": "Send feedback the developer can reproduce",
+      "stepBody2": "Mark the location and include actual and expected values in your screenshot, then copy or drag it into a ticket.",
+      "related0": "Pins & Live Mirror",
+      "related1": "Screenshots & Annotation",
+      "featureTopic": "Design Comparison & UI Review",
+      "featureTitle": "Show exactly where the UI differs from the design",
+      "featureLead": "Compare the actual UI with the design, measure spacing and colors, and hand off a screenshot with locations, values, and notes.",
+      "exampleTitle": "Review a form button’s spacing",
+      "exampleBody": "The design calls for 24 px, while the implementation measures 16 px at the same scale. Mark both edges and values so the developer can locate and fix the discrepancy.",
+      "noteTitle": "Check the scale before measuring",
+      "noteBody": "Compare the same target area and check browser zoom and screenshot resolution. Include the measurement conditions in your feedback.",
+      "diagramExpected": "Design",
+      "diagramActual": "Implemented UI",
+      "diagramDelta": "8 px spacing difference",
+      "diagramCaption": "Illustration · Measure the spacing difference between the design and the UI at the same scale."
+    }
+  </script>
+  <script src="../i18n.js"></script>
+</body>
+</html>
