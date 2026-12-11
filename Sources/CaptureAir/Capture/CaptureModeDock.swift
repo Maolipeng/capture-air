@@ -364,19 +364,28 @@ struct CaptureModeDock: View {
         let centers = state.visibleTabs.compactMap { tabFrames[$0]?.midX }
         let x = dragX.map { min(max($0, centers.min() ?? frame.midX), centers.max() ?? frame.midX) } ?? frame.midX
         let lifted = isDragging && !reduceMotion
+        let shape = Capsule()
+        let rim = LinearGradient(
+            stops: [
+                .init(color: .white.opacity(lifted ? 0.72 : 0.56), location: 0),
+                .init(color: .clear, location: 0.30),
+                .init(color: .clear, location: 0.70),
+                .init(color: .white.opacity(lifted ? 0.53 : 0.38), location: 1)
+            ],
+            startPoint: UnitPoint(x: 0.10, y: 0.20),
+            endPoint: UnitPoint(x: 0.90, y: 0.80)
+        )
 
-        return GlassEffectContainer(spacing: 0) {
-            Color.white.opacity(lifted ? 0.14 : 0.10)
-                .clipShape(Capsule())
-                .frame(width: lifted ? frame.width + 8 : frame.width, height: lifted ? 40 : 34)
-                .glassEffect(.clear, in: Capsule())
-                .position(x: x, y: frame.midY)
-                .opacity(frame.isEmpty ? 0 : 1)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .animation(reduceMotion ? nil : AirTheme.smoothSpring, value: state.activeTab)
-        .animation(reduceMotion ? nil : AirTheme.quickSpring, value: isDragging)
+        return Color.clear
+            .frame(width: lifted ? frame.width + 8 : frame.width, height: lifted ? 40 : 34)
+            .glassEffect(.clear, in: shape)
+            .overlay { shape.strokeBorder(rim, lineWidth: 1) }
+            .position(x: x, y: frame.midY)
+            .opacity(frame.isEmpty ? 0 : 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .animation(reduceMotion ? nil : AirTheme.smoothSpring, value: state.activeTab)
+            .animation(reduceMotion ? nil : AirTheme.quickSpring, value: isDragging)
     }
 
     private func tabButton(_ tab: QuickCaptureTab) -> some View {
