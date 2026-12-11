@@ -375,11 +375,30 @@ struct CaptureModeDock: View {
             startPoint: UnitPoint(x: 0.10, y: 0.20),
             endPoint: UnitPoint(x: 0.90, y: 0.80)
         )
+        let bevel = LinearGradient(
+            stops: [
+                .init(color: .white.opacity(lifted ? 0.36 : 0.25), location: 0),
+                .init(color: .clear, location: 0.36),
+                .init(color: .clear, location: 0.60),
+                .init(color: .black.opacity(lifted ? 0.40 : 0.30), location: 1)
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
 
         return Color.clear
             .frame(width: lifted ? frame.width + 8 : frame.width, height: lifted ? 40 : 34)
             .glassEffect(.clear, in: shape)
-            .overlay { shape.strokeBorder(rim, lineWidth: 1) }
+            .overlay {
+                shape.strokeBorder(rim, lineWidth: 1)
+                shape.inset(by: 1).strokeBorder(bevel, lineWidth: 1.5)
+            }
+            .offset(y: lifted ? -1 : 0)
+            .background {
+                shape
+                    .strokeBorder(.black.opacity(lifted ? 0.42 : 0.28), lineWidth: 1.5)
+                    .blur(radius: lifted ? 1.8 : 1.1)
+                    .offset(y: lifted ? 2.5 : 1)
+            }
             .position(x: x, y: frame.midY)
             .opacity(frame.isEmpty ? 0 : 1)
             .allowsHitTesting(false)
