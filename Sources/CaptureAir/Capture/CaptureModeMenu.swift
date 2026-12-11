@@ -1,3 +1,4 @@
+import AppKit
 import CaptureAirCore
 import SwiftUI
 
@@ -7,14 +8,25 @@ struct CaptureModeMenu: View {
     let onAction: (QuickCaptureSwitchAction) -> Void
 
     @Environment(\.colorScheme) private var scheme
-    @State private var isPresented = false
-    @FocusState private var focusedItem: String?
+    @State private var presentation = CaptureModeMenuPresentation()
 
     var body: some View {
         Group {
             if usesGlass, #available(macOS 26.0, *) {
                 Button {
-                    isPresented.toggle()
+                    let presentation = presentation
+                    let perform = onAction
+                    let sections = sections
+                    let navigation = ModeMenuNavigation(sections: sections) { [weak presentation] action in
+                        presentation?.dismiss { perform(action) }
+                    }
+                    presentation.toggle(handleKey: navigation.handleKey) { width, height in
+                        GlassModeMenuRows(
+                            sections: sections, options: selectionOptions, width: width, heightLimit: height,
+                            navigation: navigation,
+                            onDismiss: { [weak presentation] in presentation?.dismiss() }
+                        )
+                    }
                 } label: {
                     triggerLabel
                         .foregroundStyle(.white)
@@ -22,31 +34,46 @@ struct CaptureModeMenu: View {
                         .glassEffect(.clear.interactive(), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .popover(isPresented: $isPresented, arrowEdge: .top) {
-                    glassMenu
+                .background {
+                    CaptureModeMenuAnchor(presentation: presentation)
+                        .accessibilityHidden(true)
                 }
             } else {
-                Menu {
-                    ForEach(sections) { section in
-                        if section.id != sections.first?.id { Divider() }
-                        Section(section.title) {
-                            sectionControls(section, presentedAsPopover: false)
-                        }
-                    }
-                } label: {
-                    triggerLabel
-                        .foregroundStyle(state.secondaryLabel == nil
-                            ? AirTheme.floatingInk(scheme) : AirTheme.selectedPillInk(scheme))
-                        .background(state.secondaryLabel == nil ? .clear : AirTheme.selectedPillFill(scheme),
-                                    in: RoundedRectangle(cornerRadius: 10))
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
+                classicMenu
             }
         }
         .fixedSize()
         .accessibilityLabel(state.secondaryLabel ?? L10n.t("更多模式", "More Modes"))
         .help(L10n.t("更多模式：窗口截图、取色、像素测量、演示画板与设置", "More modes: Window, Color Picker, Ruler, Whiteboard & Settings"))
+    }
+
+    private var classicMenu: some View {
+        Menu {
+            ForEach(sections) { section in
+                if section.id != sections.first?.id { Divider() }
+                Section(section.title) {
+                    switch section.content {
+                    case .actions(let items):
+                        ForEach(items) { item in
+                            Button { onAction(item.action) } label: {
+                                Label(item.title, systemImage: item.symbol)
+                            }
+                        }
+                    case .selectionOptions:
+                        selectionOptions.aspectPicker
+                        selectionOptions.snappingToggle
+                    }
+                }
+            }
+        } label: {
+            triggerLabel
+                .foregroundStyle(state.secondaryLabel == nil
+                    ? AirTheme.floatingInk(scheme) : AirTheme.selectedPillInk(scheme))
+                .background(state.secondaryLabel == nil ? .clear : AirTheme.selectedPillFill(scheme),
+                            in: RoundedRectangle(cornerRadius: 10))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
     }
 
     private var triggerLabel: some View {
@@ -63,122 +90,8 @@ struct CaptureModeMenu: View {
         .frame(minWidth: 36, minHeight: 36)
     }
 
-    @available(macOS 26.0, *)
-    private var glassMenu: some View {
-        ScrollViewReader { scroll in
-            ViewThatFits(in: .vertical) {
-                glassMenuSections.fixedSize(horizontal: false, vertical: true)
-                ScrollView {
-                    glassMenuSections
-                }
-            }
-            .onChange(of: focusedItem) { _, item in
-                if let item { scroll.scrollTo(item) }
-            }
-        }
-        .frame(width: 296)
-        .frame(maxHeight: 600)
-        .onMoveCommand(perform: moveFocus)
-        .onExitCommand { isPresented = false }
-    }
-
-    @available(macOS 26.0, *)
-    private var glassMenuSections: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(sections) { section in
-                if section.id != sections.first?.id {
-                    Divider().padding(.horizontal, 9)
-                }
-                Text(section.title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.top, 3)
-                    .accessibilityAddTraits(.isHeader)
-                VStack(alignment: .leading, spacing: 1) {
-                    sectionControls(section, presentedAsPopover: true)
-                }
-            }
-        }
-        .padding(9)
-        .controlSize(.small)
-    }
-
-    @ViewBuilder
-    private func sectionControls(_ section: ModeSection, presentedAsPopover: Bool) -> some View {
-        switch section.content {
-        case .actions(let items):
-            ForEach(items) { item in
-                let button = Button {
-                    run(item.action)
-                } label: {
-                    Label(item.title, systemImage: item.symbol)
-                }
-
-                if presentedAsPopover, #available(macOS 26.0, *) {
-                    button
-                        .buttonStyle(GlassModeMenuButtonStyle(isFocused: focusedItem == item.id))
-                        .focusable()
-                        .focused($focusedItem, equals: item.id)
-                        .onKeyPress(.return) {
-                            run(item.action)
-                            return .handled
-                        }
-                } else {
-                    button
-                }
-            }
-        case .selectionOptions:
-            if presentedAsPopover {
-                VStack(alignment: .leading, spacing: 7) {
-                    aspectPicker
-                    snappingToggle.toggleStyle(.switch)
-                }
-                .font(.system(size: 13))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-            } else {
-                aspectPicker
-                snappingToggle
-            }
-        }
-    }
-
-    private func run(_ action: QuickCaptureSwitchAction) {
-        isPresented = false
-        onAction(action)
-    }
-
-    private func moveFocus(_ direction: MoveCommandDirection) {
-        guard direction == .down || direction == .up else { return }
-        let items = sections.flatMap { section -> [ModeItem] in
-            guard case .actions(let actions) = section.content else { return [] }
-            return actions
-        }
-        guard !items.isEmpty else { return }
-
-        if let index = items.firstIndex(where: { $0.id == focusedItem }) {
-            let offset = direction == .down ? 1 : items.count - 1
-            focusedItem = items[(index + offset) % items.count].id
-        } else {
-            focusedItem = (direction == .down ? items.first : items.last)?.id
-        }
-    }
-
-    private var aspectPicker: some View {
-        Picker(L10n.t("选区比例", "Aspect Ratio"), selection: Binding(
-            get: { state.selectionAspect }, set: { onAction(.selectionAspect($0)) }
-        )) {
-            ForEach(CaptureSelectionAspect.allCases, id: \.self) { aspect in
-                Text(aspect.title).tag(aspect)
-            }
-        }
-    }
-
-    private var snappingToggle: some View {
-        Toggle(L10n.t("吸附窗口边缘", "Snap to Window Edges"), isOn: Binding(
-            get: { state.selectionSnapping }, set: { onAction(.selectionSnapping($0)) }
-        ))
+    private var selectionOptions: ModeSelectionOptions {
+        ModeSelectionOptions(state: state, onAction: onAction)
     }
 
     private var sections: [ModeSection] {
@@ -214,6 +127,146 @@ struct CaptureModeMenu: View {
             ]))
         ]
         return groups
+    }
+}
+
+@available(macOS 26.0, *)
+private struct GlassModeMenuRows: View {
+    let sections: [ModeSection]
+    let options: ModeSelectionOptions
+    let width: CGFloat
+    let heightLimit: CGFloat
+    let navigation: ModeMenuNavigation
+    let onDismiss: () -> Void
+
+    @FocusState private var focusedItem: ModeMenuFocus?
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ViewThatFits(in: .vertical) {
+                groups.fixedSize(horizontal: false, vertical: true)
+                ScrollView { groups }
+            }
+            .onChange(of: navigation.focus) { _, item in
+                focusedItem = item
+                if case .action(let id) = item { scroll.scrollTo(id) }
+            }
+            .onChange(of: focusedItem) { _, item in
+                if let item { navigation.focus = item }
+            }
+            .onAppear { focusedItem = navigation.focus }
+        }
+        .frame(width: width)
+        .frame(maxHeight: heightLimit)
+        .onExitCommand(perform: onDismiss)
+    }
+
+    private var groups: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(sections) { section in
+                if section.id != sections.first?.id {
+                    Divider().padding(.horizontal, 9)
+                }
+                Text(section.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 3)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 1) {
+                    switch section.content {
+                    case .actions(let items):
+                        ForEach(items) { item in
+                            Button { navigation.onCommand(item.action) } label: {
+                                Label(item.title, systemImage: item.symbol)
+                            }
+                            .buttonStyle(GlassModeMenuButtonStyle(isFocused: navigation.focus == .action(item.id)))
+                            .focusable()
+                            .focused($focusedItem, equals: .action(item.id))
+                            .onKeyPress(.return) {
+                                navigation.onCommand(item.action)
+                                return .handled
+                            }
+                        }
+                    case .selectionOptions:
+                        VStack(alignment: .leading, spacing: 7) {
+                            options.aspectPicker
+                                .focused($focusedItem, equals: .aspectRatio)
+                            options.snappingToggle.toggleStyle(.switch)
+                                .focused($focusedItem, equals: .snapping)
+                        }
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+        .padding(9)
+        .controlSize(.small)
+    }
+
+}
+
+private enum ModeMenuFocus: Hashable {
+    case action(String)
+    case aspectRatio
+    case snapping
+}
+
+@MainActor
+@Observable
+private final class ModeMenuNavigation {
+    private let items: [ModeItem]
+    let onCommand: (QuickCaptureSwitchAction) -> Void
+    var focus: ModeMenuFocus?
+
+    init(sections: [ModeSection], onCommand: @escaping (QuickCaptureSwitchAction) -> Void) {
+        items = sections.flatMap { section -> [ModeItem] in
+            guard case .actions(let actions) = section.content else { return [] }
+            return actions
+        }
+        focus = items.first.map { .action($0.id) }
+        self.onCommand = onCommand
+    }
+
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+              case .action(let id) = focus,
+              let index = items.firstIndex(where: { $0.id == id }) else { return false }
+        switch event.keyCode {
+        case 125:
+            focus = .action(items[(index + 1) % items.count].id)
+        case 126:
+            focus = .action(items[(index + items.count - 1) % items.count].id)
+        case 36, 76:
+            onCommand(items[index].action)
+        default:
+            return false
+        }
+        return true
+    }
+}
+
+@MainActor
+private struct ModeSelectionOptions {
+    let state: CaptureModeDockState
+    let onAction: (QuickCaptureSwitchAction) -> Void
+
+    var aspectPicker: some View {
+        Picker(L10n.t("选区比例", "Aspect Ratio"), selection: Binding(
+            get: { state.selectionAspect }, set: { onAction(.selectionAspect($0)) }
+        )) {
+            ForEach(CaptureSelectionAspect.allCases, id: \.self) { aspect in
+                Text(aspect.title).tag(aspect)
+            }
+        }
+    }
+
+    var snappingToggle: some View {
+        Toggle(L10n.t("吸附窗口边缘", "Snap to Window Edges"), isOn: Binding(
+            get: { state.selectionSnapping }, set: { onAction(.selectionSnapping($0)) }
+        ))
     }
 }
 

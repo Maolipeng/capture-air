@@ -104,10 +104,12 @@ final class CaptureCanvasControls {
         }
         let size = toolbar.frame.size
         let margin: CGFloat = 8
+        let selectionGap: CGFloat = AirGlassRuntime.shared.isLiquidGlassActive ? 16 : margin
         let minTop = max(margin, topSafeInset + margin)
         let defaultX = max(margin, min(selection.maxX - size.width, bounds.maxX - size.width - margin))
-        let below = selection.maxY + margin
-        let above = selection.minY - size.height - 32
+        let below = selection.maxY + selectionGap
+        // Leave room for the dimension badge above the selection as well.
+        let above = selection.minY - size.height - 24 - selectionGap
         let bottom = bounds.maxY - size.height - margin
         let defaultY = below <= bottom ? below : above >= minTop ? above : bottom
         let rawOrigin = toolbarCustomOrigin ?? CGPoint(x: defaultX, y: defaultY)
