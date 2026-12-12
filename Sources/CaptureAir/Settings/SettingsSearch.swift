@@ -31,7 +31,7 @@ struct SettingsSearchEntry: Identifiable {
         .init(.closeEditor, .general, "复制或保存后关闭编辑器", "Close Editor After Copy or Save", "退出 自动关闭 auto close"),
         .init(.colorPicker, .general, "屏幕取色偏好", "Color Picker", "颜色 色值 HEX RGB eyedropper"),
         .init(.screenshot, .capture, "截图行为", "Screenshot Behavior", "指针 快门声 十字线 阴影 窗口 延时 倒计时 cursor shutter crosshair delayed"),
-        .init(.modeBar, .capture, "截图模式切换条与多屏", "Mode Bar & Multi-Display", "停靠 位置 分屏 工具栏 长图 GIF OCR dock toolbar position display monitor"),
+        .init(.modeBar, .capture, "截图模式切换条与多屏", "Mode Bar & Multi-Display", "停靠 位置 分屏 工具栏 排序 顺序 长图 GIF OCR dock toolbar order position display monitor"),
         .init(.recording, .capture, "屏幕录制默认项", "Recording Defaults", "摄像头 画中画 鼠标轨迹 波纹 桌面图标 webcam ripple mouse"),
         .init(.recordingAudio, .capture, "默认录制系统声音", "Record System Audio by Default", "录屏声音 音轨 录音 system sound"),
         .init(.microphone, .capture, "默认录制麦克风旁白", "Record Microphone by Default", "麦克风设备 语音 输入 mic narration device"),

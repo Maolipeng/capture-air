@@ -18,11 +18,12 @@ struct CaptureModeMenu: View {
                 Button(action: toggleGlassMenu) {
                     triggerLabel
                         .foregroundStyle(.white)
-                        .background(.black.opacity(contrast == .increased ? 0.70 : 0.48), in: Capsule())
+                        .background(AirTheme.dockBacking(increased: contrast == .increased, control: true), in: Capsule())
                         .contentShape(Capsule())
                         .glassEffect(.clear.interactive(), in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .onHover { if $0 { presentation.prepareHost() } }
                 .focusable()
                 .focused($triggerFocused)
                 .onKeyPress(keys: [.space, .return]) { _ in toggleGlassMenu(); return .handled }
@@ -149,6 +150,7 @@ private struct GlassModeMenuRows: View {
     let navigation: ModeMenuNavigation
     let onDismiss: () -> Void
 
+    @Namespace private var selection
     @FocusState private var focusedItem: ModeMenuFocus?
 
     var body: some View {
@@ -156,10 +158,12 @@ private struct GlassModeMenuRows: View {
             ScrollView { groups }
             .onChange(of: navigation.focus) { _, item in
                 focusedItem = item
-                if let item { scroll.scrollTo(item, anchor: .center) }
+                if let item { scroll.scrollTo(item) }
             }
             .onChange(of: focusedItem) { _, item in
-                if let item { navigation.focus = item }
+                // AppKit may restore the previous row after the glass highlight moves.
+                // Tab and arrow events already update the navigation model synchronously.
+                if item == .aspectRatio || item == .snapping { navigation.focus = item }
             }
             .onAppear { focusedItem = navigation.focus }
         }
@@ -185,7 +189,14 @@ private struct GlassModeMenuRows: View {
                             Button { navigation.onCommand(item.action) } label: {
                                 Label(item.title, systemImage: item.symbol)
                             }
-                            .buttonStyle(GlassModeMenuButtonStyle(isFocused: navigation.focus == .action(item.id)))
+                            .buttonStyle(GlassModeMenuButtonStyle(
+                                active: (navigation.hover ?? navigation.focus) == .action(item.id),
+                                selection: selection
+                            ))
+                            .onHover { inside in
+                                if inside { navigation.hover = .action(item.id) }
+                                else if navigation.hover == .action(item.id) { navigation.hover = nil }
+                            }
                             .focusable()
                             .focused($focusedItem, equals: .action(item.id))
                             .id(ModeMenuFocus.action(item.id))
@@ -229,6 +240,7 @@ private final class ModeMenuNavigation {
     private let tabOrder: [ModeMenuFocus]
     let onCommand: (QuickCaptureSwitchAction) -> Void
     var focus: ModeMenuFocus?
+    var hover: ModeMenuFocus?
 
     init(sections: [ModeSection], onCommand: @escaping (QuickCaptureSwitchAction) -> Void) {
         items = sections.flatMap { section -> [ModeItem] in
@@ -247,6 +259,7 @@ private final class ModeMenuNavigation {
 
     func handleKey(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
+        if [48, 125, 126, 36, 76].contains(event.keyCode) { hover = nil }
         if event.keyCode == 48, !tabOrder.isEmpty {
             let step = event.modifierFlags.contains(.shift) ? -1 : 1
             let index = focus.flatMap { tabOrder.firstIndex(of: $0) } ?? (step > 0 ? -1 : 0)
@@ -323,31 +336,29 @@ private struct ModeItem: Identifiable {
 
 @available(macOS 26.0, *)
 private struct GlassModeMenuButtonStyle: ButtonStyle {
-    let isFocused: Bool
+    let active: Bool
+    let selection: Namespace.ID
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        Row(configuration: configuration, isFocused: isFocused)
-    }
-
-    private struct Row: View {
-        let configuration: Configuration
-        let isFocused: Bool
-
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @State private var isHovered = false
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 9)
-            let isHighlighted = isHovered || isFocused || configuration.isPressed
-            configuration.label
-                .font(.system(size: 13, weight: isHighlighted ? .medium : .regular))
-                .foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                .padding(.horizontal, 10)
-                .contentShape(shape)
-                .glassEffect(isHighlighted ? .clear.interactive() : .identity, in: shape)
-                .onHover { isHovered = $0 }
-                .animation(reduceMotion ? nil : AirTheme.gentleEase, value: isHighlighted)
-        }
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return configuration.label
+            .font(.system(size: 13, weight: active ? .medium : .regular))
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .padding(.horizontal, 10)
+            .contentShape(shape)
+            .background {
+                if active {
+                    Color.clear
+                        .glassEffect(.clear.interactive(), in: shape)
+                        .overlay { shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.85) }
+                        .matchedGeometryEffect(id: "menu-highlight", in: selection)
+                        .allowsHitTesting(false)
+                }
+            }
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(reduceMotion ? nil : AirTheme.quickSpring, value: active)
     }
 }

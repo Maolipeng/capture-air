@@ -165,7 +165,7 @@ struct CaptureModeDock: View {
         HStack(spacing: 5) {
             // Tactile 6-dot drag grip so the user can reposition the dock anywhere on screen.
             DragGripHandle(onDragDelta: onDragDelta)
-                .background(usesGlass ? Color.black.opacity(contrast == .increased ? 0.68 : 0.46) : .clear, in: Capsule())
+                .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased, control: true) : .clear, in: Capsule())
                 .help(L10n.t("拖动移动模式切换条", "Drag to reposition mode bar"))
 
             tabs
@@ -196,7 +196,7 @@ struct CaptureModeDock: View {
                           foregroundInk: usesGlass ? .white : nil) {
                 onAction(.cancel)
             }
-            .background(usesGlass ? Color.black.opacity(contrast == .increased ? 0.68 : 0.46) : .clear, in: Circle())
+            .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased, control: true) : .clear, in: Circle())
         }
         .padding(.horizontal, usesGlass ? 8 : 10)
         .padding(.vertical, 7)
@@ -231,22 +231,20 @@ struct CaptureModeDock: View {
                 }
             }
             .background(alignment: .topLeading) { glassSelectionLens(in: track, candidate: candidate) }
-            .background(.black.opacity(contrast == .increased ? 0.68 : 0.56), in: Capsule())
+            .background(AirTheme.dockBacking(increased: contrast == .increased), in: Capsule())
             .contentShape(Rectangle())
             .coordinateSpace(name: tabCoordinateSpace)
             .highPriorityGesture(
                 DragGesture(minimumDistance: 5, coordinateSpace: .named(tabCoordinateSpace))
                     .updating($drag) { value, drag, transaction in
                         transaction.animation = nil
-                        guard abs(value.translation.width) >= abs(value.translation.height) else {
-                            drag = nil
-                            return
-                        }
+                        // Once horizontal scrubbing begins, tolerate diagonal movement.
+                        guard drag != nil || abs(value.translation.width) >= abs(value.translation.height) else { return }
                         let prediction = value.predictedEndLocation.x - value.location.x
                         drag = LensDrag(location: value.location, direction: tanh(prediction / 80))
                     }
                     .onEnded { value in
-                        guard abs(value.translation.width) >= abs(value.translation.height),
+                        guard drag != nil || abs(value.translation.width) >= abs(value.translation.height),
                               let tab = track.tab(at: value.location), tab != state.activeTab else { return }
                         withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) {
                             onAction(.tab(tab))
@@ -291,9 +289,11 @@ struct CaptureModeDock: View {
         )
 
         return Color.clear
-            .frame(width: lifted ? frame.width + 6 : frame.width, height: lifted ? 38 : 34)
+            .frame(width: lifted ? frame.width + 4 + abs(direction) * 6 : frame.width, height: lifted ? 38 : 34)
             .glassEffect(.clear, in: shape)
             .overlay {
+                shape.fill(LinearGradient(colors: [AirTheme.iceHighlight.opacity(lifted ? 0.23 : 0.14),
+                    .clear, AirTheme.iceHighlight.opacity(0.065)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 shape.strokeBorder(rim, lineWidth: contrast == .increased ? 1.5 : 1)
                 CaptureModeLensReflection(direction: direction, lift: lifted ? 1 : 0)
                     .animation(reduceMotion || lifted ? nil : .easeOut(duration: 0.24), value: lifted)
@@ -306,7 +306,8 @@ struct CaptureModeDock: View {
                     .blur(radius: lifted ? 1.8 : 1.1)
                     .offset(y: lifted ? 2.5 : 1)
             }
-            .position(x: frame.midX, y: frame.midY)
+            .position(x: frame.midX + (lifted ? tanh(((drag?.location.x ?? frame.midX) - frame.midX) / 30) * 4 : 0),
+                      y: frame.midY)
             .opacity(frame.isEmpty ? 0 : 1)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -382,7 +383,7 @@ struct CaptureModeTrack {
 
     func tab(at point: CGPoint) -> QuickCaptureTab? {
         guard let first = tabs.first?.frame, let last = tabs.last?.frame,
-              first.union(last).insetBy(dx: -7, dy: -7).contains(point) else { return nil }
+              first.union(last).insetBy(dx: -14, dy: -14).contains(point) else { return nil }
         if let hit = tabs.first(where: { ($0.frame.minX...$0.frame.maxX).contains(point.x) }) { return hit.tab }
         return tabs.min { abs($0.frame.midX - point.x) < abs($1.frame.midX - point.x) }?.tab
     }

@@ -197,6 +197,10 @@ final class AppPreferences {
         }
     }
 
+    var dockOrder: [QuickCaptureTab] {
+        didSet { defaults.set(dockOrder.map(\.rawValue), forKey: "captureModeDockOrder") }
+    }
+
     var captureModeDockHiddenTabs: Set<String> {
         didSet { defaults.set(Array(captureModeDockHiddenTabs), forKey: "captureModeDockHiddenTabs") }
     }
@@ -330,6 +334,11 @@ final class AppPreferences {
         showCaptureModeDock = defaults.object(forKey: "showCaptureModeDock") as? Bool ?? true
         captureModeDockPosition = CaptureModeDockPosition(rawValue: defaults.string(forKey: "captureModeDockPosition") ?? "") ?? .topCenter
         captureModeDockRememberDrag = defaults.object(forKey: "captureModeDockRememberDrag") as? Bool ?? true
+        var order = [QuickCaptureTab]()
+        for key in defaults.stringArray(forKey: "captureModeDockOrder") ?? [] {
+            if let tab = QuickCaptureTab(rawValue: key), !order.contains(tab) { order.append(tab) }
+        }
+        dockOrder = order + QuickCaptureTab.allCases.filter { !order.contains($0) }
         captureModeDockHiddenTabs = Set(defaults.stringArray(forKey: "captureModeDockHiddenTabs") ?? [])
         if let cx = defaults.object(forKey: "captureModeDockCustomX") as? Double,
            let cy = defaults.object(forKey: "captureModeDockCustomY") as? Double {
@@ -374,7 +383,7 @@ final class AppPreferences {
     }
 
     var visibleCaptureModeTabs: [QuickCaptureTab] {
-        let filtered = QuickCaptureTab.allCases.filter { !captureModeDockHiddenTabs.contains($0.rawValue) }
+        let filtered = dockOrder.filter { !captureModeDockHiddenTabs.contains($0.rawValue) }
         return filtered.isEmpty ? [.region] : filtered
     }
 

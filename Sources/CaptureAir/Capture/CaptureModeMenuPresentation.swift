@@ -5,7 +5,16 @@ import SwiftUI
 @MainActor
 final class CaptureModeMenuPresentation {
     weak var anchor: NSView?
-    private var host: NSView?
+    private var host: CaptureModeMenuHost<AnyView>?
+    private var spareHost: CaptureModeMenuHost<AnyView>?
+
+    func prepareHost() {
+        guard host == nil, spareHost == nil else { return }
+        let view = CaptureModeMenuHost(rootView: AnyView(EmptyView()))
+        view.sizingOptions = []
+        spareHost = view
+    }
+
     private var motion: MenuMotion?
     private var eventMonitor: Any?
     private var resignObserver: NSObjectProtocol?
@@ -29,7 +38,7 @@ final class CaptureModeMenuPresentation {
         let below = source.minY - area.minY - gap
         let above = area.maxY - source.maxY - gap
         let width = min(296, area.width)
-        let height = min(580, max(below, above))
+        let height = min(608, max(below, above))
         guard width > 0, height >= 30 else { return }
 
         let opensBelow = below >= height || below >= above
@@ -50,8 +59,10 @@ final class CaptureModeMenuPresentation {
             motion: motion, source: localRect(source), destination: localRect(destination),
             size: animationBounds.size, content: content()
         )
-        let host = CaptureModeMenuHost(rootView: root)
-        host.sizingOptions = []
+        prepareHost()
+        guard let host = spareHost else { return }
+        spareHost = nil
+        host.rootView = AnyView(root)
         host.appearance = appearance
         host.frame = canvas.convert(animationBounds, from: nil)
         host.menuFrame = canvas.convert(destination, from: nil)
@@ -133,6 +144,9 @@ final class CaptureModeMenuPresentation {
         previousResponder = nil
         returnFocus = nil
         host?.removeFromSuperview()
+        // Release session closures, focus state and scroll position between presentations.
+        host?.rootView = AnyView(EmptyView())
+        spareHost = host
         host = nil
         motion = nil
     }
