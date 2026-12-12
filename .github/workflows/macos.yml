@@ -18,6 +18,10 @@ jobs:
         with:
           persist-credentials: false
       - run: swift build
+      # Export and feedback fixtures assert exact Simplified Chinese strings.
+      # Set only the app-specific preference on this ephemeral runner.
+      - name: Set fixture language
+        run: defaults write -g CaptureAir.appLanguage -string zh-Hans
       - run: swift test
       - name: Build and verify universal installers
         if: github.event_name == 'workflow_dispatch'
