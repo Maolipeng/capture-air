@@ -50,7 +50,7 @@ struct CaptureModeMenu: View {
             presentation?.dismiss { perform(action) }
         }
         let restoreTrigger = triggerFocused
-        presentation.toggle(handleKey: navigation.handleKey, returnFocus: {
+        presentation.toggle(handleKey: navigation.handleKey, avoiding: state.editingToolbarInWindow?(), returnFocus: {
             if restoreTrigger { DispatchQueue.main.async { triggerFocused = true } }
         }) {
             GlassModeMenuRows(
@@ -93,13 +93,13 @@ struct CaptureModeMenu: View {
         HStack(spacing: 5) {
             Image(systemName: state.secondaryLabel == nil ? "ellipsis.circle" : "ellipsis")
                 .font(.system(size: 15, weight: .medium))
-            if let title = state.secondaryLabel {
+            if !state.isCompact, let title = state.secondaryLabel {
                 Text(title)
                     .font(.system(size: 13.5, weight: .semibold))
                     .lineLimit(1)
             }
         }
-        .padding(.horizontal, state.secondaryLabel == nil ? 0 : 11)
+        .padding(.horizontal, state.isCompact || state.secondaryLabel == nil ? 0 : 11)
         .frame(minWidth: 36, minHeight: 36)
     }
 

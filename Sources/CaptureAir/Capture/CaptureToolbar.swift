@@ -43,6 +43,7 @@ enum ToolbarAction {
 @MainActor
 @Observable
 final class ToolbarState {
+    var availableWidth: CGFloat = CaptureToolbar.fullWidth
     var tool: AnnotationTool = .move
     var color: AnnotationColor = .red
     var stroke: StrokePreset = .medium
@@ -57,8 +58,10 @@ final class ToolbarState {
 }
 
 struct CaptureToolbar: View {
+    static let fullWidth: CGFloat = 696
     let state: ToolbarState
     let onDragDelta: ((CGSize) -> Void)?
+    let onDragEnded: () -> Void
     let perform: (ToolbarAction) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -67,25 +70,25 @@ struct CaptureToolbar: View {
     init(
         state: ToolbarState,
         onDragDelta: ((CGSize) -> Void)? = nil,
+        onDragEnded: @escaping () -> Void = {},
         perform: @escaping (ToolbarAction) -> Void
     ) {
         self.state = state
         self.onDragDelta = onDragDelta
+        self.onDragEnded = onDragEnded
         self.perform = perform
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        VStack(alignment: .leading, spacing: 7) {
-            toolsRow
-                .frame(height: 33)
-            Rectangle()
-                .fill(AirTheme.floatingInk(scheme).opacity(0.12))
-                .frame(height: 1)
-            actionsAndStyleRow
-                .frame(height: 31)
+        Group {
+            if state.availableWidth < Self.fullWidth {
+                ScrollView(.horizontal) { rows }
+                    .frame(width: max(1, state.availableWidth - 20), height: 79)
+            } else {
+                rows
+            }
         }
-        .frame(width: 676)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background {
@@ -107,10 +110,23 @@ struct CaptureToolbar: View {
         .accessibilityLabel(L10n.t("截图标注", "Capture Annotations"))
     }
 
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            toolsRow
+                .frame(height: 33)
+            Rectangle()
+                .fill(AirTheme.floatingInk(scheme).opacity(0.12))
+                .frame(height: 1)
+            actionsAndStyleRow
+                .frame(height: 31)
+        }
+        .frame(width: Self.fullWidth - 20)
+    }
+
     private var toolsRow: some View {
         HStack(spacing: 3) {
             if let onDragDelta {
-                ToolbarDragGrip(onDragDelta: onDragDelta)
+                CaptureBarGrip(onDragDelta: onDragDelta, onDragEnded: onDragEnded)
                     .help(L10n.t("拖动移动标注工具条", "Drag to move annotation toolbar"))
             }
 
@@ -370,34 +386,5 @@ struct CaptureToolbar: View {
             .fill(AirTheme.floatingInk(scheme).opacity(0.18))
             .frame(width: 1, height: 20)
             .padding(.horizontal, 4)
-    }
-}
-
-private struct ToolbarDragGrip: View {
-    let onDragDelta: (CGSize) -> Void
-    @Environment(\.colorScheme) private var scheme
-    @State private var lastTranslation: CGSize = .zero
-
-    var body: some View {
-        Image(systemName: "line.3.horizontal")
-            .rotationEffect(.degrees(90))
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.46))
-            .frame(width: 20, height: 34)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { value in
-                        let delta = CGSize(
-                            width: value.translation.width - lastTranslation.width,
-                            height: value.translation.height - lastTranslation.height
-                        )
-                        lastTranslation = value.translation
-                        onDragDelta(delta)
-                    }
-                    .onEnded { _ in
-                        lastTranslation = .zero
-                    }
-            )
     }
 }

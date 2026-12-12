@@ -85,6 +85,8 @@ enum QuickCaptureSwitchAction {
 @MainActor
 @Observable
 final class CaptureModeDockState {
+    @ObservationIgnored var editingToolbarInWindow: (() -> CGRect?)?
+    var isCompact = false
     var menuOpenRequest = 0
     var activeTab: QuickCaptureTab? = .region
     var secondaryLabel: String? = nil
@@ -144,6 +146,7 @@ struct CaptureModeDock: View {
     let onAction: (QuickCaptureSwitchAction) -> Void
     let onDragDelta: (CGSize) -> Void
     let onSizeChanged: (CGSize) -> Void
+    var onDragEnded: () -> Void = {}
 
     @Namespace private var activePillNS
     @Environment(\.colorScheme) private var scheme
@@ -164,13 +167,13 @@ struct CaptureModeDock: View {
         let shape = RoundedRectangle(cornerRadius: usesGlass ? Self.glassCornerRadius : 15, style: .continuous)
         HStack(spacing: 5) {
             // Tactile 6-dot drag grip so the user can reposition the dock anywhere on screen.
-            DragGripHandle(onDragDelta: onDragDelta)
+            CaptureBarGrip(onDragDelta: onDragDelta, onDragEnded: onDragEnded, isDock: true)
                 .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased, control: true) : .clear, in: Capsule())
                 .help(L10n.t("拖动移动模式切换条", "Drag to reposition mode bar"))
 
             tabs
 
-            if let badge = state.activeProjectKitBadge {
+            if !state.isCompact, let badge = state.activeProjectKitBadge {
                 HStack(spacing: 5) {
                     AirLiveDot(color: .green, size: 6.5, pulsing: true)
                     Text(badge)
@@ -326,23 +329,25 @@ struct CaptureModeDock: View {
                 Image(systemName: tab.icon)
                     .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
                     .frame(width: 18, height: 18)
-                ZStack {
+                if !state.isCompact {
                     // Reserve semibold width so CJK labels like "长图" never shift or wrap when activated.
-                    Text(tab.title)
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .hidden()
-                    Text(tab.title)
-                        .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                    ZStack {
+                        Text(tab.title)
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .hidden()
+                        Text(tab.title)
+                            .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
             }
             .foregroundStyle(usesGlass
                 ? Color.white.opacity(isActive || isHovered ? 1 : 0.96)
                 : (isActive ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme)))
-            .padding(.horizontal, usesGlass ? 12 : 13)
+            .padding(.horizontal, state.isCompact ? 8 : (usesGlass ? 12 : 13))
             .frame(height: 36)
             .background {
                 if isActive, !usesGlass {
@@ -360,6 +365,7 @@ struct CaptureModeDock: View {
             .contentShape(pillShape)
         }
         .buttonStyle(AirPressButtonStyle())
+        .accessibilityLabel(tab.title)
         .accessibilityAddTraits(state.activeTab == tab ? .isSelected : [])
         .onHover { hovering in
             withAnimation(AirTheme.gentleEase) {
@@ -424,8 +430,10 @@ private struct CaptureModeLensReflection: View, Animatable {
     }
 }
 
-private struct DragGripHandle: View {
+struct CaptureBarGrip: View {
     let onDragDelta: (CGSize) -> Void
+    let onDragEnded: () -> Void
+    var isDock = false
     @Environment(\.colorScheme) private var scheme
     @State private var lastTranslation: CGSize = .zero
 
@@ -433,8 +441,8 @@ private struct DragGripHandle: View {
         Image(systemName: "line.3.horizontal")
             .rotationEffect(.degrees(90))
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.86))
-            .frame(width: 22, height: 36)
+            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(isDock ? 0.86 : 0.46))
+            .frame(width: isDock ? 22 : 20, height: isDock ? 36 : 34)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 1)
@@ -448,6 +456,7 @@ private struct DragGripHandle: View {
                     }
                     .onEnded { _ in
                         lastTranslation = .zero
+                        onDragEnded()
                     }
             )
     }

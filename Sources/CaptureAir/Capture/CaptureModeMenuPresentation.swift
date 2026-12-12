@@ -21,9 +21,46 @@ final class CaptureModeMenuPresentation {
     private weak var previousResponder: NSResponder?
     private var returnFocus: (() -> Void)?
 
+    // Window coordinates grow upwards. Prefer the anchor, then slide sideways or
+    // shorten the scrollable menu when the editing toolbar occupies that column.
+    static func menuFrame(source: CGRect, area: CGRect, toolbar: CGRect?) -> CGRect? {
+        let width = min(296, area.width)
+        guard width > 0 else { return nil }
+        let x = min(max(area.minX, source.midX - width / 2), area.maxX - width)
+        let gap = CaptureControlPlacement.gap
+        let obstacle = toolbar?.insetBy(dx: -gap, dy: -gap) ?? .null
+        var columns = [x]
+        if toolbar != nil {
+            columns += [obstacle.minX - width, obstacle.maxX].sorted { abs($0 - x) < abs($1 - x) }
+        }
+        var best: CGRect?
+        func offer(left: CGFloat, edge: CGFloat, limit: CGFloat, below: Bool) {
+            let height = min(608, below ? edge - limit : limit - edge)
+            guard height >= 30, height > (best?.height ?? 0) else { return }
+            best = CGRect(x: left, y: below ? edge - height : edge, width: width, height: height)
+        }
+        let bottom = source.minY - gap
+        let top = source.maxY + gap
+        for left in columns where left >= area.minX && left + width <= area.maxX {
+            let blocked = left < obstacle.maxX && left + width > obstacle.minX
+            let low = blocked && obstacle.minY < bottom ? max(area.minY, obstacle.maxY) : area.minY
+            let high = blocked && obstacle.maxY > top ? min(area.maxY, obstacle.minY) : area.maxY
+            offer(left: left, edge: bottom, limit: low, below: true)
+            offer(left: left, edge: top, limit: high, below: false)
+            if let best, best.height >= 300 { return best }
+        }
+        // When both bars are stacked, the useful space may be beyond the editor.
+        if toolbar != nil {
+            offer(left: x, edge: min(bottom, obstacle.minY), limit: area.minY, below: true)
+            offer(left: x, edge: max(top, obstacle.maxY), limit: area.maxY, below: false)
+        }
+        return best
+    }
+
     @available(macOS 26.0, *)
     func toggle<Content: View>(
         handleKey: @escaping (NSEvent) -> Bool,
+        avoiding toolbar: CGRect? = nil,
         returnFocus: @escaping () -> Void = {},
         content: () -> Content
     ) {
@@ -34,19 +71,7 @@ final class CaptureModeMenuPresentation {
         guard let anchor, let window = anchor.window, let canvas = window.contentView else { return }
         let source = anchor.convert(anchor.bounds, to: nil)
         let area = canvas.convert(canvas.bounds, to: nil).insetBy(dx: 12, dy: 12)
-        let gap: CGFloat = 8
-        let below = source.minY - area.minY - gap
-        let above = area.maxY - source.maxY - gap
-        let width = min(296, area.width)
-        let height = min(608, max(below, above))
-        guard width > 0, height >= 30 else { return }
-
-        let opensBelow = below >= height || below >= above
-        let destination = CGRect(
-            x: min(max(area.minX, source.midX - width / 2), area.maxX - width),
-            y: opensBelow ? source.minY - gap - height : source.maxY + gap,
-            width: width, height: height
-        )
+        guard let destination = Self.menuFrame(source: source, area: area, toolbar: toolbar) else { return }
         let animationBounds = source.union(destination).insetBy(dx: -12, dy: -12)
         func localRect(_ rect: CGRect) -> CGRect {
             CGRect(x: rect.minX - animationBounds.minX, y: animationBounds.maxY - rect.maxY,
