@@ -23,6 +23,19 @@ struct ScrollPreviewTile: Identifiable, Sendable {
     let image: CGImage
 }
 
+struct ScrollSeamPreview: Sendable {
+    struct ID: Hashable, Sendable {
+        let above: URL
+        let below: URL
+    }
+
+    let id: ID
+    let image: CGImage
+    /// Rows of the lower frame mapped across the entire preview, top to bottom.
+    let startRow: Int
+    let endRow: Int
+}
+
 struct ScrollProgress: Sendable {
     var status = L10n.t("正在等待首帧…", "Waiting for first frame…")
     var phase: ScrollCapturePhase = .waiting
@@ -33,7 +46,7 @@ struct ScrollProgress: Sendable {
     var canUndo = false
     var seamRange: ClosedRange<Int>?
     var seam: Int?
-    var seamPreview: CGImage?
+    var seamPreview: ScrollSeamPreview?
     var previewTiles: [ScrollPreviewTile] = []
 }
 
@@ -81,7 +94,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var status = L10n.t("正在等待首帧…", "Waiting for first frame…")
     private var phase: ScrollCapturePhase = .waiting
     private var previewTiles: [ScrollPreviewTile] = []
-    private var seamPreview: CGImage?
+    private var seamPreview: ScrollSeamPreview?
     private var showsSeamPreview = false
 
     init(onProgress: @escaping @Sendable (ScrollProgress) -> Void) throws {
@@ -182,11 +195,20 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
     }
 
     func adjustSeam(_ delta: Int) {
+        updateSeam { $0 + delta }
+    }
+
+    func setSeam(_ row: Int, for id: ScrollSeamPreview.ID) {
+        updateSeam(matching: id) { _ in row }
+    }
+
+    private func updateSeam(matching id: ScrollSeamPreview.ID? = nil, _ targetRow: @escaping @Sendable (Int) -> Int) {
         queue.async { [self] in
             guard entries.count > 1, let range = entries[latestSeamIndex].seamRange else { return }
             let index = latestSeamIndex
+            if let id, id != ScrollSeamPreview.ID(above: entries[index - 1].file, below: entries[index].file) { return }
             let current = entries[index].seam
-            let updated = min(range.upperBound, max(range.lowerBound, current + delta))
+            let updated = min(range.upperBound, max(range.lowerBound, targetRow(current)))
             guard updated != current else { return }
             entries[index].seam = updated
             updatePreview(at: latestEdge)
@@ -470,49 +492,46 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         return next.offset - entry.offset + next.seam
     }
 
-    /// Generates a compact live preview around the latest stitch seam so ↑/↓ adjustments are visible immediately.
-    private func renderLatestSeamPreview() -> CGImage? {
-        guard entries.count >= 2 else { return nil }
+    /// Holds the preview bounds steady as the seam moves so the guide tracks the source rows.
+    private func renderLatestSeamPreview() -> ScrollSeamPreview? {
+        guard entries.count >= 2, let range = entries[latestSeamIndex].seamRange else { return nil }
         let prev = entries[latestSeamIndex - 1]
         let curr = entries[latestSeamIndex]
         guard let prevImg = Self.load(prev.file), let currImg = Self.load(curr.file),
               prevImg.width == currImg.width else { return nil }
 
         let shift = curr.offset - prev.offset
-        let prevSeamY = shift + curr.seam
         let halfBand = 48
-        let topH = min(halfBand, max(0, prevSeamY - prev.seam))
-        let botH = min(halfBand, max(0, currImg.height - curr.seam))
+        let startRow = max(prev.seam - shift, range.lowerBound - halfBand)
+        let endRow = min(self.endRow(at: latestSeamIndex), range.upperBound + halfBand, currImg.height)
+        let topH = curr.seam - startRow
+        let botH = endRow - curr.seam
         let totalH = topH + botH
-        guard topH > 0, botH > 0, totalH > 0 else { return nil }
+        guard topH >= 0, botH >= 0, totalH > 0 else { return nil }
 
         let srcW = prevImg.width
         let targetW = min(srcW, 600)
         let scale = CGFloat(targetW) / CGFloat(srcW)
-        let targetTopH = max(1, Int((CGFloat(topH) * scale).rounded()))
-        let targetBotH = max(1, Int((CGFloat(botH) * scale).rounded()))
-        let targetH = targetTopH + targetBotH
+        let targetH = max(1, Int((CGFloat(totalH) * scale).rounded()))
+        let targetTopH = Int((Double(topH) / Double(totalH) * Double(targetH)).rounded())
+        let targetBotH = targetH - targetTopH
 
         let cs = ImageDocument.compatibleColorSpace(for: prevImg)
-        guard let ctx = ImageDocument.bitmap(width: targetW, height: targetH, colorSpace: cs),
-              let topSlice = prevImg.cropping(to: CGRect(x: 0, y: prevSeamY - topH, width: srcW, height: topH)),
-              let botSlice = currImg.cropping(to: CGRect(x: 0, y: curr.seam, width: srcW, height: botH)) else {
-            return nil
-        }
+        guard let ctx = ImageDocument.bitmap(width: targetW, height: targetH, colorSpace: cs) else { return nil }
 
         ctx.interpolationQuality = .medium
         // Bottom-left CG coordinates: topSlice goes on top (y = targetBotH), botSlice on bottom (y = 0).
-        ctx.draw(topSlice, in: CGRect(x: 0, y: targetBotH, width: targetW, height: targetTopH))
-        ctx.draw(botSlice, in: CGRect(x: 0, y: 0, width: targetW, height: targetBotH))
-
-        // Subtle dashed cyan seam guide line.
-        ctx.setStrokeColor(CGColor(srgbRed: 0.28, green: 0.72, blue: 1, alpha: 0.85))
-        ctx.setLineWidth(1.5)
-        ctx.setLineDash(phase: 0, lengths: [6, 4])
-        ctx.move(to: CGPoint(x: 0, y: CGFloat(targetBotH)))
-        ctx.addLine(to: CGPoint(x: CGFloat(targetW), y: CGFloat(targetBotH)))
-        ctx.strokePath()
-        return ctx.makeImage()
+        if targetTopH > 0 {
+            guard let slice = prevImg.cropping(to: CGRect(x: 0, y: shift + startRow, width: srcW, height: topH)) else { return nil }
+            ctx.draw(slice, in: CGRect(x: 0, y: targetBotH, width: targetW, height: targetTopH))
+        }
+        if targetBotH > 0 {
+            guard let slice = currImg.cropping(to: CGRect(x: 0, y: curr.seam, width: srcW, height: botH)) else { return nil }
+            ctx.draw(slice, in: CGRect(x: 0, y: 0, width: targetW, height: targetBotH))
+        }
+        guard let image = ctx.makeImage() else { return nil }
+        return ScrollSeamPreview(id: .init(above: prev.file, below: curr.file), image: image,
+                                 startRow: startRow, endRow: endRow)
     }
 
     private func render() throws -> CGImage {

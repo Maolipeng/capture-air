@@ -93,7 +93,15 @@ final class ScrollingCapture {
             state: state, size: placement.previewOnRequest.size,
             close: { [weak self] in self?.togglePreview() },
             moveSeam: { [weak collector] in collector?.adjustSeam($0) },
-            setSeamPreviewEnabled: { [weak collector] in collector?.setSeamPreviewEnabled($0) }
+            setSeam: { [weak collector] in collector?.setSeam($0, for: $1) },
+            undo: { [weak self, weak collector] in
+                self?.stopAutoScroll(notice: nil)
+                collector?.undo()
+            },
+            setSeamPreviewEnabled: { [weak self, weak collector] enabled in
+                if enabled { self?.stopAutoScroll(notice: nil) }
+                collector?.setSeamPreviewEnabled(enabled)
+            }
         ))
         previewContent.sizingOptions = []
         previewContent.frame = CGRect(origin: .zero, size: placement.previewOnRequest.size)

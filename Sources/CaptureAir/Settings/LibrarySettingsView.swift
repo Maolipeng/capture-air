@@ -12,6 +12,7 @@ struct LibrarySettingsView: View {
             AirInspectorSection(title: L10n.t("本地历史与隐私", "Local History & Privacy"), icon: "tray.full") {
                 Toggle(L10n.t("记录截图与录屏历史（默认保留 30 天 / 1 GB）", "Keep capture & recording history (30 days / 1 GB)"), isOn: $preferences.historyEnabled)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.history)
                 Divider()
                 Toggle(L10n.t("启用剪贴板历史（默认保留 7 天 / 200 条）", "Enable clipboard history (7 days / 200 items)"), isOn: Binding(
                     get: { preferences.clipboardHistoryEnabled },
@@ -21,6 +22,7 @@ struct LibrarySettingsView: View {
                     }
                 ))
                 .font(AirType.rowTitle)
+                .settingsSearchTarget(.clipboard)
                 Divider()
                 Toggle(L10n.t("自动跳过带敏感标记的内容和可识别的密钥", "Skip sensitive items and recognizable credentials"), isOn: Binding(
                     get: { preferences.skipSensitiveClipboard },
@@ -30,6 +32,7 @@ struct LibrarySettingsView: View {
                     }
                 ))
                 .font(AirType.rowTitle)
+                .settingsSearchTarget(.privacy)
                 if !preferences.skipSensitiveClipboard {
                     Text(L10n.t("已关闭敏感过滤：密码管理器或一次性验证码可能会被记录到本地剪贴板历史，请按需使用。", "Sensitive filter is off: passwords or one-time codes may be stored in local clipboard history."))
                         .font(AirType.caption)
@@ -52,6 +55,7 @@ struct LibrarySettingsView: View {
                     .controlSize(.small)
                 }
             }
+            .settingsSearchTarget(.permissions)
         }
     }
 }

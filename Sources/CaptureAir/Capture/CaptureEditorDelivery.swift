@@ -66,8 +66,8 @@ final class CaptureEditorDelivery {
             onPinImage: { [weak self] img, scale in
                 self?.pins.addPin(image: img, scale: scale, near: NSEvent.mouseLocation)
             },
-            onQuickSave: { [weak self] img, format, appName in
-                self?.quickSaveImage(img, format: format, appName: appName)
+            onQuickSave: { [weak self] img, format, quality, baseName in
+                self?.quickSaveImage(img, format: format, appName: nil, jpegQuality: quality, baseName: baseName)
             },
             onRecognize: { [weak self] img in
                 self?.ocrPanel.presentForImage(img)
@@ -95,6 +95,7 @@ final class CaptureEditorDelivery {
                 let title = ImageDocument.formatFilename(template: self.preferences.filenameTemplate, appName: appName)
                 self.onArchiveEvidenceImage?(image, title, source, appName, capturedAt)
             },
+            exportFilenameTemplate: { [preferences] in preferences.filenameTemplate },
             onDidExportImage: { [weak self] img, action in
                 let persisted = persistEditedOutput(img)
                 guard let self, self.preferences.closeEditorAfterCopyOrSave else { return }
@@ -120,11 +121,12 @@ final class CaptureEditorDelivery {
     }
 
     @discardableResult
-    func quickSaveImage(_ image: CGImage, format: ExportFormat, appName: String?) -> URL? {
-        guard let data = try? ImageDocument.encode(image, format: format) else { return nil }
+    func quickSaveImage(_ image: CGImage, format: ExportFormat, appName: String?,
+                        jpegQuality: CGFloat = 0.88, baseName: String? = nil) -> URL? {
+        guard let data = try? ImageDocument.encode(image, format: format, jpegQuality: jpegQuality) else { return nil }
         return try? ScreenshotOutput.save(
             data, in: preferences.quickSaveDirectoryURL,
-            baseName: ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName),
+            baseName: baseName ?? ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName),
             extension: format.fileExtension
         )
     }

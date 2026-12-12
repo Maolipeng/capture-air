@@ -53,6 +53,7 @@ struct ShortcutSettingsView: View {
                         .foregroundStyle(.orange)
                 }
             }
+            .settingsSearchTarget(.globalShortcuts)
 
             AirInspectorSection(title: L10n.t("常用画布与编辑器快捷键", "Canvas & Editor Shortcuts"), icon: "keyboard") {
                 shortcutHintRow(L10n.t("确认复制并完成截图", "Copy and finish capture"), keys: "Return  /  ⌘C")
@@ -81,6 +82,7 @@ struct ShortcutSettingsView: View {
                 Divider()
                 shortcutHintRow(L10n.t("录屏中添加步骤标记", "Add step marker while recording"), keys: "⌥⇧M")
             }
+            .settingsSearchTarget(.editorShortcuts)
         }
     }
 

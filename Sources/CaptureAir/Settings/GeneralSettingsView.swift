@@ -15,6 +15,7 @@ struct GeneralSettingsView: View {
                     }
                     .accessibilityLabel(L10n.t("应用外观", "Appearance"))
                 }
+                .settingsSearchTarget(.appearance)
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsRow(L10n.t("界面材质", "Surface Material")) {
@@ -27,6 +28,7 @@ struct GeneralSettingsView: View {
                         }
                         .accessibilityLabel(L10n.t("界面材质", "Surface Material"))
                     }
+                    .settingsSearchTarget(.material)
                     SurfaceMaterialPreviewStrip()
                     Text(AirGlassRuntime.shared.statusSummary)
                         .font(AirType.caption)
@@ -40,6 +42,7 @@ struct GeneralSettingsView: View {
                     .labelsHidden()
                     .frame(width: 180)
                 }
+                .settingsSearchTarget(.language)
                 if preferences.appLanguage != initialLanguage {
                     HStack(spacing: 8) {
                         Text(L10n.t("切换语言后重启应用即可完全生效。", "Relaunch to apply the new language everywhere."))
@@ -55,12 +58,14 @@ struct GeneralSettingsView: View {
                 Divider()
                 Toggle(L10n.t("登录 macOS 时自动启动拾屏", "Launch Capture Air at login"), isOn: $preferences.launchAtLogin)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.launchAtLogin)
                 if let err = preferences.loginItemError {
                     Text(err).font(AirType.caption).foregroundStyle(AirTheme.adaptiveAmber)
                 }
                 Divider()
                 Toggle(L10n.t("截图完成后显示角落快捷拖拽浮窗", "Show corner quick-drag overlay after capture"), isOn: $preferences.quickOverlayEnabled)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.quickOverlay)
                 if preferences.quickOverlayEnabled {
                     SettingsRow(L10n.t("浮窗停留时间", "Overlay Stay Duration")) {
                         AirSegmentedControl(options: QuickOverlayDuration.allCases, selection: preferences.quickOverlayDuration, title: \.title) {
@@ -72,6 +77,7 @@ struct GeneralSettingsView: View {
                 Divider()
                 Toggle(L10n.t("复制图片或保存后关闭编辑器", "Close editor after copying or saving an image"), isOn: $preferences.closeEditorAfterCopyOrSave)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.closeEditor)
             }
 
             AirInspectorSection(title: L10n.t("屏幕取色偏好", "Color Picker"), icon: "eyedropper") {
@@ -82,6 +88,7 @@ struct GeneralSettingsView: View {
                     .accessibilityLabel(L10n.t("默认复制颜色格式", "Default Copy Format"))
                 }
             }
+            .settingsSearchTarget(.colorPicker)
         }
     }
 

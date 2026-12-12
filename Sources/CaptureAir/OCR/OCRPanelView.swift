@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 struct OCRAndTranslateView: View {
     @Bindable var state: OCRPanelState
     @State private var copiedHint: String?
+    @State private var selectedBlockID: UUID?
+    @State private var showsBlocks = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -20,6 +22,10 @@ struct OCRAndTranslateView: View {
         }
         .frame(minWidth: 680, minHeight: 460)
         .airWorkspace()
+        .onChange(of: state.result?.blocks.first?.id) { _, _ in
+            selectedBlockID = nil
+            showsBlocks = true
+        }
         .modifier(NativeTranslationModifier(state: state))
     }
 
@@ -28,7 +34,10 @@ struct OCRAndTranslateView: View {
             if state.result != nil {
                 Picker(L10n.t("模式", "Mode"), selection: Binding(
                     get: { state.readingMode },
-                    set: { state.switchReadingMode($0) }
+                    set: {
+                        state.switchReadingMode($0)
+                        showsBlocks = false
+                    }
                 )) {
                     ForEach(OCRReadingMode.allCases) { mode in
                         Text(mode.title).tag(mode)
@@ -133,12 +142,12 @@ struct OCRAndTranslateView: View {
                             .font(AirType.caption.monospacedDigit())
                             .foregroundStyle(.tertiary)
                     }
-                    Image(decorative: image, scale: 2)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(8)
-                        .airWorkspaceCard(cornerRadius: 10)
+                    OCRImagePreview(image: image, blocks: state.result?.blocks ?? [], selectedID: selectedBlockID) { block in
+                        showsBlocks = true
+                        selectedBlockID = block.id
+                    }
+                    .padding(8)
+                    .airWorkspaceCard(cornerRadius: 10)
 
                     if let barcodes = state.result?.barcodes, !barcodes.isEmpty {
                         barcodesSection(barcodes)
@@ -162,7 +171,7 @@ struct OCRAndTranslateView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Label(L10n.t("识别结果 / 原文", "Recognized Text / Source"), systemImage: "doc.text")
+                            Label(L10n.t("识别结果", "Recognized Text"), systemImage: "doc.text")
                                 .font(AirType.sectionTitle)
                             Spacer()
                             if let count = state.result?.blocks.count {
@@ -174,11 +183,34 @@ struct OCRAndTranslateView: View {
                                     .background(AirTheme.trayFill(scheme), in: Capsule())
                             }
                         }
-                        TextEditor(text: $state.editableText)
-                            .font(.system(.body, design: state.readingMode == .codeIndent ? .monospaced : .default))
-                            .scrollContentBackground(.hidden)
-                            .padding(8)
-                            .airWorkspaceCard(cornerRadius: 10)
+                        if let blocks = state.result?.blocks, !blocks.isEmpty {
+                            HStack(spacing: 8) {
+                                Picker(L10n.t("结果视图", "Result View"), selection: $showsBlocks) {
+                                    Text(L10n.t("文本块", "Text Blocks")).tag(true)
+                                    Text(L10n.t("编辑全文", "Edit Full Text")).tag(false)
+                                }
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                                .fixedSize()
+                                Spacer(minLength: 0)
+                                if showsBlocks, let selectedBlockID, let block = blocks.first(where: { $0.id == selectedBlockID }) {
+                                    Button {
+                                        copyToClipboard(block.text, hint: L10n.t("已复制文本块", "Block Copied"))
+                                    } label: {
+                                        Label(L10n.t("复制所选", "Copy Block"), systemImage: "doc.on.doc")
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+                            if showsBlocks {
+                                OCRBlockList(blocks: blocks, selectedID: $selectedBlockID, monospaced: state.readingMode == .codeIndent)
+                                    .airWorkspaceCard(cornerRadius: 10)
+                            } else {
+                                sourceEditor
+                            }
+                        } else {
+                            sourceEditor
+                        }
                     }
 
                     if !state.translatedText.isEmpty || state.translateStatus != nil {
@@ -212,6 +244,14 @@ struct OCRAndTranslateView: View {
             .padding(14)
             .frame(minWidth: 380)
         }
+    }
+
+    private var sourceEditor: some View {
+        TextEditor(text: $state.editableText)
+            .font(.system(.body, design: state.readingMode == .codeIndent ? .monospaced : .default))
+            .scrollContentBackground(.hidden)
+            .padding(8)
+            .airWorkspaceCard(cornerRadius: 10)
     }
 
     private func barcodesSection(_ barcodes: [DetectedBarcode]) -> some View {

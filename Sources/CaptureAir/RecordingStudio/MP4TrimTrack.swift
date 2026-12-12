@@ -1,4 +1,3 @@
-import AppKit
 import CaptureAirCore
 import Foundation
 import SwiftUI
@@ -87,8 +86,8 @@ struct MP4TrimTrack: View {
                     grip(.start, origin: start - gripWidth)
                     grip(.end, origin: end)
 
-                    TrimTrackPointerInput(
-                        onMove: { from, to in updateScrub(from: from, to: to, width: width, start: start, end: end) },
+                    AirDragSurface(
+                        onMove: { from, to in updateScrub(from: from.x, to: to.x, width: width, start: start, end: end) },
                         onEnd: { dragTarget = nil }
                     )
                     .accessibilityHidden(true)
@@ -177,43 +176,5 @@ struct MP4TrimTrack: View {
     private func adjust(_ edge: MP4StudioModel.TrimEdge, by delta: Double) {
         let seconds = edge == .start ? model.trimStart : model.trimEnd
         model.updateTrimEdge(edge, to: seconds + delta)
-    }
-}
-
-/// Keeps scrubbing scoped to the track while continuing to receive drags beyond its edges.
-private struct TrimTrackPointerInput: NSViewRepresentable {
-    let onMove: (CGFloat, CGFloat) -> Void
-    let onEnd: () -> Void
-
-    func makeNSView(context: Context) -> TrackView { TrackView() }
-
-    func updateNSView(_ view: TrackView, context: Context) {
-        view.onMove = onMove
-        view.onEnd = onEnd
-    }
-
-    final class TrackView: NSView {
-        var onMove: ((CGFloat, CGFloat) -> Void)?
-        var onEnd: (() -> Void)?
-        private var origin: CGFloat?
-
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-        override func mouseDown(with event: NSEvent) {
-            let position = convert(event.locationInWindow, from: nil).x
-            origin = position
-            onMove?(position, position)
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard let origin else { return }
-            onMove?(origin, convert(event.locationInWindow, from: nil).x)
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            mouseDragged(with: event)
-            origin = nil
-            onEnd?()
-        }
     }
 }

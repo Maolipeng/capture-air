@@ -106,19 +106,28 @@ struct ScrollPreviewPanel: View {
     let size: CGSize
     let close: () -> Void
     let moveSeam: (Int) -> Void
+    let setSeam: (Int, ScrollSeamPreview.ID) -> Void
+    let undo: () -> Void
     let setSeamPreviewEnabled: (Bool) -> Void
     @State private var showSeam = false
 
     var body: some View {
         VStack(spacing: 5) {
             ScrollCapturePreview(progress: state.progress, showSeam: $showSeam,
-                                 previewHeight: size.height - (showSeam ? 68 : 42), onClose: close)
+                                 previewHeight: size.height - (showSeam ? 68 : 42),
+                                 onClose: close, setSeam: setSeam, isFinishing: state.isFinishing)
             if showSeam {
-                HStack {
+                HStack(spacing: 4) {
+                    Text(L10n.t("拖动接缝线", "Drag the Seam"))
+                        .font(AirType.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                     AirIconButton(icon: "arrow.up", title: L10n.t("接缝上移 4 px", "Move Seam Up 4 px"),
                                   isDisabled: !canMoveSeam(-4), size: CGSize(width: 24, height: 22)) { moveSeam(-4) }
                     AirIconButton(icon: "arrow.down", title: L10n.t("接缝下移 4 px", "Move Seam Down 4 px"),
                                   isDisabled: !canMoveSeam(4), size: CGSize(width: 24, height: 22)) { moveSeam(4) }
+                    AirIconButton(icon: "arrow.uturn.backward", title: L10n.t("撤回上一段", "Undo Last Segment"),
+                                  isDisabled: !state.progress.canUndo, size: CGSize(width: 24, height: 22), action: undo)
                 }
                 .frame(height: 21)
                 .disabled(state.isFinishing)

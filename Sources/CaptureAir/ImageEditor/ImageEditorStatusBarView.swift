@@ -26,6 +26,13 @@ struct ImageEditorStatusBarView: View {
             }
             Spacer(minLength: 8)
 
+            if let url = model.lastSavedURL {
+                let title = L10n.t("在 Finder 中显示", "Show in Finder")
+                AirIconButton(icon: "folder", title: title, size: CGSize(width: 26, height: 26)) {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            }
+
             if model.hasEditsToCompare {
                 AirIconButton(
                     icon: model.showOriginalPreview ? "eye.fill" : "eye",

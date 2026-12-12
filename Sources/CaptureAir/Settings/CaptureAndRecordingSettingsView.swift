@@ -32,6 +32,7 @@ struct CaptureAndRecordingSettingsView: View {
                     .frame(width: 160)
                 }
             }
+            .settingsSearchTarget(.screenshot)
 
             AirInspectorSection(title: L10n.t("截图模式切换条与多屏", "Mode Bar & Multi-Display"), icon: "dock.rectangle") {
                 Toggle(L10n.t("截图时显示快捷模式切换条", "Show quick mode bar while capturing"), isOn: $preferences.showCaptureModeDock)
@@ -84,14 +85,17 @@ struct CaptureAndRecordingSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .settingsSearchTarget(.modeBar)
 
             AirInspectorSection(title: L10n.t("屏幕录制默认项", "Recording Defaults"), icon: "record.circle") {
                 Toggle(L10n.t("默认录制系统声音", "Record system audio by default"), isOn: $preferences.recordSystemAudio)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.recordingAudio)
                 if #available(macOS 15.0, *) {
                     Divider()
                     Toggle(L10n.t("默认录制麦克风旁白", "Record microphone by default"), isOn: $preferences.recordMicrophone)
                         .font(AirType.rowTitle)
+                        .settingsSearchTarget(.microphone)
                     if preferences.recordMicrophone {
                         let mics = AudioInputDevice.availableMicrophones()
                         SettingsRow(L10n.t("默认麦克风设备", "Default Microphone")) {
@@ -122,6 +126,7 @@ struct CaptureAndRecordingSettingsView: View {
                 Toggle(L10n.t("录制期间自动隐藏桌面图标（停录自动恢复）", "Hide desktop icons while recording (auto-restores)"), isOn: $preferences.recordHideDesktopIcons)
                     .font(AirType.rowTitle)
             }
+            .settingsSearchTarget(.recording)
         }
     }
 }

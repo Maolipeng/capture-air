@@ -110,13 +110,14 @@ extension ImageDocument {
             result = try Self.applyBeautify(result, style: state.beautify, scale: sourceScale, colorSpace: colorSpace)
         }
 
-        if scale == .standard1x && sourceScale > 1.05 {
-            let targetW = max(1, Int((CGFloat(result.width) / sourceScale).rounded()))
-            let targetH = max(1, Int((CGFloat(result.height) / sourceScale).rounded()))
-            result = try Self.resize(result, width: targetW, height: targetH, colorSpace: colorSpace)
-        }
+        return try scaledForExport(result, scale: scale)
+    }
 
-        return result
+    package func scaledForExport(_ image: CGImage, scale: ExportScale) throws -> CGImage {
+        guard scale == .standard1x, sourceScale > 1.05 else { return image }
+        let width = max(1, Int((CGFloat(image.width) / sourceScale).rounded()))
+        let height = max(1, Int((CGFloat(image.height) / sourceScale).rounded()))
+        return try Self.resize(image, width: width, height: height, colorSpace: Self.compatibleColorSpace(for: sourceImage))
     }
 
     /// Samples a single pixel from sourceImage at source-pixel coordinates (top-left origin).

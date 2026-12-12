@@ -167,6 +167,8 @@ struct ImageEditorInspectorView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
 
+                    ImageEditorExportSummary(model: model)
+
                     HStack(spacing: 8) {
                         Button(L10n.t("另存为…", "Save As…")) { model.saveAs() }
                             .frame(maxWidth: .infinity)

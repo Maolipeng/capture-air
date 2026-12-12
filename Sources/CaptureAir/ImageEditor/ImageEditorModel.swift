@@ -29,6 +29,7 @@ final class ImageEditorModel {
     var selectedLayerID: UUID?
     var pendingSuggestions: [RedactionSuggestion] = []
     var statusMessage: String?
+    private(set) var lastSavedURL: URL?
     var isAnalyzing = false
     @ObservationIgnored var cropDraft: CGRect?
     private(set) var cropPreview: CGImage?
@@ -56,7 +57,9 @@ final class ImageEditorModel {
 
     private let onCopyImage: (CGImage) throws -> Void
     let onPinImage: (CGImage, CGFloat) -> Void
-    let onQuickSave: (CGImage, ExportFormat, String?) -> URL?
+    private let onQuickSave: (CGImage, ExportFormat, CGFloat, String) -> URL?
+    private let exportFilenameTemplate: () -> String
+    private let exportNameDate = Date()
     let onRecognize: (CGImage) -> Void
     let onSendToAI: (CGImage) -> Void
     let onOpenSuperActions: (ImageDocument) -> Void
@@ -73,7 +76,7 @@ final class ImageEditorModel {
         defaultFormat: ExportFormat,
         onCopyImage: @escaping (CGImage) throws -> Void,
         onPinImage: @escaping (CGImage, CGFloat) -> Void,
-        onQuickSave: @escaping (CGImage, ExportFormat, String?) -> URL?,
+        onQuickSave: @escaping (CGImage, ExportFormat, CGFloat, String) -> URL?,
         onRecognize: @escaping (CGImage) -> Void,
         onSendToAI: @escaping (CGImage) -> Void,
         onOpenSuperActions: @escaping (ImageDocument) -> Void,
@@ -82,6 +85,7 @@ final class ImageEditorModel {
         resolveToolColor: @escaping (AnnotationTool) -> AnnotationColor = { $0.defaultColor },
         onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in },
         onArchiveEvidence: @escaping (CGImage, EvidenceSourceKind, String?, Date?) -> Void = { _, _, _, _ in },
+        exportFilenameTemplate: @escaping () -> String = { L10n.t("拾屏 {date} {time} {app}", "CaptureAir {date} {time} {app}") },
         onDidExportImage: @escaping (CGImage, ExportAction) -> Void
     ) {
         self.document = document
@@ -90,6 +94,7 @@ final class ImageEditorModel {
         self.onCopyImage = onCopyImage
         self.onPinImage = onPinImage
         self.onQuickSave = onQuickSave
+        self.exportFilenameTemplate = exportFilenameTemplate
         self.onRecognize = onRecognize
         self.onSendToAI = onSendToAI
         self.onOpenSuperActions = onOpenSuperActions
@@ -328,12 +333,17 @@ final class ImageEditorModel {
             statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
-        if let url = onQuickSave(image, exportFormat, document.sourceAppName) {
+        if let url = onQuickSave(image, exportFormat, jpegQuality, suggestedExportBaseName) {
+            lastSavedURL = url
             statusMessage = L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)")
             onDidExportImage(image, .save(url))
         } else {
             statusMessage = L10n.t("无法写入预设目录，请改用另存为。", "Couldn't write to the default folder. Use Save As instead.")
         }
+    }
+
+    var suggestedExportBaseName: String {
+        ImageDocument.formatFilename(template: exportFilenameTemplate(), date: exportNameDate, appName: document.sourceAppName)
     }
 
     func saveAs() {
@@ -348,10 +358,7 @@ final class ImageEditorModel {
         panel.allowedContentTypes = [defaultFormat.contentType]
             + ExportFormat.allCases.filter { $0 != defaultFormat }.map(\.contentType)
         panel.isExtensionHidden = false
-        panel.nameFieldStringValue = ImageDocument.formatFilename(
-            template: L10n.t("拾屏 {date} {time} {app}", "CaptureAir {date} {time} {app}"),
-            appName: document.sourceAppName
-        ) + "." + defaultFormat.fileExtension
+        panel.nameFieldStringValue = suggestedExportBaseName + "." + defaultFormat.fileExtension
         panel.canCreateDirectories = true
         AirTheme.presentDialog(panel) { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }
@@ -359,6 +366,7 @@ final class ImageEditorModel {
                 let format = ExportFormat(fileExtension: url.pathExtension) ?? defaultFormat
                 let data = try ImageDocument.encode(image, format: format, jpegQuality: quality)
                 try data.write(to: url, options: .atomic)
+                self.lastSavedURL = url
                 self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
                 self.onDidExportImage(image, .save(url))
             } catch {
@@ -384,7 +392,8 @@ final class ImageEditorModel {
 
     func copyMarkdownReference() {
         guard let image = try? document.renderComposite(scale: exportScale),
-              let url = onQuickSave(image, .png, document.sourceAppName) else { return }
+              let url = onQuickSave(image, .png, jpegQuality, suggestedExportBaseName) else { return }
+        lastSavedURL = url
         let md = "![\(url.deletingPathExtension().lastPathComponent)](\(url.path))"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(md, forType: .string)

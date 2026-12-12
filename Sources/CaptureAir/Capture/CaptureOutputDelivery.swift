@@ -229,7 +229,12 @@ final class CaptureOutputDelivery {
             else { return nil }
             return QuickOverlayDragFile(url: url, ownsFile: true)
         }()
+        if let savedURL {
+            feedback.showToast(L10n.t("已保存 · \(savedURL.lastPathComponent)", "Saved · \(savedURL.lastPathComponent)"),
+                               revealURL: savedURL)
+        }
         guard let dragFile else {
+            if savedURL != nil { return }
             feedback.showToast(L10n.t("\(subtitle)（\(image.width) × \(image.height) px）", "\(subtitle) (\(image.width) × \(image.height) px)"))
             return
         }

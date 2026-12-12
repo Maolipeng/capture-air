@@ -32,7 +32,9 @@ struct ExportSettingsView: View {
                 Divider()
                 Toggle(L10n.t("复制截图时同时快速保存到预设目录", "Also quick-save to folder when copying"), isOn: $preferences.copyAlsoSaves)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.autoSave)
             }
+            .settingsSearchTarget(.exportScale)
 
             AirInspectorSection(title: L10n.t("快速保存位置与命名", "Quick Save Folder & Naming"), icon: "folder") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -59,6 +61,7 @@ struct ExportSettingsView: View {
                     }
                 }
             }
+            .settingsSearchTarget(.naming)
         }
     }
 

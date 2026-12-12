@@ -81,7 +81,7 @@ final class CaptureFeedback {
         countdownPanel?.orderOut(nil)
     }
 
-    func showToast(_ message: String) {
+    func showToast(_ message: String, revealURL: URL? = nil) {
         toastTask?.cancel()
         let screen = NSScreen.captureMouseScreen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
@@ -93,6 +93,16 @@ final class CaptureFeedback {
                         .font(.system(size: 13))
                     Text(message)
                         .font(.system(size: 12.5, weight: .medium))
+                        .lineLimit(1)
+                    if let revealURL {
+                        Button { [weak self] in
+                            NSWorkspace.shared.activateFileViewerSelecting([revealURL])
+                            self?.toastPanel?.orderOut(nil)
+                        } label: {
+                            Label(L10n.t("在 Finder 中显示", "Show in Finder"), systemImage: "folder")
+                        }
+                        .controlSize(.small)
+                    }
                 }
                 .padding(.horizontal, 8)
             }
@@ -104,19 +114,19 @@ final class CaptureFeedback {
             p.backgroundColor = .clear
             p.isOpaque = false
             p.hasShadow = true
-            p.ignoresMouseEvents = true
             p.hidesOnDeactivate = false
             p.level = AirTheme.WindowPriority.hud
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             toastPanel = p
             return p
         }()
+        panel.ignoresMouseEvents = revealURL == nil
         panel.setFrame(rect, display: true)
         panel.contentView = view
         panel.orderFrontRegardless()
 
         toastTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1.8))
+            try? await Task.sleep(for: .seconds(revealURL == nil ? 1.8 : 6))
             guard let self, !Task.isCancelled else { return }
             self.toastPanel?.orderOut(nil)
         }
