@@ -4,6 +4,18 @@ import ImageIO
 import SQLite3
 import UniformTypeIdentifiers
 
+package struct HistoryCleanupPlan: Equatable, Sendable {
+    fileprivate struct Item: Equatable, Sendable {
+        let id: String
+        let fileName: String
+        let bytes: Int64
+    }
+
+    fileprivate let items: [Item]
+    package var count: Int { items.count }
+    package var bytes: Int64 { items.reduce(0) { $0 + $1.bytes } }
+}
+
 extension LibraryStore {
     public func assetURL(for asset: LibraryAsset) -> URL {
         assetsDirectory.appending(path: asset.fileName)
@@ -116,13 +128,13 @@ extension LibraryStore {
 
     public func fetchAssets(search: String = "", kind: AssetKind? = nil, limit: Int = 200) throws -> [LibraryAsset] {
         try withDatabase { db in
-            var clauses: [String] = []
+            var clauses = [Self.visibleHistoryClause]
             if kind != nil { clauses.append("kind = ?") }
             let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 clauses.append("(title LIKE ? OR IFNULL(source_app, '') LIKE ? OR IFNULL(ocr_text, '') LIKE ?)")
             }
-            let whereSQL = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
+            let whereSQL = "WHERE " + clauses.joined(separator: " AND ")
             let sql = """
                 SELECT id, kind, title, file_name, width, height, duration_seconds, byte_size, source_app, ocr_text, created_at
                 FROM assets \(whereSQL)
@@ -198,41 +210,123 @@ extension LibraryStore {
         }
     }
 
-    /// Removes unreferenced history entries while preserving assets actively held in the Stash (晾衣架) or Project Kits (项目物料集).
-    public func clearUnreferencedHistory() throws {
+    package func scheduleHistoryDeletion(id: UUID, expires: Date) throws -> Bool {
         try withDatabase { db in
-            let victims = try commitHistoryDeletionLocked {
-                let sql = "SELECT id, file_name FROM assets WHERE \(Self.unreferencedHistoryClause);"
-                var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
-                defer { sqlite3_finalize(stmt) }
-
-                var toDelete: [(String, String)] = []
-                var status = sqlite3_step(stmt)
-                while status == SQLITE_ROW {
-                    if let id = columnText(stmt, 0), let file = columnText(stmt, 1) {
-                        toDelete.append((id, file))
-                    }
-                    status = sqlite3_step(stmt)
-                }
-                guard status == SQLITE_DONE else { throw lastError() }
-                try executeLocked("DELETE FROM assets WHERE \(Self.unreferencedHistoryClause);")
-                guard sqlite3_changes(db) == toDelete.count else {
-                    throw LibraryStoreError.sqlFailed("Some history rows could not be deleted.")
-                }
-                return toDelete
-            }
-            for (id, fileName) in victims { removeHistoryFiles(id: id, fileName: fileName) }
+            let sql = """
+                INSERT OR IGNORE INTO history_pending_deletions(asset_id, expires_at)
+                SELECT id, ? FROM assets WHERE id = ? AND \(Self.unreferencedHistoryClause);
+                """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_double(stmt, 1, expires.timeIntervalSince1970)
+            bindText(stmt, 2, id.uuidString)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+            return sqlite3_changes(db) == 1
         }
     }
 
+    package func undoHistoryDeletion(id: UUID, now: Date = .now) throws -> Bool {
+        try withDatabase { db in
+            var stmt: OpaquePointer?
+            let sql = "DELETE FROM history_pending_deletions WHERE asset_id = ? AND expires_at > ?;"
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            bindText(stmt, 1, id.uuidString)
+            sqlite3_bind_double(stmt, 2, now.timeIntervalSince1970)
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw lastError() }
+            return sqlite3_changes(db) == 1
+        }
+    }
+
+    package func pendingHistoryDeletions() throws -> [(id: UUID, expires: Date)] {
+        try withDatabase { db in
+            let sql = "SELECT asset_id, expires_at FROM history_pending_deletions ORDER BY expires_at;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+            defer { sqlite3_finalize(stmt) }
+            var deletions: [(UUID, Date)] = []
+            var status = sqlite3_step(stmt)
+            while status == SQLITE_ROW {
+                if let value = columnText(stmt, 0), let id = UUID(uuidString: value) {
+                    deletions.append((id, Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))))
+                }
+                status = sqlite3_step(stmt)
+            }
+            guard status == SQLITE_DONE else { throw lastError() }
+            return deletions
+        }
+    }
+
+    package func purgeExpiredHistoryDeletions(now: Date = .now) throws {
+        let epoch = now.timeIntervalSince1970
+        guard epoch.isFinite else { return }
+        try withDatabase { db in
+            let due = "expires_at <= \(epoch)"
+            let expired = "AND id IN (SELECT asset_id FROM history_pending_deletions WHERE \(due))"
+            let plan = try commitHistoryDeletionLocked {
+                let plan = try historyCleanupPlanLocked(db, extraCondition: expired)
+                for item in plan.items { try deleteAssetRowLocked(id: item.id, db: db) }
+                // A queued item may have been added to a Stash or kit before its expiry.
+                try executeLocked("DELETE FROM history_pending_deletions WHERE \(due);")
+                return plan
+            }
+            for item in plan.items { removeHistoryFiles(id: item.id, fileName: item.fileName) }
+        }
+    }
+
+    package func historyCleanupPlan() throws -> HistoryCleanupPlan {
+        try withDatabase { try historyCleanupPlanLocked($0) }
+    }
+
+    /// Removes unreferenced history entries while preserving Stash and Project Kit items.
+    public func clearUnreferencedHistory() throws {
+        _ = try clearUnreferencedHistory(confirming: nil)
+    }
+
+    /// Returns false if the set of deletable files changed after it was shown to the user.
+    package func clearUnreferencedHistory(confirming expected: HistoryCleanupPlan?) throws -> Bool {
+        try withDatabase { db in
+            let plan = try commitHistoryDeletionLocked {
+                let plan = try historyCleanupPlanLocked(db)
+                guard expected == nil || expected == plan else { return nil as HistoryCleanupPlan? }
+                for item in plan.items { try deleteAssetRowLocked(id: item.id, db: db) }
+                return plan
+            }
+            guard let plan else { return false }
+            for item in plan.items { removeHistoryFiles(id: item.id, fileName: item.fileName) }
+            return true
+        }
+    }
+
+    private func historyCleanupPlanLocked(_ db: OpaquePointer?, extraCondition: String = "") throws -> HistoryCleanupPlan {
+        let sql = """
+            SELECT id, file_name, byte_size + MAX(0, auxiliary_byte_size) FROM assets
+            WHERE \(Self.unreferencedHistoryClause) \(extraCondition) ORDER BY id;
+            """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
+        defer { sqlite3_finalize(stmt) }
+        var items: [HistoryCleanupPlan.Item] = []
+        var status = sqlite3_step(stmt)
+        while status == SQLITE_ROW {
+            if let id = columnText(stmt, 0), let file = columnText(stmt, 1) {
+                items.append(.init(id: id, fileName: file, bytes: sqlite3_column_int64(stmt, 2)))
+            }
+            status = sqlite3_step(stmt)
+        }
+        guard status == SQLITE_DONE else { throw lastError() }
+        return HistoryCleanupPlan(items: items)
+    }
+
     public func pruneHistory(policy: RetentionPolicy = RetentionPolicy(), now: Date = .now) {
+        try? purgeExpiredHistoryDeletions(now: now)
         withDatabase { db in
             let cutoff = now.addingTimeInterval(-Double(policy.historyMaxAgeDays) * 86_400).timeIntervalSince1970
             let committedVictims = try? commitHistoryDeletionLocked {
                 let sql = """
                     SELECT id, file_name, byte_size + MAX(0, auxiliary_byte_size), created_at FROM assets
-                    WHERE \(Self.unreferencedHistoryClause)
+                    WHERE \(Self.unreferencedHistoryClause) AND \(Self.visibleHistoryClause)
                     ORDER BY created_at DESC;
                 """
                 var stmt: OpaquePointer?
@@ -266,6 +360,7 @@ extension LibraryStore {
         id NOT IN (SELECT asset_id FROM stash_items WHERE asset_id IS NOT NULL)
         AND id NOT IN (SELECT asset_id FROM project_kit_items WHERE asset_id IS NOT NULL)
         """
+    static let visibleHistoryClause = "id NOT IN (SELECT asset_id FROM history_pending_deletions)"
 
     private func commitHistoryDeletionLocked<T>(_ delete: () throws -> T) throws -> T {
         try executeLocked("BEGIN IMMEDIATE TRANSACTION;")

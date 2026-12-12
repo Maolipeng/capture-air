@@ -53,6 +53,8 @@ final class LibraryViewModel {
     var showCollageSheet = false
     var showNewNoteSheet = false
     var statusMessage: String?
+    private var pendingHistoryDeletions: [UUID] = []
+    var canUndoHistoryDeletion: Bool { !pendingHistoryDeletions.isEmpty }
 
     var onCopyImage: ((CGImage) -> Void)?
     var onCopyText: ((String) -> Void)?
@@ -86,6 +88,9 @@ final class LibraryViewModel {
         self.preferences = preferences
         self.clipboardMonitor = clipboardMonitor
         evidence = EvidenceLibraryModel(root: store.rootDirectory.appending(path: "evidence/records", directoryHint: .isDirectory))
+        for pending in (try? store.pendingHistoryDeletions()) ?? [] {
+            trackHistoryDeletion(id: pending.id, expires: pending.expires)
+        }
     }
 
     func reloadAll() {
@@ -557,17 +562,74 @@ final class LibraryViewModel {
     }
 
     func deleteAsset(_ asset: LibraryAsset) {
-        try? store.deleteAsset(id: asset.id, forceRemoveFromStash: false)
-        selectedAssetIDs.remove(asset.id)
-        reloadAll()
+        let id = asset.id
+        let expires = Date.now.addingTimeInterval(10)
+        do {
+            guard try store.scheduleHistoryDeletion(id: id, expires: expires) else {
+                statusMessage = L10n.t("这项素材已被物料集或晾衣架保留。", "This item is kept by a project kit or the stash.")
+                return
+            }
+            selectedAssetIDs.remove(id)
+            trackHistoryDeletion(id: id, expires: expires)
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
     }
 
-    func clearHistory() {
-        try? store.clearUnreferencedHistory()
-        selectedAssetIDs.removeAll()
-        assetThumbnailCache.removeAllObjects()
-        statusMessage = L10n.t("已清理未收纳的历史条目（晾衣架素材已保留）", "Cleared unreferenced history (Stashed items kept)")
-        reloadAll()
+    private func trackHistoryDeletion(id: UUID, expires: Date) {
+        pendingHistoryDeletions.append(id)
+        Task { [weak self, store] in
+            try? await Task.sleep(for: .seconds(max(0, expires.timeIntervalSinceNow)))
+            do { try store.purgeExpiredHistoryDeletions() }
+            catch { self?.statusMessage = error.localizedDescription }
+            self?.pendingHistoryDeletions.removeAll { $0 == id }
+            self?.reloadAll()
+        }
+    }
+
+    func undoHistoryDeletion() {
+        guard let id = pendingHistoryDeletions.last else { return }
+        do {
+            let restored = try store.undoHistoryDeletion(id: id)
+            pendingHistoryDeletions.removeLast()
+            statusMessage = restored ? L10n.t("已恢复历史条目", "History item restored")
+                : L10n.t("撤销时间已过", "Undo period expired")
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func prepareHistoryCleanup() -> HistoryCleanupPlan? {
+        do {
+            let plan = try store.historyCleanupPlan()
+            guard plan.count > 0 else {
+                statusMessage = L10n.t("没有可清理的历史条目。", "There are no history items to clear.")
+                return nil
+            }
+            return plan
+        } catch {
+            statusMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func clearHistory(confirming plan: HistoryCleanupPlan) {
+        do {
+            guard try store.clearUnreferencedHistory(confirming: plan) else {
+                statusMessage = L10n.t("历史记录已变化，请重新查看清理范围。", "History changed. Review the cleanup again.")
+                reloadAll()
+                return
+            }
+            pendingHistoryDeletions.removeAll()
+            selectedAssetIDs.removeAll()
+            assetThumbnailCache.removeAllObjects()
+            statusMessage = L10n.t("已清理 \(plan.count) 项历史", "Cleared \(plan.count) history items")
+            reloadAll()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
     }
 
     func clearClipboard() {

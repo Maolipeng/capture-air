@@ -3,6 +3,8 @@ import SwiftUI
 
 struct ImageEditorView: View {
     @Bindable var model: ImageEditorModel
+    var preferences: AppPreferences?
+    var onDocumentChanged: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,7 +43,7 @@ struct ImageEditorView: View {
                 .frame(minWidth: 520)
 
                 if model.showInspector {
-                    ImageEditorInspectorView(model: model)
+                    ImageEditorInspectorView(model: model, preferences: preferences)
                         .disabled(model.isCropping)
                         .airWorkspaceRail()
                         .padding(8)
@@ -53,6 +55,7 @@ struct ImageEditorView: View {
             ImageEditorStatusBarView(model: model)
         }
         .airWorkspace()
+        .onChange(of: model.document.version) { _, _ in onDocumentChanged?() }
         .sheet(isPresented: $model.showFeedbackSheet) {
             FeedbackBundleSheet(model: model)
         }

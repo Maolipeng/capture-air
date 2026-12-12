@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ImageEditorInspectorView: View {
     @Bindable var model: ImageEditorModel
+    var preferences: AppPreferences?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -146,6 +147,9 @@ struct ImageEditorInspectorView: View {
                 }
 
                 AirInspectorSection(title: L10n.t("导出与交付", "Export & Share"), icon: "square.and.arrow.up") {
+                    if let preferences {
+                        EditorExportPresetsView(model: model, preferences: preferences)
+                    }
                     Picker(L10n.t("格式", "Format"), selection: $model.exportFormat) {
                         ForEach(ExportFormat.allCases) { Text($0.title).tag($0) }
                     }

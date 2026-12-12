@@ -13,6 +13,9 @@ struct LibrarySettingsView: View {
                 Toggle(L10n.t("记录截图与录屏历史（默认保留 30 天 / 1 GB）", "Keep capture & recording history (30 days / 1 GB)"), isOn: $preferences.historyEnabled)
                     .font(AirType.rowTitle)
                     .settingsSearchTarget(.history)
+                Text(L10n.t("启用历史记录时，未交付的编辑会自动保留为本地草稿。", "When history is enabled, unexported edits are kept as local drafts."))
+                    .font(AirType.caption)
+                    .foregroundStyle(.secondary)
                 Divider()
                 Toggle(L10n.t("启用剪贴板历史（默认保留 7 天 / 200 条）", "Enable clipboard history (7 days / 200 items)"), isOn: Binding(
                     get: { preferences.clipboardHistoryEnabled },

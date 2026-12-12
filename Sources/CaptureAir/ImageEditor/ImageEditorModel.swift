@@ -22,6 +22,8 @@ final class ImageEditorModel {
     var exportFormat: ExportFormat
     var exportScale: ExportScale
     var jpegQuality: Double = 0.88
+    private(set) var activeExportPresetID: String?
+    private var presetFilenameTemplate: String?
     var zoomMode: PreviewZoomMode = .fitWindow
     var zoom: Double = 1.0
     var showInspector = true
@@ -59,6 +61,8 @@ final class ImageEditorModel {
     let onPinImage: (CGImage, CGFloat) -> Void
     private let onQuickSave: (CGImage, ExportFormat, CGFloat, String) -> URL?
     private let exportFilenameTemplate: () -> String
+    private let defaultExportScale: ExportScale
+    private let defaultExportFormat: ExportFormat
     private let exportNameDate = Date()
     let onRecognize: (CGImage) -> Void
     let onSendToAI: (CGImage) -> Void
@@ -68,7 +72,7 @@ final class ImageEditorModel {
     let resolveToolColor: (AnnotationTool) -> AnnotationColor
     let onToolColorChanged: (AnnotationTool, AnnotationColor) -> Void
     let onArchiveEvidence: (CGImage, EvidenceSourceKind, String?, Date?) -> Void
-    private let onDidExportImage: (CGImage, ExportAction) -> Void
+    private let onDidExportImage: (CGImage, ExportAction, ImageDocument) -> Void
 
     init(
         document: ImageDocument,
@@ -86,11 +90,13 @@ final class ImageEditorModel {
         onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in },
         onArchiveEvidence: @escaping (CGImage, EvidenceSourceKind, String?, Date?) -> Void = { _, _, _, _ in },
         exportFilenameTemplate: @escaping () -> String = { L10n.t("拾屏 {date} {time} {app}", "CaptureAir {date} {time} {app}") },
-        onDidExportImage: @escaping (CGImage, ExportAction) -> Void
+        onDidExportImage: @escaping (CGImage, ExportAction, ImageDocument) -> Void
     ) {
         self.document = document
         self.exportScale = defaultScale
         self.exportFormat = defaultFormat
+        self.defaultExportScale = defaultScale
+        self.defaultExportFormat = defaultFormat
         self.onCopyImage = onCopyImage
         self.onPinImage = onPinImage
         self.onQuickSave = onQuickSave
@@ -306,14 +312,15 @@ final class ImageEditorModel {
     }
 
     func copyOutput() {
-        guard let image = try? document.renderComposite(scale: exportScale) else {
+        let snapshot = document
+        guard let image = try? snapshot.renderComposite(scale: exportScale) else {
             statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
         do {
             try onCopyImage(image)
             statusMessage = L10n.t("已复制到剪贴板（\(image.width) × \(image.height) px）。", "Copied to clipboard (\(image.width) × \(image.height) px).")
-            onDidExportImage(image, .copy)
+            onDidExportImage(image, .copy, snapshot)
         } catch {
             statusMessage = L10n.t("复制失败：\(error.localizedDescription)", "Copy failed: \(error.localizedDescription)")
         }
@@ -329,25 +336,37 @@ final class ImageEditorModel {
     }
 
     func quickSave() {
-        guard let image = try? document.renderComposite(scale: exportScale) else {
+        let snapshot = document
+        guard let image = try? snapshot.renderComposite(scale: exportScale) else {
             statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
         if let url = onQuickSave(image, exportFormat, jpegQuality, suggestedExportBaseName) {
             lastSavedURL = url
             statusMessage = L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)")
-            onDidExportImage(image, .save(url))
+            onDidExportImage(image, .save(url), snapshot)
         } else {
             statusMessage = L10n.t("无法写入预设目录，请改用另存为。", "Couldn't write to the default folder. Use Save As instead.")
         }
     }
 
+    var currentFilenameTemplate: String { presetFilenameTemplate ?? exportFilenameTemplate() }
+
     var suggestedExportBaseName: String {
-        ImageDocument.formatFilename(template: exportFilenameTemplate(), date: exportNameDate, appName: document.sourceAppName)
+        ImageDocument.formatFilename(template: currentFilenameTemplate, date: exportNameDate, appName: document.sourceAppName)
+    }
+
+    func applyExportPreset(_ preset: EditorExportPreset?) {
+        activeExportPresetID = preset?.id
+        presetFilenameTemplate = preset?.filenameTemplate
+        exportFormat = preset?.format ?? defaultExportFormat
+        exportScale = preset?.scale ?? defaultExportScale
+        jpegQuality = preset?.quality ?? 0.88
     }
 
     func saveAs() {
-        guard let image = try? document.renderComposite(scale: exportScale) else {
+        let snapshot = document
+        guard let image = try? snapshot.renderComposite(scale: exportScale) else {
             statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
@@ -368,7 +387,7 @@ final class ImageEditorModel {
                 try data.write(to: url, options: .atomic)
                 self.lastSavedURL = url
                 self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
-                self.onDidExportImage(image, .save(url))
+                self.onDidExportImage(image, .save(url), snapshot)
             } catch {
                 self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
             }
@@ -391,14 +410,15 @@ final class ImageEditorModel {
     }
 
     func copyMarkdownReference() {
-        guard let image = try? document.renderComposite(scale: exportScale),
+        let snapshot = document
+        guard let image = try? snapshot.renderComposite(scale: exportScale),
               let url = onQuickSave(image, .png, jpegQuality, suggestedExportBaseName) else { return }
         lastSavedURL = url
         let md = "![\(url.deletingPathExtension().lastPathComponent)](\(url.path))"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(md, forType: .string)
         statusMessage = L10n.t("已保存并复制 Markdown 引用。", "Saved and copied Markdown link.")
-        onDidExportImage(image, .markdownReference)
+        onDidExportImage(image, .markdownReference, snapshot)
     }
 
     func pinCurrent() {

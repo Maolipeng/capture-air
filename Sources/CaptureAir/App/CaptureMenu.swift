@@ -78,6 +78,7 @@ struct CaptureMenu: View {
             }
             Button(L10n.t("重用上次选区    \(controller.shortcuts.hint(for: .reuseLastSelection))", "Reuse Last Area    \(controller.shortcuts.hint(for: .reuseLastSelection))")) { controller.startReuseLastSelection() }
                 .disabled(!controller.canReuseLastSelection())
+            SavedCaptureRegionsMenu(controller: controller)
 
             Menu(L10n.t("全屏与延时截图", "Full Screen & Delayed")) {
                 Button(L10n.t("立即全屏截图", "Capture Full Screen")) { controller.start(.fullScreen) }
@@ -178,6 +179,7 @@ struct CaptureMenu: View {
 
         Divider()
 
+        Button(L10n.t("编辑草稿…", "Editor Drafts…")) { controller.openEditorDrafts() }
         Button(L10n.t("设置…", "Settings…")) { controller.showSettings() }
             .keyboardShortcut(",", modifiers: .command)
         Menu(L10n.t("上手引导与权限", "Guide & Permissions")) {

@@ -29,6 +29,19 @@ struct LibraryHistoryView: View {
 
             Divider()
 
+            if vm.canUndoHistoryDeletion {
+                HStack(spacing: 8) {
+                    Label(L10n.t("已移出历史", "Removed from History"), systemImage: "trash")
+                        .font(AirType.captionMedium)
+                    Spacer()
+                    Button(L10n.t("撤销删除", "Undo Removal")) { vm.undoHistoryDeletion() }
+                        .controlSize(.small)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .airGlassBar()
+            }
+
             if vm.assets.isEmpty {
                 ContentUnavailableView(
                     L10n.t("暂无历史记录", "No History Yet"),

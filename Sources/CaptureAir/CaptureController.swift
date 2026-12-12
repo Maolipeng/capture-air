@@ -228,11 +228,11 @@ final class CaptureController: NSObject {
         }
     }
 
-    func start(_ mode: CaptureMode, initialSelection: CGRect? = nil) {
+    func start(_ mode: CaptureMode, initialSelection: CGRect? = nil, preferredScreen: NSScreen? = nil) {
         guard !isCapturing, !recording.isActive, !(mode.usesLiveArea && isMirrorActive) else { return }
         cancelDelay()
         captureLifecycle.start(
-            mode, initialSelection: initialSelection, recording: recording,
+            mode, initialSelection: initialSelection, preferredScreen: preferredScreen, recording: recording,
             kitBadge: { [weak self] in self?.activeProjectKit.map { "\($0.name) · \($0.itemCount)" } },
             onSessionReady: { [weak self] in self?.sessionCoordinator.connect($0) }
         )
@@ -296,6 +296,10 @@ final class CaptureController: NSObject {
                 CaptureFeedback.showAlert(L10n.t("无法打开图片", "Couldn't Open Image"), hint)
             }
         }
+    }
+
+    func openEditorDrafts() {
+        editor.showDrafts()
     }
 
     func openQuickTranslate() {
@@ -509,6 +513,7 @@ final class CaptureController: NSObject {
     }
 
     func flushScreenshotArchive() {
+        editor.saveOpenDrafts()
         delivery.flushScreenshotArchive()
         libraryPanels?.cancelEvidenceTasksOnTerminate()
     }
@@ -520,7 +525,7 @@ final class CaptureController: NSObject {
 
     func showToast(_ message: String) { feedback.showToast(message) }
 
-    private func displayKey(for screen: NSScreen) -> String? {
+    func displayKey(for screen: NSScreen) -> String? {
         guard let id = ScreenCapture.displayID(for: screen) else { return nil }
         return ScreenCapture.displayUUID(for: id) ?? "\(id)"
     }

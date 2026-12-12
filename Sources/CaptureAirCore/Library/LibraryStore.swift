@@ -36,6 +36,7 @@ public final class LibraryStore: @unchecked Sendable {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         try openAndMigrate()
+        try? purgeExpiredHistoryDeletions()
         if reconcileOnInit {
             reconcileStorage()
         }
@@ -76,6 +77,10 @@ public final class LibraryStore: @unchecked Sendable {
                     created_at REAL NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_assets_created ON assets(created_at DESC);
+                CREATE TABLE IF NOT EXISTS history_pending_deletions (
+                    asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+                    expires_at REAL NOT NULL
+                );
 
                 CREATE TABLE IF NOT EXISTS clipboard_items (
                     id TEXT PRIMARY KEY,

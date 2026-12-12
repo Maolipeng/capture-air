@@ -7,6 +7,8 @@ struct LibraryRootView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var tabSelection
+    @State private var cleanupPlan: HistoryCleanupPlan?
+    @State private var confirmHistoryCleanup = false
 
     var body: some View {
         HSplitView {
@@ -43,6 +45,15 @@ struct LibraryRootView: View {
             } onCancel: {
                 vm.showNewNoteSheet = false
             }
+        }
+        .alert(L10n.t("清空未收纳的历史？", "Clear Unreferenced History?"),
+               isPresented: $confirmHistoryCleanup, presenting: cleanupPlan) { plan in
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+            Button(L10n.t("清空历史", "Clear History"), role: .destructive) { vm.clearHistory(confirming: plan) }
+        } message: { plan in
+            let bytes = vm.formatBytes(plan.bytes)
+            Text(L10n.t("将永久删除 \(plan.count) 项，预计释放 \(bytes)。晾衣架和物料集引用的素材会保留。",
+                        "Permanently deletes \(plan.count) items and frees about \(bytes). Items kept by the Stash and project kits are preserved."))
         }
     }
 
@@ -158,8 +169,11 @@ struct LibraryRootView: View {
             Spacer()
 
             if vm.activeTab == .history {
-                Button(L10n.t("清空历史", "Clear History")) { vm.clearHistory() }
-                    .disabled(vm.assets.isEmpty)
+                Button(L10n.t("清空历史", "Clear History")) {
+                    cleanupPlan = vm.prepareHistoryCleanup()
+                    confirmHistoryCleanup = cleanupPlan != nil
+                }
+                .disabled(vm.stats.historyCount == 0 && !vm.canUndoHistoryDeletion)
             } else if vm.activeTab == .clipboard {
                 AirPrimaryCTA(title: L10n.t("悬浮窗模式", "Floating Panel"), icon: "macwindow.on.rectangle", height: 28, compact: true) {
                     vm.onOpenFloatingClipboard?()

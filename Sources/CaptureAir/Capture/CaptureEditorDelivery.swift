@@ -1,6 +1,7 @@
 import AppKit
 import CaptureAirCore
 import EvidenceCore
+import SwiftUI
 
 @MainActor
 final class CaptureEditorDelivery {
@@ -12,6 +13,7 @@ final class CaptureEditorDelivery {
     private let aiPanel: AIPanelController
     private let superActions: SuperActionsWindowController
     private let editorManager = ImageEditorWindowManager()
+    private var draftsWindow: NSWindow?
     private var diffBaseline: DiffBaseline?
     var onPresentQuickOverlay: ((_ image: CGImage, _ document: ImageDocument, _ savedURL: URL?, _ asset: LibraryAsset?, _ kitItem: ProjectKitItem?, _ subtitle: String) -> Void)?
     var onArchiveEvidenceImage: ((_ image: CGImage, _ title: String, _ source: EvidenceSourceKind, _ sourceApp: String?, _ capturedAt: Date?) -> Void)?
@@ -30,29 +32,35 @@ final class CaptureEditorDelivery {
         self.superActions = superActions
     }
 
-    func openEditor(document: ImageDocument, title: String = L10n.t("拾屏 · 图片编辑器", "Capture Air · Image Editor"), sourceAssetID: UUID? = nil) {
+    func openEditor(document: ImageDocument, title: String = L10n.t("拾屏 · 图片编辑器", "Capture Air · Image Editor"),
+                    sourceAssetID: UUID? = nil, recoveringDraft: Bool = false) {
+        guard !editorManager.focus(documentID: document.id) else { return }
+        if !recoveringDraft, let saved = try? editorManager.drafts.load(document.id) {
+            openEditor(document: saved.document, title: saved.entry.title,
+                       sourceAssetID: saved.entry.sourceAssetID, recoveringDraft: true)
+            return
+        }
         var trackedKitAssetID = sourceAssetID
         var lastPersistedVersion = -1
         weak var editorModelRef: ImageEditorModel?
 
-        let persistEditedOutput: (CGImage) -> (asset: LibraryAsset?, kitItem: ProjectKitItem?) = { [weak self] img in
-            guard let self else { return (nil, nil) }
-            let latestDoc = editorModelRef?.document ?? document
+        let persistEditedOutput: (CGImage, ImageDocument) -> (asset: LibraryAsset?, kitItem: ProjectKitItem?) = { [weak self] img, snapshot in
+            guard let self, snapshot.version >= lastPersistedVersion else { return (nil, nil) }
             let shouldRecordKit = self.archive.activeKit != nil
             let shouldRecordEditableHistory = self.preferences.historyEnabled
-                && (latestDoc.hasNonDestructiveEdits || latestDoc.state.cropRect != document.state.cropRect)
-                && latestDoc.version != lastPersistedVersion
+                && (recoveringDraft || snapshot.hasNonDestructiveEdits || snapshot.state.cropRect != document.state.cropRect || snapshot.hasPixelMutation)
+                && snapshot.version != lastPersistedVersion
             guard shouldRecordKit || shouldRecordEditableHistory else { return (nil, nil) }
             let result = self.archive.recordCaptureAsset(
                 img,
                 kind: .screenshot,
-                appName: latestDoc.sourceAppName,
+                appName: snapshot.sourceAppName,
                 replacingKitAssetID: trackedKitAssetID,
-                editableDocument: latestDoc
+                editableDocument: snapshot
             )
             if let newID = result.asset?.id {
                 trackedKitAssetID = newID
-                lastPersistedVersion = latestDoc.version
+                lastPersistedVersion = snapshot.version
             }
             return (result.asset, result.kitItem)
         }
@@ -96,9 +104,11 @@ final class CaptureEditorDelivery {
                 self.onArchiveEvidenceImage?(image, title, source, appName, capturedAt)
             },
             exportFilenameTemplate: { [preferences] in preferences.filenameTemplate },
-            onDidExportImage: { [weak self] img, action in
-                let persisted = persistEditedOutput(img)
-                guard let self, self.preferences.closeEditorAfterCopyOrSave else { return }
+            onDidExportImage: { [weak self] img, action, snapshot in
+                guard let self else { return }
+                let persisted = persistEditedOutput(img, snapshot)
+                self.editorManager.markDelivered(snapshot, sourceAssetID: trackedKitAssetID)
+                guard self.preferences.closeEditorAfterCopyOrSave, editorModelRef?.document.version == snapshot.version else { return }
                 let savedURL: URL?
                 let subtitle: String
                 switch action {
@@ -111,13 +121,45 @@ final class CaptureEditorDelivery {
                 case .markdownReference:
                     return
                 }
-                let latestDoc = editorModelRef?.document ?? document
                 self.editorManager.close(documentID: document.id)
-                self.onPresentQuickOverlay?(img, latestDoc, savedURL, persisted.asset, persisted.kitItem, subtitle)
+                self.onPresentQuickOverlay?(img, snapshot, savedURL, persisted.asset, persisted.kitItem, subtitle)
             }
         )
         editorModelRef = model
-        editorManager.open(model: model, title: title)
+        editorManager.open(model: model, title: title, preferences: preferences,
+                           sourceAssetID: sourceAssetID, recoveredDraft: recoveringDraft)
+    }
+
+    func showDrafts() {
+        let view = ImageEditorDraftsView(store: editorManager.drafts, open: { [weak self] entry in
+            guard let self else { return }
+            if !editorManager.focus(documentID: entry.id) {
+                let saved = try editorManager.drafts.load(entry.id)
+                openEditor(document: saved.document, title: entry.title, sourceAssetID: entry.sourceAssetID, recoveringDraft: true)
+            }
+            draftsWindow?.orderOut(nil)
+        }, discard: { [weak self] id in
+            try self?.editorManager.discardDraft(id)
+        })
+        let host = NSHostingController(rootView: view)
+        if let win = draftsWindow {
+            win.contentViewController = host
+            AirTheme.presentWindow(win)
+            return
+        }
+        let win = NSWindow(contentViewController: host)
+        win.title = L10n.t("拾屏 · 编辑草稿", "Capture Air · Editor Drafts")
+        win.styleMask = [.titled, .closable, .resizable]
+        win.isReleasedWhenClosed = false
+        win.setContentSize(NSSize(width: 560, height: 420))
+        AirTheme.styleWindow(win, unifiedToolbar: true)
+        win.center()
+        draftsWindow = win
+        AirTheme.presentWindow(win)
+    }
+
+    func saveOpenDrafts() {
+        editorManager.saveOpenDrafts()
     }
 
     @discardableResult

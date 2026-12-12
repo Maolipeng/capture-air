@@ -111,6 +111,14 @@ final class AppPreferences {
         didSet { defaults.set(filenameTemplate, forKey: "filenameTemplate") }
     }
 
+    var savedCaptureRegions: [SavedCaptureRegion] = [] {
+        didSet { defaults.set(try? JSONEncoder().encode(savedCaptureRegions), forKey: "savedCaptureRegions") }
+    }
+
+    var editorExportPresets: [EditorExportPreset] = [] {
+        didSet { defaults.set(try? JSONEncoder().encode(editorExportPresets), forKey: "editorExportPresets") }
+    }
+
     var copyAlsoSaves: Bool {
         didSet { defaults.set(copyAlsoSaves, forKey: "copyAlsoSaves") }
     }
@@ -275,6 +283,14 @@ final class AppPreferences {
     @ObservationIgnored private var lastSelections: [String: CGRect] = [:]
 
     init() {
+        if let data = defaults.data(forKey: "savedCaptureRegions"),
+           let regions = try? JSONDecoder().decode([SavedCaptureRegion].self, from: data) {
+            savedCaptureRegions = regions
+        }
+        if let data = defaults.data(forKey: "editorExportPresets"),
+           let presets = try? JSONDecoder().decode([EditorExportPreset].self, from: data) {
+            editorExportPresets = presets
+        }
         if let savedSelections = defaults.data(forKey: "lastSelectionsByDisplay"),
            let decoded = try? JSONDecoder().decode([String: CGRect].self, from: savedSelections) {
             lastSelections = decoded
