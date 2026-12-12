@@ -101,7 +101,7 @@ final class CaptureModeMenuPresentation {
         }
 
         DispatchQueue.main.async { [weak self, weak host, weak window] in
-            guard let self, let host, self.host === host, !motion.isClosing else { return }
+            guard let self, let host, self.host === host, self.motion === motion, !motion.isClosing else { return }
             let animated = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             withAnimation(animated ? .easeInOut(duration: 0.23) : nil) {
                 motion.isExpanded = true
@@ -123,7 +123,7 @@ final class CaptureModeMenuPresentation {
         withAnimation(animated ? .easeInOut(duration: 0.17) : nil) {
             motion.isExpanded = false
         } completion: { [weak self, weak host] in
-            guard let self, let host, self.host === host else { return }
+            guard let self, let host, self.host === host, self.motion === motion else { return }
             let restore = self.returnFocus
             self.removeImmediately()
             restore?()

@@ -187,7 +187,10 @@ private struct GlassModeMenuRows: View {
                     case .actions(let items):
                         ForEach(items) { item in
                             Button { navigation.onCommand(item.action) } label: {
-                                Label(item.title, systemImage: item.symbol)
+                                HStack(spacing: 8) {
+                                    Image(systemName: item.symbol).frame(width: 17).accessibilityHidden(true)
+                                    Text(item.title).lineLimit(1)
+                                }
                             }
                             .buttonStyle(GlassModeMenuButtonStyle(
                                 active: (navigation.hover ?? navigation.focus) == .action(item.id),
@@ -197,13 +200,8 @@ private struct GlassModeMenuRows: View {
                                 if inside { navigation.hover = .action(item.id) }
                                 else if navigation.hover == .action(item.id) { navigation.hover = nil }
                             }
-                            .focusable()
                             .focused($focusedItem, equals: .action(item.id))
                             .id(ModeMenuFocus.action(item.id))
-                            .onKeyPress(.return) {
-                                navigation.onCommand(item.action)
-                                return .handled
-                            }
                         }
                     case .selectionOptions:
                         VStack(alignment: .leading, spacing: 7) {
@@ -259,7 +257,7 @@ private final class ModeMenuNavigation {
 
     func handleKey(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
-        if [48, 125, 126, 36, 76].contains(event.keyCode) { hover = nil }
+        if [48, 125, 126, 36, 76, 49].contains(event.keyCode) { hover = nil }
         if event.keyCode == 48, !tabOrder.isEmpty {
             let step = event.modifierFlags.contains(.shift) ? -1 : 1
             let index = focus.flatMap { tabOrder.firstIndex(of: $0) } ?? (step > 0 ? -1 : 0)
@@ -274,7 +272,7 @@ private final class ModeMenuNavigation {
             focus = .action(items[(index + 1) % items.count].id)
         case 126:
             focus = .action(items[(index + items.count - 1) % items.count].id)
-        case 36, 76:
+        case 36, 76, 49:
             onCommand(items[index].action)
         default:
             return false
@@ -344,7 +342,7 @@ private struct GlassModeMenuButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return configuration.label
-            .font(.system(size: 13, weight: active ? .medium : .regular))
+            .font(.system(size: 13))
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             .padding(.horizontal, 10)
