@@ -59,9 +59,14 @@ final class ExportJob {
         AirTheme.presentDialog(panel) { [weak self] result in
             guard let self, result == .OK, let url = panel.url,
                   self.attempt == generation, case .failed = self.phase else { return }
-            self.replacement = url
-            self.retry()
+            self.retry(at: url)
         }
+    }
+
+    func retry(at url: URL) {
+        guard case .failed = phase, target != nil, url.isFileURL else { return }
+        replacement = url
+        retry()
     }
 
     func cancel() {
