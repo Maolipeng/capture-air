@@ -21,6 +21,8 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
     }
 
     public let id: UUID
+    /// Flat group membership survives draft encoding and does not change stacking order.
+    public var groupID: UUID?
     public var shape: Shape
     public var color: AnnotationColor
     public var strokeWidth: CGFloat

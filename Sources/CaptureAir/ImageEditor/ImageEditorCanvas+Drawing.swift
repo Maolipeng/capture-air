@@ -89,7 +89,7 @@ extension EditorDocumentView {
             ImageDocument.draw(layer: previewLayer, stepIndex: model.document.state.layers.count + 1,
                                in: context, sourceImage: model.document.sourceImage, previewScale: previewScale)
             for upper in dragForeground {
-                ImageDocument.draw(layer: upper, stepIndex: 0, in: context,
+                ImageDocument.draw(layer: groupPreview[upper.id] ?? upper, stepIndex: 0, in: context,
                                    sourceImage: model.document.sourceImage, previewScale: previewScale)
             }
             context.restoreGState()
@@ -97,7 +97,7 @@ extension EditorDocumentView {
 
         if model.selectedLayerIDs.count > 1 {
             for layer in model.selectedLayers {
-                let rect = toViewRect(layer.boundingBox)
+                let rect = toViewRect((groupPreview[layer.id] ?? layer).boundingBox)
                 if AirGlassRuntime.shared.isLiquidGlassActive {
                     AirSelectionChrome.drawOutline(rect, in: context, dashed: true)
                 } else {

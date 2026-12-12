@@ -64,10 +64,7 @@ struct ImageEditorView: View {
         }
         .airWorkspace()
         .onChange(of: model.document.version) { _, _ in
-            let existing = Set(model.document.state.layers.map(\.id))
-            if !existing.isSuperset(of: model.selectedLayerIDs) {
-                model.selectedLayerIDs.removeAll { !existing.contains($0) }
-            }
+            model.reconcileSelection()
             onDocumentChanged?()
         }
         .onDisappear { model.exportJob.cancel() }

@@ -15,9 +15,27 @@ struct ImageEditorStatusBarView: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 3)
                 .background(AirTheme.trayFill(scheme), in: Capsule())
-            Text(L10n.t("\(model.document.state.layers.count) 个标注图层", "\(model.document.state.layers.count) layers"))
-                .font(AirType.caption)
-                .foregroundStyle(.secondary)
+            if model.selectedLayerIDs.count > 1 {
+                Menu {
+                    Button(L10n.t("组合标注", "Group Annotations")) { model.groupSelection() }
+                        .disabled(model.selectionUnitCount < 2)
+                    Button(L10n.t("取消组合", "Ungroup Annotations")) { model.ungroupSelection() }
+                        .disabled(!model.canUngroup)
+                    Divider()
+                    Button(L10n.t("取消选择", "Deselect")) { model.selectedLayerIDs = [] }
+                } label: {
+                    let count = model.selectedLayerIDs.count
+                    Label(L10n.t("已选 \(count) 项", "\(count) selected"), systemImage: "square.on.square")
+                        .font(AirType.captionMedium)
+                        .foregroundStyle(AirTheme.glacialBlue)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            } else {
+                Text(L10n.t("\(model.document.state.layers.count) 个标注图层", "\(model.document.state.layers.count) layers"))
+                    .font(AirType.caption)
+                    .foregroundStyle(.secondary)
+            }
             if let msg = model.statusMessage {
                 Text("·  \(msg)")
                     .font(AirType.captionMedium)

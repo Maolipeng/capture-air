@@ -36,7 +36,7 @@ struct SettingsSearchEntry: Identifiable {
         .init(.recordingAudio, .capture, "默认录制系统声音", "Record System Audio by Default", "录屏声音 音轨 录音 system sound"),
         .init(.microphone, .capture, "默认录制麦克风旁白", "Record Microphone by Default", "麦克风设备 语音 输入 mic narration device"),
         .init(.globalShortcuts, .shortcuts, "全局截图快捷键", "Global Capture Shortcuts", "热键 呼出 剪贴板 hotkey keyboard global"),
-        .init(.editorShortcuts, .shortcuts, "画布与编辑器快捷键", "Canvas & Editor Shortcuts", "撤销 重做 缩放 裁剪 复制 undo redo zoom"),
+        .init(.editorShortcuts, .shortcuts, "画布与编辑器快捷键", "Canvas & Editor Shortcuts", "撤销 重做 缩放 裁剪 复制 组合 多选 标注 样式 undo redo zoom group select style"),
         .init(.exportScale, .export, "导出格式与分辨率", "Export Format & Resolution", "Retina 1x 2x 像素 缩放 PNG JPEG PDF size"),
         .init(.autoSave, .export, "复制时同时快速保存", "Auto-Save When Copying", "自动保存 自动存图 快速保存 quick save auto save autosave"),
         .init(.naming, .export, "快速保存位置与命名", "Quick Save Folder & Naming", "路径 目录 文件名 模板 保存到哪里 filename folder template"),

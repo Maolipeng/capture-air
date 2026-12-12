@@ -109,6 +109,9 @@ From the image editor, run a workflow that chains built-in actions, a configured
 | | Nudge Selection / Resize Selection | `↑ ↓ ← →` (`⇧` 10pt, `⌥` resize) |
 | **Quick Overlay** | Copy / Save / Edit / Close (after clicking main card) | `⌘C` / `⌘S` / `⌘E` / `⌘W` or `Esc` |
 | **Studio Editor** | Fit Window / Fit Width / Actual Size (100%) | `⌘0` / `⌘9` / `⌘1` |
+| | Select multiple annotations with the Move tool | `⇧ + Click` |
+| | Group / Ungroup annotations | `⌘G` / `⇧⌘G` |
+| | Copy / Paste annotation color and stroke width | `⌥⌘C` / `⌥⌘V` |
 | | Zoom / Toggle Inspector / Pan | `⌘+` `⌘-` / `⌥⌘I` / `Space + Drag` |
 | **While Recording** | Add Visual Step Marker (released on stop) | `⌥⇧M` |
 | **App Windows** | Open Library / Settings / Quit | `⌘L` / `⌘,` / `⌘Q` |

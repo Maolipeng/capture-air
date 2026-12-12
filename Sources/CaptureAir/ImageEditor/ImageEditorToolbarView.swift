@@ -156,6 +156,12 @@ struct ImageEditorToolbarView: View {
                             }
                         }
                         Divider()
+                        Button(L10n.t("组合标注", "Group Annotations")) { model.groupSelection() }
+                            .keyboardShortcut("g", modifiers: .command)
+                            .disabled(model.selectionUnitCount < 2)
+                        Button(L10n.t("取消组合", "Ungroup Annotations")) { model.ungroupSelection() }
+                            .keyboardShortcut("g", modifiers: [.command, .shift])
+                            .disabled(!model.canUngroup)
                         layoutMenu
                         Button(L10n.t("复制标注样式", "Copy Annotation Style")) { model.copyLayerStyle() }
                             .keyboardShortcut("c", modifiers: [.command, .option])
@@ -263,8 +269,8 @@ struct ImageEditorToolbarView: View {
         .animation(reduceMotion ? nil : AirTheme.smoothSpring, value: model.tool)
     }
 
-    private var canSetColor: Bool { model.tool.supportsColor || model.selectedLayerID != nil }
-    private var canSetStroke: Bool { model.tool.supportsStroke || model.selectedLayerID != nil }
+    private var canSetColor: Bool { model.tool == .move || model.tool.supportsColor || model.selectedLayerID != nil }
+    private var canSetStroke: Bool { model.tool == .move || model.tool.supportsStroke || model.selectedLayerID != nil }
     private var canSetFont: Bool { model.tool.supportsFontSize }
     private var hasToolOptions: Bool { canSetColor || canSetStroke || canSetFont }
 
@@ -358,7 +364,7 @@ struct ImageEditorToolbarView: View {
                 .airToolGroup(scheme, radius: 8)
             }
 
-            if model.selectedLayerID != nil {
+            if model.tool == .move || model.selectedLayerID != nil {
                 Button {
                     model.deleteSelectedLayer()
                 } label: {
@@ -372,6 +378,9 @@ struct ImageEditorToolbarView: View {
                 .help(L10n.t("删除当前选中的标注 (Delete)", "Delete Selected Annotation (Delete)"))
             }
         }
+        // Reserve the options row so selecting an annotation never shifts the canvas under the pointer.
+        .disabled(model.tool == .move && model.selectedLayerID == nil)
+        .opacity(model.tool == .move && model.selectedLayerID == nil ? 0.46 : 1)
     }
 
     private var stylePopover: some View {
@@ -440,11 +449,11 @@ struct ImageEditorToolbarView: View {
             Button(L10n.t("垂直居中", "Center Vertically")) { model.arrange(.centerY) }
             Divider()
             Button(L10n.t("水平等间距", "Distribute Horizontally")) { model.arrange(.horizontal) }
-                .disabled(model.selectedLayerIDs.count < 3)
+                .disabled(model.selectionUnitCount < 3)
             Button(L10n.t("垂直等间距", "Distribute Vertically")) { model.arrange(.vertical) }
-                .disabled(model.selectedLayerIDs.count < 3)
+                .disabled(model.selectionUnitCount < 3)
         }
-        .disabled(model.selectedLayerIDs.count < 2)
+        .disabled(model.selectionUnitCount < 2)
     }
 
     private func toolGroup(_ tools: [AnnotationTool]) -> some View {

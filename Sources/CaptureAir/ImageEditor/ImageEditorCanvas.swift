@@ -8,6 +8,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var dragStart: CGPoint?
     private var dragPoints: [CGPoint] = []
     private var groupOrigins: [UUID: AnnotationLayer] = [:]
+    private(set) var groupPreview: [UUID: AnnotationLayer] = [:]
     private var movingLayerOrig: AnnotationLayer?
     private var dragBaseImage: CGImage?
     private(set) var dragForeground: [AnnotationLayer] = []
@@ -369,9 +370,12 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             || (hitLayer != nil && hitLayer?.id == model.selectedLayerID)
 
         if wantsDirectLayerDrag, let hitLayer {
-            if model.selectedLayerIDs.count > 1, model.selectedLayerIDs.contains(hitLayer.id) {
-                groupOrigins = Dictionary(uniqueKeysWithValues: model.selectedLayers.map { ($0.id, $0) })
-                movingLayerOrig = hitLayer
+            if !model.selectedLayerIDs.contains(hitLayer.id) { model.selectedLayerID = hitLayer.id }
+            if model.selectedLayerIDs.count > 1, let bottom = model.selectedLayers.first {
+                groupOrigins = Dictionary(model.selectedLayers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                movingLayerOrig = bottom
+                prepareLayerDragPreview(bottom)
+                needsDisplay = true
                 dragStart = px
                 return
             }
@@ -445,6 +449,18 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let end = toSourcePixel(pt)
 
         if !groupOrigins.isEmpty {
+            if dragBaseImage != nil {
+                let moved = groupOrigins.mapValues { $0.translated(dx: end.x - start.x, dy: end.y - start.y) }
+                for (id, layer) in moved {
+                    let previous = groupPreview[id] ?? groupOrigins[id] ?? layer
+                    let pad = max(24, layer.strokeWidth * scaleToView + 10)
+                    let dirty = previous.boundingBox.union(layer.boundingBox)
+                    setNeedsDisplay(toViewRect(dirty).insetBy(dx: -pad, dy: -pad))
+                }
+                groupPreview = moved
+                draggedLayer = movingLayerOrig.flatMap { moved[$0.id] }
+                return
+            }
             model.document.mutateContinuously { state in
                 for index in state.layers.indices {
                     guard let original = groupOrigins[state.layers[index].id] else { continue }
@@ -560,12 +576,22 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         guard movingLayerOrig != nil else { return }
         let preview = draggedLayer
         movingLayerOrig = nil
+        let moved = groupPreview
+        groupPreview = [:]
         groupOrigins.removeAll()
         dragBaseImage = nil
         dragForeground = []
         draggedLayer = nil
         resizingLayerHandle = nil
-        if let preview {
+        if !moved.isEmpty {
+            if !cancel {
+                model.document.mutate { state in
+                    for i in state.layers.indices {
+                        if let layer = moved[state.layers[i].id] { state.layers[i] = layer }
+                    }
+                }
+            }
+        } else if let preview {
             if !cancel { model.document.updateLayer(preview) }
         } else if cancel {
             model.document.cancelContinuousEdit()
