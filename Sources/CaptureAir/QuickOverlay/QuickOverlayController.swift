@@ -34,6 +34,7 @@ final class QuickOverlayController {
         dragFile: QuickOverlayDragFile,
         subtitle: String,
         kitContext: QuickOverlayKitContext? = nil,
+        pendingReceipt: CaptureDeliveryReceipt? = nil,
         onEdit: @escaping () -> Void,
         onPin: @escaping () -> Void,
         onStash: @escaping () -> Void,
@@ -53,6 +54,7 @@ final class QuickOverlayController {
             dragFile: dragFile,
             subtitle: subtitle,
             kitContext: kitContext,
+            pendingReceipt: pendingReceipt,
             onEdit: onEdit,
             onPin: onPin,
             onStash: onStash,
@@ -189,6 +191,7 @@ final class QuickOverlayController {
                     self.scheduleDismiss(for: .resume)
                 }
             },
+            onReviewSave: { [weak self] receipt in self?.feedback.showCaptureReceipt(receipt) },
             onStashAll: { [weak self] in self?.stashAll() },
             onDismissAll: { [weak self] in self?.dismiss() }
         )

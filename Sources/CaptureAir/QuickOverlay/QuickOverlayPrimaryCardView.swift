@@ -17,6 +17,7 @@ struct QuickOverlayPrimaryCardView: View {
     let onEvidence: () -> Void
     let onCopy: () -> Void
     let onSave: () -> Void
+    let onReviewSave: () -> Void
     let onClose: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -73,6 +74,11 @@ struct QuickOverlayPrimaryCardView: View {
                     }
 
                     HStack(spacing: 4) {
+                        if item.pendingReceipt?.canRetry == true {
+                            AirIconButton(icon: "exclamationmark.circle", title: L10n.t("查看保存失败", "Review Failed Save"),
+                                          size: CGSize(width: 22, height: 22), iconSize: 12,
+                                          foregroundInk: .white, action: onReviewSave)
+                        }
                         AirIconButton(icon: "eye", title: L10n.t("预览大图", "Preview Full Image"), size: CGSize(width: 22, height: 22),
                                       iconSize: 12, foregroundInk: .white, action: onPreview)
                         Button(action: onTogglePinOpen) {

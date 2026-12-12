@@ -5,6 +5,8 @@ struct ImageEditorView: View {
     @Bindable var model: ImageEditorModel
     var preferences: AppPreferences?
     var onDocumentChanged: (() -> Void)?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,7 +47,8 @@ struct ImageEditorView: View {
                 if model.showInspector {
                     ImageEditorInspectorView(model: model, preferences: preferences)
                         .disabled(model.isCropping)
-                        .airWorkspaceRail()
+                        .airWorkspaceRail(backing: AirGlassRuntime.shared.isLiquidGlassActive
+                            ? AirTheme.readableGlassBacking(scheme, increased: contrast == .increased) : .clear)
                         .padding(8)
                         .frame(width: 296)
                         .transition(.move(edge: .trailing).combined(with: .opacity))

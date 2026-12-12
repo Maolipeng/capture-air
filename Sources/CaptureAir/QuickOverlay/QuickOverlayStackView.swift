@@ -12,6 +12,7 @@ struct QuickOverlayStackView: View {
     let onDragChanged: (UUID, Bool) -> Void
     let onMenuChanged: (UUID, Bool) -> Void
     let onTogglePinOpen: (UUID) -> Void
+    let onReviewSave: (CaptureDeliveryReceipt) -> Void
     let onStashAll: () -> Void
     let onDismissAll: () -> Void
 
@@ -55,6 +56,7 @@ struct QuickOverlayStackView: View {
                     onPreview: { onPreview(item.id) },
                     onEdit: { onDismissItem(item.id); item.onEdit() },
                     onPin: { onDismissItem(item.id); item.onPin() },
+                    onReviewSave: { if let receipt = item.pendingReceipt { onReviewSave(receipt) } },
                     onDragDelivered: { onDragDelivered(item.id) },
                     onDragChanged: { onDragChanged(item.id, $0) },
                     onClose: { onDismissItem(item.id) }
@@ -77,7 +79,15 @@ struct QuickOverlayStackView: View {
                     onOCR: { onDismissItem(newest.id); newest.onOCR() },
                     onEvidence: { onDismissItem(newest.id); newest.onEvidence() },
                     onCopy: { newest.onCopy(); onDismissItem(newest.id) },
-                    onSave: { newest.onSave(); onDismissItem(newest.id) },
+                    onSave: {
+                        if let receipt = newest.pendingReceipt, receipt.canRetry {
+                            onReviewSave(receipt)
+                        } else {
+                            newest.onSave()
+                            onDismissItem(newest.id)
+                        }
+                    },
+                    onReviewSave: { if let receipt = newest.pendingReceipt { onReviewSave(receipt) } },
                     onClose: { onDismissItem(newest.id) }
                 )
                 .id(newest.id)

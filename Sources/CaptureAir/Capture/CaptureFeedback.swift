@@ -7,6 +7,9 @@ import SwiftUI
 @Observable
 final class CaptureFeedback {
     private(set) var countdownSeconds: Int?
+    private(set) var activeReceipt: CaptureDeliveryReceipt?
+    private(set) var pendingReceipts: [CaptureDeliveryReceipt] = []
+    private var expandedPendingReceipts = false
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var countdownPanel: NSPanel?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -136,11 +139,36 @@ final class CaptureFeedback {
 
     func showCaptureReceipt(_ receipt: CaptureDeliveryReceipt) {
         receiptDismissTask?.cancel()
-        let visible = (NSScreen.captureMouseScreen ?? NSScreen.main)?.visibleFrame
+        if receipt.canRetry, !pendingReceipts.contains(where: { $0.id == receipt.id }) {
+            pendingReceipts.insert(receipt, at: 0)
+            receipt.onSaveRecovered = { [weak self, id = receipt.id] in
+                self?.pendingReceipts.removeAll { $0.id == id }
+                self?.renderReceiptPanel()
+            }
+        }
+        activeReceipt = receipt
+        expandedPendingReceipts = false
+        renderReceiptPanel(reposition: true)
+        if !receipt.hasWarning {
+            receiptDismissTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                self?.dismissReceipt()
+            }
+        }
+    }
+
+    private func renderReceiptPanel(reposition: Bool = false) {
+        guard activeReceipt != nil || !pendingReceipts.isEmpty else {
+            receiptPanel?.orderOut(nil)
+            receiptPanel?.contentView = nil
+            expandedPendingReceipts = false
+            return
+        }
+        let currentScreen = reposition ? nil : receiptPanel?.screen
+        let visible = (currentScreen ?? NSScreen.captureMouseScreen ?? NSScreen.main)?.visibleFrame
             ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let host = NSHostingView(rootView: CaptureDeliveryReceiptView(receipt: receipt) { [weak self] in
-            self?.dismissReceipt()
-        })
+        let host = NSHostingView(rootView: receiptPanelContent)
         let size = host.fittingSize
         let rect = CGRect(x: visible.midX - size.width / 2, y: visible.minY + 68, width: size.width, height: size.height)
         let panel = receiptPanel ?? {
@@ -157,18 +185,49 @@ final class CaptureFeedback {
         panel.setFrame(rect, display: true)
         panel.contentView = host
         panel.orderFrontRegardless()
-        if !receipt.hasWarning {
-            receiptDismissTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(5))
-                guard !Task.isCancelled else { return }
-                self?.dismissReceipt()
-            }
+    }
+
+    @ViewBuilder
+    private var receiptPanelContent: some View {
+        if let activeReceipt {
+            CaptureDeliveryReceiptView(
+                receipt: activeReceipt,
+                showPending: pendingReceipts.contains { $0.id != activeReceipt.id } ? { [weak self] in
+                    self?.showPendingReceipts()
+                } : nil,
+                close: { [weak self] in self?.dismissReceipt() }
+            )
+        } else {
+            PendingCaptureReceiptsView(
+                receipts: pendingReceipts, expanded: expandedPendingReceipts,
+                toggle: { [weak self] in
+                    guard let self else { return }
+                    expandedPendingReceipts.toggle()
+                    renderReceiptPanel()
+                },
+                open: { [weak self] in self?.showCaptureReceipt($0) },
+                remove: { [weak self] receipt in
+                    guard let self, !receipt.isRetrying else { return }
+                    receipt.discardRetry()
+                    pendingReceipts.removeAll { $0.id == receipt.id }
+                    renderReceiptPanel()
+                }
+            )
         }
     }
 
     private func dismissReceipt() {
-        receiptPanel?.orderOut(nil)
-        receiptPanel?.contentView = nil
+        receiptDismissTask?.cancel()
+        activeReceipt = nil
+        expandedPendingReceipts = false
+        renderReceiptPanel()
+    }
+
+    private func showPendingReceipts() {
+        receiptDismissTask?.cancel()
+        activeReceipt = nil
+        expandedPendingReceipts = true
+        renderReceiptPanel()
     }
 
     static func showAlert(_ title: String, _ message: String) {

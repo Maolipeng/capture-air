@@ -5,22 +5,26 @@ import SwiftUI
 
 @MainActor
 @Observable
-final class CaptureDeliveryReceipt {
+final class CaptureDeliveryReceipt: Identifiable {
+    let id = UUID()
     let dimensions: String
     let copied: Bool
     let archived: Bool
     let archiveError: String?
     let warning: String?
+    private(set) var preview: CGImage?
     private(set) var savedURL: URL?
     private(set) var saveError: String?
     private(set) var isRetrying = false
     private let format: ExportFormat
-    private let filename: String
+    let filename: String
+    @ObservationIgnored var onSaveRecovered: (() -> Void)?
     @ObservationIgnored private var retry: (@MainActor (URL?) async throws -> URL)?
 
     init(
         dimensions: String, copied: Bool, archived: Bool, savedURL: URL? = nil, saveError: String? = nil,
         archiveError: String? = nil, warning: String? = nil, format: ExportFormat = .png, filename: String = "",
+        preview: CGImage? = nil,
         retry: (@MainActor (URL?) async throws -> URL)? = nil
     ) {
         self.dimensions = dimensions
@@ -30,6 +34,7 @@ final class CaptureDeliveryReceipt {
         self.saveError = saveError
         self.archiveError = archiveError
         self.warning = warning
+        self.preview = preview
         self.format = format
         self.filename = filename
         self.retry = retry
@@ -37,6 +42,13 @@ final class CaptureDeliveryReceipt {
 
     var canRetry: Bool { retry != nil && saveError != nil }
     var hasWarning: Bool { saveError != nil || archiveError != nil || warning != nil }
+
+    func discardRetry() {
+        guard !isRetrying else { return }
+        retry = nil
+        preview = nil
+        saveError = nil
+    }
 
     func retrySave(to url: URL? = nil) {
         guard !isRetrying, let retry else { return }
@@ -47,6 +59,8 @@ final class CaptureDeliveryReceipt {
                 self.savedURL = try await retry(url)
                 self.saveError = nil
                 self.retry = nil
+                self.preview = nil
+                self.onSaveRecovered?()
             } catch {
                 self.saveError = error.localizedDescription
             }
@@ -66,8 +80,79 @@ final class CaptureDeliveryReceipt {
     }
 }
 
+struct PendingCaptureReceiptsView: View {
+    let receipts: [CaptureDeliveryReceipt]
+    let expanded: Bool
+    let toggle: () -> Void
+    let open: (CaptureDeliveryReceipt) -> Void
+    let remove: (CaptureDeliveryReceipt) -> Void
+
+    var body: some View {
+        AirFloatingChrome(cornerRadius: expanded ? 16 : 18, padding: expanded ? 10 : 5, readable: true) {
+            if expanded {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Label(L10n.t("待保存截图", "Pending Screenshot Saves"), systemImage: "exclamationmark.circle")
+                            .font(AirType.panelTitle)
+                        Spacer()
+                        AirIconButton(icon: "chevron.down", title: L10n.t("收起", "Collapse"),
+                                      size: CGSize(width: 23, height: 23), action: toggle)
+                    }
+                    ScrollView {
+                        LazyVStack(spacing: 5) {
+                            ForEach(receipts) { receipt in
+                                HStack(spacing: 5) {
+                                    Button { open(receipt) } label: {
+                                        HStack(spacing: 7) {
+                                            if let preview = receipt.preview {
+                                                Image(decorative: preview, scale: 1)
+                                                    .resizable().scaledToFill()
+                                                    .frame(width: 43, height: 30)
+                                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                                            }
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(receipt.filename.isEmpty ? L10n.t("截图", "Screenshot") : receipt.filename)
+                                                    .font(AirType.control)
+                                                    .lineLimit(1)
+                                                Text(receipt.dimensions).font(AirType.caption).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(6)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(AirPressButtonStyle())
+                                    if receipt.isRetrying {
+                                        ProgressView().controlSize(.mini).padding(.trailing, 5)
+                                    } else {
+                                        AirIconButton(icon: "xmark", title: L10n.t("移出待保存列表", "Remove from Pending Saves"),
+                                                      size: CGSize(width: 22, height: 22)) { remove(receipt) }
+                                    }
+                                }
+                                .airWorkspaceWell()
+                            }
+                        }
+                    }
+                    .frame(height: min(CGFloat(receipts.count) * 48, 188))
+                }
+                .frame(width: 318)
+            } else {
+                Button(action: toggle) {
+                    Label(L10n.t("\(receipts.count) 张截图待保存", "\(receipts.count) Pending Saves"), systemImage: "exclamationmark.circle")
+                        .font(AirType.control)
+                        .foregroundStyle(AirTheme.adaptiveAmber)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(AirPressButtonStyle())
+            }
+        }
+    }
+}
+
 struct CaptureDeliveryReceiptView: View {
     let receipt: CaptureDeliveryReceipt
+    var showPending: (() -> Void)?
     let close: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -81,6 +166,10 @@ struct CaptureDeliveryReceiptView: View {
                     Text(receipt.dimensions)
                         .font(AirType.caption.monospacedDigit())
                         .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
+                    if let showPending {
+                        AirIconButton(icon: "tray.full", title: L10n.t("待保存截图", "Pending Screenshot Saves"),
+                                      size: CGSize(width: 23, height: 23), action: showPending)
+                    }
                     AirIconButton(icon: "xmark", title: L10n.t("关闭", "Close"),
                                   size: CGSize(width: 23, height: 23), action: close)
                 }

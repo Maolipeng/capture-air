@@ -180,6 +180,8 @@ private struct CaptureModeMenuGlass<Content: View>: View {
     let destination: CGRect
     let size: CGSize
     let content: Content
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let frame = motion.isExpanded ? destination : source
@@ -188,7 +190,13 @@ private struct CaptureModeMenuGlass<Content: View>: View {
             Color.clear
                 .frame(width: frame.width, height: frame.height)
                 .glassEffect(.regular, in: shape)
-                .overlay { shape.strokeBorder(AirTheme.glassRim(.dark), lineWidth: 0.85) }
+                .overlay {
+                    shape.fill(AirTheme.neutralGlassBacking(scheme).opacity(
+                        motion.isExpanded ? (contrast == .increased ? 0.67 : 0.29) : 0.12
+                    ))
+                    shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.85)
+                }
+                .shadow(color: .black.opacity(motion.isExpanded ? 0.23 : 0), radius: 8, y: 4)
                 .position(x: frame.midX, y: frame.midY)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

@@ -146,10 +146,11 @@ struct CaptureModeDock: View {
 
     @Namespace private var activePillNS
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredTab: QuickCaptureTab?
     @State private var tabFrames: [QuickCaptureTab: CGRect] = [:]
-    @GestureState private var dragX: CGFloat?
+    @GestureState private var dragLocation: CGPoint?
 
     private let tabCoordinateSpace = "CaptureModeTabs"
 
@@ -192,8 +193,7 @@ struct CaptureModeDock: View {
         .padding(.vertical, 7)
         .background {
             if usesGlass {
-                // Keep white glyphs readable if the dock overlaps a bright, undimmed selection.
-                shape.fill(.black.opacity(0.22))
+                shape.fill(AirTheme.neutralGlassBacking(.dark).opacity(contrast == .increased ? 0.30 : 0.12))
             } else {
                 shape
                     .fill(AirTheme.floatingSurfaceFill(scheme))
@@ -211,24 +211,30 @@ struct CaptureModeDock: View {
     @ViewBuilder
     private var tabs: some View {
         if usesGlass, #available(macOS 26.0, *) {
+            let track = CaptureModeTrack(tabs: state.visibleTabs, frames: tabFrames)
+            let candidate = dragLocation.flatMap { track.tab(at: $0) }
             HStack(spacing: 4) {
                 ForEach(state.visibleTabs) { tab in
-                    tabButton(tab)
+                    tabButton(tab, previewing: candidate)
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(tabCoordinateSpace)) }) {
                             tabFrames[tab] = $0
                         }
                 }
             }
-            .background(alignment: .topLeading) { glassSelectionLens }
-            .background(.black.opacity(0.56), in: Capsule())
+            .background(alignment: .topLeading) { glassSelectionLens(in: track, candidate: candidate) }
+            .background(.black.opacity(contrast == .increased ? 0.68 : 0.56), in: Capsule())
             .contentShape(Rectangle())
             .coordinateSpace(name: tabCoordinateSpace)
             .highPriorityGesture(
                 DragGesture(minimumDistance: 5, coordinateSpace: .named(tabCoordinateSpace))
-                    .updating($dragX) { value, x, _ in x = value.location.x }
+                    .updating($dragLocation) { value, location, transaction in
+                        transaction.animation = nil
+                        location = abs(value.translation.width) >= abs(value.translation.height) ? value.location : nil
+                    }
                     .onEnded { value in
-                        if let tab = closestTab(to: value.location.x), tab != state.activeTab,
-                           let frame = tabFrames[tab], abs(value.location.y - frame.midY) <= frame.height {
+                        guard abs(value.translation.width) >= abs(value.translation.height),
+                              let tab = track.tab(at: value.location), tab != state.activeTab else { return }
+                        withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) {
                             onAction(.tab(tab))
                         }
                     }
@@ -243,24 +249,16 @@ struct CaptureModeDock: View {
         }
     }
 
-    private func closestTab(to x: CGFloat) -> QuickCaptureTab? {
-        state.visibleTabs
-            .compactMap { tab in tabFrames[tab].map { (tab, abs($0.midX - x)) } }
-            .min { $0.1 < $1.1 }?.0
-    }
-
     @available(macOS 26.0, *)
-    private var glassSelectionLens: some View {
-        let isDragging = dragX != nil
-        let currentTab = dragX.flatMap(closestTab(to:)) ?? state.activeTab
-        let frame = currentTab.flatMap { tabFrames[$0] } ?? .zero
-        let centers = state.visibleTabs.compactMap { tabFrames[$0]?.midX }
-        let x = dragX.map { min(max($0, centers.min() ?? frame.midX), centers.max() ?? frame.midX) } ?? frame.midX
-        let lifted = isDragging && !reduceMotion
+    private func glassSelectionLens(in track: CaptureModeTrack, candidate: QuickCaptureTab?) -> some View {
+        let liveLens = candidate == nil ? nil : dragLocation.flatMap { track.lens(at: $0.x) }
+        let frame = liveLens?.frame ?? state.activeTab.flatMap { tabFrames[$0] } ?? .zero
+        let lifted = liveLens != nil && !reduceMotion
+        let glintX = lifted ? 0.18 + 0.62 * (liveLens?.travel ?? 0) : 0.25
         let shape = Capsule()
         let rim = LinearGradient(
             stops: [
-                .init(color: .white.opacity(lifted ? 0.72 : 0.56), location: 0),
+                .init(color: .white.opacity(lifted ? 0.57 : 0.52), location: 0),
                 .init(color: .clear, location: 0.30),
                 .init(color: .clear, location: 0.70),
                 .init(color: .white.opacity(lifted ? 0.53 : 0.38), location: 1)
@@ -279,10 +277,15 @@ struct CaptureModeDock: View {
         )
 
         return Color.clear
-            .frame(width: lifted ? frame.width + 8 : frame.width, height: lifted ? 40 : 34)
+            .frame(width: lifted ? frame.width + 6 : frame.width, height: lifted ? 38 : 34)
             .glassEffect(.clear, in: shape)
             .overlay {
                 shape.strokeBorder(rim, lineWidth: 1)
+                shape.strokeBorder(
+                    RadialGradient(colors: [.white.opacity(lifted ? 0.64 : 0.32), .clear],
+                                   center: UnitPoint(x: glintX, y: 0), startRadius: 0, endRadius: 32),
+                    lineWidth: 1.5
+                )
                 shape.inset(by: 1).strokeBorder(bevel, lineWidth: 1.5)
             }
             .offset(y: lifted ? -1 : 0)
@@ -292,16 +295,16 @@ struct CaptureModeDock: View {
                     .blur(radius: lifted ? 1.8 : 1.1)
                     .offset(y: lifted ? 2.5 : 1)
             }
-            .position(x: x, y: frame.midY)
+            .position(x: frame.midX, y: frame.midY)
             .opacity(frame.isEmpty ? 0 : 1)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .animation(reduceMotion ? nil : AirTheme.smoothSpring, value: state.activeTab)
-            .animation(reduceMotion ? nil : AirTheme.quickSpring, value: isDragging)
+            .animation(reduceMotion || liveLens != nil ? nil : AirTheme.smoothSpring, value: state.activeTab)
+            .animation(reduceMotion || liveLens != nil ? nil : AirTheme.smoothSpring, value: liveLens != nil)
     }
 
-    private func tabButton(_ tab: QuickCaptureTab) -> some View {
-        let isActive = (dragX.flatMap(closestTab(to:)) ?? state.activeTab) == tab
+    private func tabButton(_ tab: QuickCaptureTab, previewing candidate: QuickCaptureTab? = nil) -> some View {
+        let isActive = (candidate ?? state.activeTab) == tab
         let isHovered = hoveredTab == tab
         let pillShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Button {
@@ -335,7 +338,7 @@ struct CaptureModeDock: View {
                         .fill(AirTheme.selectedPillFill(scheme))
                         .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.15), radius: 2, y: 1)
                         .matchedGeometryEffect(id: "ActiveModePill", in: activePillNS)
-                } else if isHovered, !isActive, dragX == nil {
+                } else if isHovered, !isActive, dragLocation == nil {
                     pillShape
                         .fill(usesGlass
                             ? Color.white.opacity(0.08)
@@ -352,6 +355,41 @@ struct CaptureModeDock: View {
             }
         }
         .help(L10n.t("\(tab.title)（快捷键 \(tab.shortcutDigit)）", "\(tab.title) (Shortcut \(tab.shortcutDigit))"))
+    }
+}
+
+struct CaptureModeTrack {
+    private let tabs: [(tab: QuickCaptureTab, frame: CGRect)]
+
+    init(tabs: [QuickCaptureTab], frames: [QuickCaptureTab: CGRect]) {
+        self.tabs = tabs.compactMap { tab in
+            guard let frame = frames[tab], !frame.isEmpty else { return nil }
+            return (tab, frame)
+        }
+        .sorted { $0.frame.midX < $1.frame.midX }
+    }
+
+    func tab(at point: CGPoint) -> QuickCaptureTab? {
+        guard let first = tabs.first?.frame, let last = tabs.last?.frame,
+              first.union(last).insetBy(dx: -7, dy: -7).contains(point) else { return nil }
+        if let hit = tabs.first(where: { ($0.frame.minX...$0.frame.maxX).contains(point.x) }) { return hit.tab }
+        return tabs.min { abs($0.frame.midX - point.x) < abs($1.frame.midX - point.x) }?.tab
+    }
+
+    func lens(at pointerX: CGFloat) -> (frame: CGRect, travel: CGFloat)? {
+        guard let first = tabs.first?.frame, let last = tabs.last?.frame else { return nil }
+        let x = min(max(pointerX, first.midX), last.midX)
+        let length = last.midX - first.midX
+        guard length > 0, let index = tabs.firstIndex(where: { $0.frame.midX >= x }), index > 0 else {
+            return (first, 0)
+        }
+        let left = tabs[index - 1].frame
+        let right = tabs[index].frame
+        let progress = (x - left.midX) / (right.midX - left.midX)
+        let eased = progress * progress * (3 - 2 * progress)
+        let width = left.width + (right.width - left.width) * eased
+        let frame = CGRect(x: x - width / 2, y: left.minY, width: width, height: left.height)
+        return (frame, (x - first.midX) / length)
     }
 }
 

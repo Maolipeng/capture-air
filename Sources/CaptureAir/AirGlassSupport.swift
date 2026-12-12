@@ -213,11 +213,12 @@ private struct AirGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
 }
 
 extension AirTheme {
+    static func neutralGlassBacking(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.09, green: 0.11, blue: 0.13) : Color(red: 0.96, green: 0.97, blue: 0.98)
+    }
+
     static func readableGlassBacking(_ scheme: ColorScheme, increased: Bool) -> Color {
-        if scheme == .dark {
-            return Color(red: 0.09, green: 0.11, blue: 0.13).opacity(increased ? 0.89 : 0.74)
-        }
-        return Color(red: 0.96, green: 0.97, blue: 0.98).opacity(increased ? 0.94 : 0.81)
+        neutralGlassBacking(scheme).opacity(scheme == .dark ? (increased ? 0.89 : 0.74) : (increased ? 0.94 : 0.81))
     }
 
     /// Adaptive foreground ink for unselected text/icons on floating toolbars.

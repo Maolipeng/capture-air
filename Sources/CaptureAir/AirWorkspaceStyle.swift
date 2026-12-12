@@ -5,9 +5,10 @@ extension View {
         modifier(AirWorkspaceBackground())
     }
 
-    func airWorkspaceRail() -> some View {
-        airGlassSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                        includeBehindWindowBacking: false, shadowRadius: 9, shadowY: 3)
+    func airWorkspaceRail(backing: Color = .clear) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return background(backing, in: shape)
+            .airGlassSurface(in: shape, includeBehindWindowBacking: false, shadowRadius: 9, shadowY: 3)
     }
 
     func airWorkspaceCard(cornerRadius: CGFloat = 12) -> some View {

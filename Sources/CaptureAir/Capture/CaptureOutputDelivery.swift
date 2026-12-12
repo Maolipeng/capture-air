@@ -163,25 +163,26 @@ final class CaptureOutputDelivery {
             if result.archive != nil {
                 self.archive.didArchive(in: kit)
             }
-            let dimensions = "\(image.width) × \(image.height) px"
+            let receipt = self.showReceipt(image, png: png, copied: copied, archived: result.archive != nil,
+                                           savedURL: result.savedURL, saveError: result.saveError, archiveError: result.archiveError,
+                                           warning: result.archive?.warning, format: format, filename: title)
             if showOverlay, let dragFile = result.dragFile, let document {
                 self.presentQuickOverlayIfEnabled(
                     image: image, document: document, dragFile: dragFile,
                     asset: result.archive?.asset, kit: kit, kitItem: result.archive?.kitItem,
-                    subtitle: dimensions, savedURL: result.savedURL
+                    subtitle: receipt.dimensions, savedURL: result.savedURL,
+                    pendingReceipt: receipt.canRetry ? receipt : nil
                 )
             }
-            self.showReceipt(image, png: png, copied: copied, archived: result.archive != nil,
-                             savedURL: result.savedURL, saveError: result.saveError, archiveError: result.archiveError,
-                             warning: result.archive?.warning, format: format, filename: title)
         }
     }
 
+    @discardableResult
     private func showReceipt(
         _ image: CGImage, png: Data? = nil, copied: Bool = false, archived: Bool = false,
         savedURL: URL? = nil, saveError: String? = nil, archiveError: String? = nil, warning: String? = nil,
         format: ExportFormat = .png, filename: String = ""
-    ) {
+    ) -> CaptureDeliveryReceipt {
         let retry: (@MainActor (URL?) async throws -> URL)?
         if saveError != nil {
             retry = { [weak self] chosenURL in
@@ -196,9 +197,10 @@ final class CaptureOutputDelivery {
         let receipt = CaptureDeliveryReceipt(
             dimensions: "\(image.width) × \(image.height) px", copied: copied, archived: archived,
             savedURL: savedURL, saveError: saveError, archiveError: archiveError, warning: warning,
-            format: format, filename: filename, retry: retry
+            format: format, filename: filename, preview: saveError == nil ? nil : image, retry: retry
         )
         feedback.showCaptureReceipt(receipt)
+        return receipt
     }
 
     private static func saveScreenshot(
@@ -263,7 +265,8 @@ final class CaptureOutputDelivery {
         kit: ProjectKit?,
         kitItem: ProjectKitItem? = nil,
         subtitle: String,
-        savedURL: URL?
+        savedURL: URL?,
+        pendingReceipt: CaptureDeliveryReceipt? = nil
     ) {
         guard preferences.quickOverlayEnabled else { return }
         let kitContext: QuickOverlayKitContext? = {
@@ -287,6 +290,7 @@ final class CaptureOutputDelivery {
             dragFile: dragFile,
             subtitle: subtitle,
             kitContext: kitContext,
+            pendingReceipt: pendingReceipt,
             onEdit: { [weak self] in self?.editor.openEditor(document: document, sourceAssetID: asset?.id) },
             onPin: { [weak self] in self?.pins.addPin(image: image, scale: document.sourceScale, near: NSEvent.mouseLocation) },
             onStash: { [weak self] in
@@ -305,7 +309,7 @@ final class CaptureOutputDelivery {
             onCopy: { [weak self] in
                 guard let self else { return }
                 if let png = try? ImageDocument.pngData(image), (try? self.pasteboard.copyPNGToClipboard(png)) != nil {
-                    self.showReceipt(image, copied: true, archived: asset != nil, savedURL: savedURL)
+                    self.showReceipt(image, copied: true, archived: asset != nil, savedURL: pendingReceipt?.savedURL ?? savedURL)
                 }
             },
             onSave: { [weak self] in
