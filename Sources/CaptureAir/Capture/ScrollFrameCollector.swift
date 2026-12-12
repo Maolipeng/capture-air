@@ -593,7 +593,10 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             var darkest: UInt8 = 255
             var brightest: UInt8 = 0
             for x in positions {
-                let luma = UInt8((Int(row[x + 2]) * 54 + Int(row[x + 1]) * 183 + Int(row[x]) * 19) >> 8)
+                let red = Int(row[x + 2]) * 54
+                let green = Int(row[x + 1]) * 183
+                let blue = Int(row[x]) * 19
+                let luma = UInt8((red + green + blue) >> 8)
                 samples.append(luma)
                 darkest = min(darkest, luma)
                 brightest = max(brightest, luma)
