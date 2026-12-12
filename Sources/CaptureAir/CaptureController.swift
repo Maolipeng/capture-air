@@ -19,6 +19,7 @@ final class CaptureController: NSObject {
     let onboarding = OnboardingWindowController()
     let desktopIcons = DesktopIconManager()
     let feedback = CaptureFeedback()
+    @ObservationIgnored private var displayLayout = CaptureDisplayLayout.current
     @ObservationIgnored private(set) lazy var recording = RecordingCaptureWorkflow(
         preferences: preferences, desktopIcons: desktopIcons, feedback: feedback
     )
@@ -526,7 +527,11 @@ final class CaptureController: NSObject {
     }
 
     @objc private func screenParametersDidChange() {
-        if isCapturing {
+        let updated = CaptureDisplayLayout.current
+        guard !updated.screens.isEmpty, updated != displayLayout else { return }
+        let captureChanged = !updated.sharesCaptureGeometry(with: displayLayout)
+        displayLayout = updated
+        if captureChanged, isCapturing {
             finish()
             feedback.showToast(L10n.t("显示器布局已变化，请重新发起截图。", "The display layout changed. Start the capture again."))
         }

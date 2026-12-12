@@ -3,6 +3,19 @@ import CoreGraphics
 import XCTest
 
 final class ImagingTests: XCTestCase {
+    @MainActor
+    func testLiveRedactionsCoverSelectionWhenEffectPixelsAreUnavailable() throws {
+        let rect = CGRect(x: 14, y: 12, width: 20, height: 20)
+        for shape: AnnotationLayer.Shape in [.blur(rect: rect, radius: 12), .mosaic(rect: rect, blockSize: 12)] {
+            let image = makeTestImage(width: 56, height: 48, color: (1, 1, 1)) { context in
+                ImageDocument.draw(layer: AnnotationLayer(shape: shape, color: .white), stepIndex: 0,
+                                   in: context, sourceImage: nil, previewScale: 0.5)
+            }
+            XCTAssertLessThan(try sampleRGB(in: image, x: 24, y: 24).r, 10)
+            XCTAssertGreaterThan(try sampleRGB(in: image, x: 3, y: 3).r, 240)
+        }
+    }
+
     func testContinuousInspectorAndLayerEditsUndoOnceAndCancelKeepsRedo() {
         var document = ImageDocument(sourceImage: makeTestImage(width: 160, height: 120))
         let oldRadius = document.state.beautify.cornerRadius

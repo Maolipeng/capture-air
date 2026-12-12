@@ -74,7 +74,7 @@ final class QuickOverlayController {
         guard !stackState.items.isEmpty, let screen = NSScreen.captureScreen(preferred: currentScreenID) else { return }
         currentScreenID = ScreenCapture.displayID(for: screen)
         currentScreenVisibleFrame = screen.visibleFrame
-        previewWindow.close()
+        previewWindow.reposition(on: currentScreenVisibleFrame)
         resizePanel()
     }
 

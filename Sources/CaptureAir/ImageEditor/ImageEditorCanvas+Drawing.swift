@@ -37,7 +37,9 @@ extension EditorDocumentView {
         // Subtle studio artboard shadow so white screenshots stand out cleanly from the canvas.
         context.saveGState()
         let shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.50 : 0.16).cgColor
-        context.setShadow(offset: CGSize(width: 0, height: -6), blur: 20, color: shadowColor)
+        if !drawRect.insetBy(dx: 20, dy: 20).contains(dirtyRect) {
+            context.setShadow(offset: CGSize(width: 0, height: -6), blur: 20, color: shadowColor)
+        }
         context.setFillColor(needsChecker ? NSColor.clear.cgColor : (isDark ? NSColor(white: 0.14, alpha: 1).cgColor : NSColor.white.cgColor))
         context.fill(drawRect)
         context.restoreGState()
@@ -83,13 +85,14 @@ extension EditorDocumentView {
                 y: drawRect.minY + (pad - crop.minY) * scaleToView
             )
             context.scaleBy(x: scaleToView, y: scaleToView)
+            let previewScale = scaleToView * (window?.backingScaleFactor ?? 1)
             ImageDocument.draw(layer: previewLayer, stepIndex: model.document.state.layers.count + 1,
-                               in: context, sourceImage: model.document.sourceImage)
+                               in: context, sourceImage: model.document.sourceImage, previewScale: previewScale)
             context.restoreGState()
         }
 
         if let selID = model.selectedLayerID,
-           let layer = model.document.state.layers.first(where: { $0.id == selID }) {
+           let layer = layerBeingDragged ?? model.document.state.layers.first(where: { $0.id == selID }) {
             let box = toViewRect(layer.boundingBox)
             let usesGlass = AirGlassRuntime.shared.isLiquidGlassActive
             if usesGlass {

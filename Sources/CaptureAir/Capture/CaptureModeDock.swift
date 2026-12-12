@@ -151,7 +151,12 @@ struct CaptureModeDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredTab: QuickCaptureTab?
     @State private var tabFrames: [QuickCaptureTab: CGRect] = [:]
-    @GestureState private var dragLocation: CGPoint?
+    @GestureState private var drag: LensDrag?
+
+    private struct LensDrag {
+        let location: CGPoint
+        let direction: CGFloat
+    }
 
     private let tabCoordinateSpace = "CaptureModeTabs"
 
@@ -216,7 +221,7 @@ struct CaptureModeDock: View {
     private var tabs: some View {
         if usesGlass, #available(macOS 26.0, *) {
             let track = CaptureModeTrack(tabs: state.visibleTabs, frames: tabFrames)
-            let candidate = dragLocation.flatMap { track.tab(at: $0) }
+            let candidate = drag.flatMap { track.tab(at: $0.location) }
             HStack(spacing: 4) {
                 ForEach(state.visibleTabs) { tab in
                     tabButton(tab, previewing: candidate)
@@ -231,9 +236,14 @@ struct CaptureModeDock: View {
             .coordinateSpace(name: tabCoordinateSpace)
             .highPriorityGesture(
                 DragGesture(minimumDistance: 5, coordinateSpace: .named(tabCoordinateSpace))
-                    .updating($dragLocation) { value, location, transaction in
+                    .updating($drag) { value, drag, transaction in
                         transaction.animation = nil
-                        location = abs(value.translation.width) >= abs(value.translation.height) ? value.location : nil
+                        guard abs(value.translation.width) >= abs(value.translation.height) else {
+                            drag = nil
+                            return
+                        }
+                        let prediction = value.predictedEndLocation.x - value.location.x
+                        drag = LensDrag(location: value.location, direction: tanh(prediction / 80))
                     }
                     .onEnded { value in
                         guard abs(value.translation.width) >= abs(value.translation.height),
@@ -255,17 +265,17 @@ struct CaptureModeDock: View {
 
     @available(macOS 26.0, *)
     private func glassSelectionLens(in track: CaptureModeTrack, candidate: QuickCaptureTab?) -> some View {
-        let liveLens = candidate == nil ? nil : dragLocation.flatMap { track.lens(at: $0.x) }
-        let frame = liveLens?.frame ?? state.activeTab.flatMap { tabFrames[$0] } ?? .zero
+        let liveLens = candidate == nil ? nil : drag.flatMap { track.lens(at: $0.location.x) }
+        let frame = liveLens ?? state.activeTab.flatMap { tabFrames[$0] } ?? .zero
         let lifted = liveLens != nil && !reduceMotion
-        let glintX = lifted ? 0.18 + 0.62 * (liveLens?.travel ?? 0) : 0.25
+        let direction = lifted ? drag?.direction ?? 0 : 0
         let shape = Capsule()
         let rim = LinearGradient(
             stops: [
-                .init(color: .white.opacity(lifted ? 0.57 : 0.52), location: 0),
+                .init(color: .white.opacity(lifted ? 0.44 : 0.52), location: 0),
                 .init(color: .clear, location: 0.30),
                 .init(color: .clear, location: 0.70),
-                .init(color: .white.opacity(lifted ? 0.53 : 0.38), location: 1)
+                .init(color: .white.opacity(lifted ? 0.34 : 0.38), location: 1)
             ],
             startPoint: UnitPoint(x: 0.10, y: 0.20),
             endPoint: UnitPoint(x: 0.90, y: 0.80)
@@ -285,11 +295,8 @@ struct CaptureModeDock: View {
             .glassEffect(.clear, in: shape)
             .overlay {
                 shape.strokeBorder(rim, lineWidth: contrast == .increased ? 1.5 : 1)
-                shape.strokeBorder(
-                    RadialGradient(colors: [.white.opacity(lifted ? 0.64 : 0.32), .clear],
-                                   center: UnitPoint(x: glintX, y: 0), startRadius: 0, endRadius: 32),
-                    lineWidth: 1.5
-                )
+                CaptureModeLensReflection(direction: direction, lift: lifted ? 1 : 0)
+                    .animation(reduceMotion || lifted ? nil : .easeOut(duration: 0.24), value: lifted)
                 shape.inset(by: 1).strokeBorder(bevel, lineWidth: 1.5)
             }
             .offset(y: lifted ? -1 : 0)
@@ -342,7 +349,7 @@ struct CaptureModeDock: View {
                         .fill(AirTheme.selectedPillFill(scheme))
                         .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.15), radius: 2, y: 1)
                         .matchedGeometryEffect(id: "ActiveModePill", in: activePillNS)
-                } else if isHovered, !isActive, dragLocation == nil {
+                } else if isHovered, !isActive, drag == nil {
                     pillShape
                         .fill(usesGlass
                             ? Color.white.opacity(0.08)
@@ -380,20 +387,39 @@ struct CaptureModeTrack {
         return tabs.min { abs($0.frame.midX - point.x) < abs($1.frame.midX - point.x) }?.tab
     }
 
-    func lens(at pointerX: CGFloat) -> (frame: CGRect, travel: CGFloat)? {
+    func lens(at pointerX: CGFloat) -> CGRect? {
         guard let first = tabs.first?.frame, let last = tabs.last?.frame else { return nil }
         let x = min(max(pointerX, first.midX), last.midX)
-        let length = last.midX - first.midX
-        guard length > 0, let index = tabs.firstIndex(where: { $0.frame.midX >= x }), index > 0 else {
-            return (first, 0)
+        guard let index = tabs.firstIndex(where: { $0.frame.midX >= x }), index > 0 else {
+            return first
         }
         let left = tabs[index - 1].frame
         let right = tabs[index].frame
         let progress = (x - left.midX) / (right.midX - left.midX)
         let eased = progress * progress * (3 - 2 * progress)
         let width = left.width + (right.width - left.width) * eased
-        let frame = CGRect(x: x - width / 2, y: left.minY, width: width, height: left.height)
-        return (frame, (x - first.midX) / length)
+        return CGRect(x: x - width / 2, y: left.minY, width: width, height: left.height)
+    }
+}
+
+private struct CaptureModeLensReflection: View, Animatable {
+    nonisolated var direction: CGFloat
+    nonisolated var lift: CGFloat
+
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(direction, lift) }
+        set { (direction, lift) = (newValue.first, newValue.second) }
+    }
+
+    var body: some View {
+        let leadingEdge = 0.50 + direction * 0.32
+        let centerX = 0.25 + (leadingEdge - 0.25) * lift
+        let strength = 0.28 + (0.18 + abs(direction) * 0.20) * lift
+        return Capsule().strokeBorder(
+            RadialGradient(colors: [.white.opacity(strength), .clear],
+                           center: UnitPoint(x: centerX, y: 0.06), startRadius: 1, endRadius: 26 - 6 * lift),
+            lineWidth: 1.35
+        )
     }
 }
 

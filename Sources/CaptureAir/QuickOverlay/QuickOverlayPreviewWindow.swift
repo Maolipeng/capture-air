@@ -32,6 +32,16 @@ final class QuickOverlayPreviewWindow: NSObject, NSWindowDelegate {
         panel?.close()
     }
 
+    func reposition(on visibleFrame: CGRect) {
+        guard let panel, panel.isVisible else { return }
+        let frame = panel.frame
+        let width = min(frame.width, visibleFrame.width * 0.9)
+        let height = min(frame.height, visibleFrame.height * 0.9)
+        let destination = CGRect(x: frame.minX, y: frame.minY, width: width, height: height)
+        let clamped = CapturePanelPlacement.clamped(destination, to: visibleFrame)
+        if clamped != frame { panel.setFrame(clamped, display: true) }
+    }
+
     func windowWillClose(_ notification: Notification) {
         panel = nil
         onClose?()

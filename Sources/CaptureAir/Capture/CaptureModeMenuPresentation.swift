@@ -16,7 +16,7 @@ final class CaptureModeMenuPresentation {
     func toggle<Content: View>(
         handleKey: @escaping (NSEvent) -> Bool,
         returnFocus: @escaping () -> Void = {},
-        content: (_ width: CGFloat, _ height: CGFloat) -> Content
+        content: () -> Content
     ) {
         if host != nil {
             dismiss()
@@ -29,14 +29,8 @@ final class CaptureModeMenuPresentation {
         let below = source.minY - area.minY - gap
         let above = area.maxY - source.maxY - gap
         let width = min(296, area.width)
-        let heightLimit = min(600, max(below, above))
-        guard width > 0, heightLimit >= 30 else { return }
-
-        let rows = content(width, heightLimit)
-        let measurement = NSHostingView(rootView: rows)
-        measurement.appearance = anchor.effectiveAppearance
-        let height = min(heightLimit, measurement.fittingSize.height)
-        guard height > 0 else { return }
+        let height = min(580, max(below, above))
+        guard width > 0, height >= 30 else { return }
 
         let opensBelow = below >= height || below >= above
         let destination = CGRect(
@@ -54,9 +48,10 @@ final class CaptureModeMenuPresentation {
         let motion = MenuMotion()
         let root = CaptureModeMenuGlass(
             motion: motion, source: localRect(source), destination: localRect(destination),
-            size: animationBounds.size, content: rows
+            size: animationBounds.size, content: content()
         )
         let host = CaptureModeMenuHost(rootView: root)
+        host.sizingOptions = []
         host.appearance = appearance
         host.frame = canvas.convert(animationBounds, from: nil)
         host.menuFrame = canvas.convert(destination, from: nil)

@@ -9,6 +9,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var dragPoints: [CGPoint] = []
     private var movingLayerOrig: AnnotationLayer?
     private var dragBaseImage: CGImage?
+    private var draggedLayer: AnnotationLayer?
     private(set) var resizingLayerHandle: AnnotationLayer.ControlHandle?
     private let textEditor = AnnotationTextEditor()
     var cachedComposite: CGImage?
@@ -101,8 +102,10 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     }
 
     var livePreviewLayer: AnnotationLayer? {
-        dragBaseImage == nil ? previewLayer : model.document.state.layers.last
+        dragBaseImage == nil ? previewLayer : (draggedLayer ?? movingLayerOrig)
     }
+
+    var layerBeingDragged: AnnotationLayer? { draggedLayer }
 
     func handleViewportChanged(_ viewportSize: CGSize) {
         guard viewportSize.width >= 120, viewportSize.height >= 120 else { return }
@@ -428,15 +431,23 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let end = toSourcePixel(pt)
 
         if let orig = movingLayerOrig {
+            let updated: AnnotationLayer
             if let handle = resizingLayerHandle {
-                let updated = orig.resized(handle: handle, to: end, shiftSnap: event.modifierFlags.contains(.shift))
-                model.document.updateLayer(updated, continuously: true)
+                updated = orig.resized(handle: handle, to: end, shiftSnap: event.modifierFlags.contains(.shift))
             } else {
-                let moved = orig.translated(dx: end.x - start.x, dy: end.y - start.y)
-                model.document.updateLayer(moved, continuously: true)
+                updated = orig.translated(dx: end.x - start.x, dy: end.y - start.y)
             }
-            if dragBaseImage == nil { syncWithModel() }
-            else { needsDisplay = true }
+            if dragBaseImage == nil {
+                model.document.updateLayer(updated, continuously: true)
+                syncWithModel()
+            } else {
+                let previous = draggedLayer ?? orig
+                guard updated != previous else { return }
+                draggedLayer = updated
+                let padding = max(24, updated.strokeWidth * scaleToView + 10)
+                let changed = toViewRect(updated.boundingBox.union(previous.boundingBox))
+                setNeedsDisplay(changed.insetBy(dx: -padding, dy: -padding))
+            }
             return
         }
 
@@ -519,22 +530,29 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
     private func finishLayerDrag(cancel: Bool = false) {
         guard movingLayerOrig != nil else { return }
-        if cancel { model.document.cancelContinuousEdit() }
-        else { model.document.finishContinuousEdit() }
+        let preview = draggedLayer
         movingLayerOrig = nil
         dragBaseImage = nil
+        draggedLayer = nil
         resizingLayerHandle = nil
+        if let preview {
+            if !cancel { model.document.updateLayer(preview) }
+        } else if cancel {
+            model.document.cancelContinuousEdit()
+        } else {
+            model.document.finishContinuousEdit()
+        }
         needsDisplay = true
     }
 
     private func prepareLayerDragPreview(_ layer: AnnotationLayer) {
-        // The canvas can draw a topmost vector directly without recompositing every input event.
-        // Use the full renderer for effects, decorations, and layers with content above them.
+        // Isolate the top layer during a drag so only its changing area needs compositing.
+        // Decorations and layers with content above them still require the full renderer.
         let state = model.document.state
         guard state.layers.last?.id == layer.id, state.quarterTurns == 0,
               !state.beautify.enabled, !state.watermark.enabled, !state.retro.enabled else { return }
         switch layer.shape {
-        case .arrow, .line, .rectangle, .ellipse, .brush:
+        case .arrow, .line, .rectangle, .ellipse, .brush, .solidRedact, .blur, .mosaic:
             if state.layers.count == 1 {
                 dragBaseImage = model.renderOriginalPreviewImage()
             } else {

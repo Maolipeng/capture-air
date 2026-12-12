@@ -51,9 +51,9 @@ struct CaptureModeMenu: View {
         let restoreTrigger = triggerFocused
         presentation.toggle(handleKey: navigation.handleKey, returnFocus: {
             if restoreTrigger { DispatchQueue.main.async { triggerFocused = true } }
-        }) { width, height in
+        }) {
             GlassModeMenuRows(
-                sections: sections, options: selectionOptions, width: width, heightLimit: height, navigation: navigation,
+                sections: sections, options: selectionOptions, navigation: navigation,
                 onDismiss: { [weak presentation] in presentation?.dismiss() }
             )
         }
@@ -146,8 +146,6 @@ struct CaptureModeMenu: View {
 private struct GlassModeMenuRows: View {
     let sections: [ModeSection]
     let options: ModeSelectionOptions
-    let width: CGFloat
-    let heightLimit: CGFloat
     let navigation: ModeMenuNavigation
     let onDismiss: () -> Void
 
@@ -155,10 +153,7 @@ private struct GlassModeMenuRows: View {
 
     var body: some View {
         ScrollViewReader { scroll in
-            ViewThatFits(in: .vertical) {
-                groups.fixedSize(horizontal: false, vertical: true)
-                ScrollView { groups }
-            }
+            ScrollView { groups }
             .onChange(of: navigation.focus) { _, item in
                 focusedItem = item
                 if let item { scroll.scrollTo(item, anchor: .center) }
@@ -168,8 +163,6 @@ private struct GlassModeMenuRows: View {
             }
             .onAppear { focusedItem = navigation.focus }
         }
-        .frame(width: width)
-        .frame(maxHeight: heightLimit)
         .onExitCommand(perform: onDismiss)
     }
 

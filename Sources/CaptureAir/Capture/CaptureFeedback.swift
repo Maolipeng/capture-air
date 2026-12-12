@@ -166,7 +166,7 @@ final class CaptureFeedback {
         activeReceipt = receipt
         expandedPendingReceipts = false
         if focus { prepareReceiptFocus() }
-        renderReceiptPanel(reposition: true)
+        renderReceiptPanel(reposition: true, requestFocus: focus)
         if !receipt.hasWarning {
             receiptDismissTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(5))
@@ -177,7 +177,8 @@ final class CaptureFeedback {
     }
 
     func screenParametersDidChange() {
-        if receiptPanel?.isVisible == true { renderReceiptPanel() }
+        guard let panel = receiptPanel, panel.isVisible else { return }
+        panel.setFrameOrigin(receiptFrame(for: panel.frame.size, reposition: false).origin)
     }
 
     func restorePendingReceipts(_ receipts: [CaptureDeliveryReceipt]) {
@@ -194,7 +195,16 @@ final class CaptureFeedback {
         }
     }
 
-    private func renderReceiptPanel(reposition: Bool = false) {
+    private func receiptFrame(for size: CGSize, reposition: Bool) -> CGRect {
+        let screen = NSScreen.captureScreen(preferred: reposition ? nil : receiptScreenID)
+        receiptScreenID = screen.flatMap { ScreenCapture.displayID(for: $0) }
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        return CapturePanelPlacement.clamped(
+            CGRect(x: visible.midX - size.width / 2, y: visible.minY + 68, width: size.width, height: size.height), to: visible
+        )
+    }
+
+    private func renderReceiptPanel(reposition: Bool = false, requestFocus: Bool = false) {
         guard activeReceipt != nil || !pendingReceipts.isEmpty else {
             receiptPanel?.orderOut(nil)
             receiptPanel?.contentView = nil
@@ -202,14 +212,8 @@ final class CaptureFeedback {
             releaseReceiptFocus()
             return
         }
-        let screen = NSScreen.captureScreen(preferred: reposition ? nil : receiptScreenID)
-        receiptScreenID = screen.flatMap { ScreenCapture.displayID(for: $0) }
-        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         let host = NSHostingView(rootView: receiptPanelContent)
-        let size = host.fittingSize
-        let rect = CapturePanelPlacement.clamped(
-            CGRect(x: visible.midX - size.width / 2, y: visible.minY + 68, width: size.width, height: size.height), to: visible
-        )
+        let rect = receiptFrame(for: host.fittingSize, reposition: reposition)
         let panel = receiptPanel ?? {
             let mask: NSWindow.StyleMask = keyboardReceipt ? [.borderless] : [.borderless, .nonactivatingPanel]
             let panel = CaptureReceiptPanel(contentRect: rect, styleMask: mask, backing: .buffered, defer: false)
@@ -228,7 +232,7 @@ final class CaptureFeedback {
         }()
         panel.setFrame(rect, display: true)
         panel.contentView = host
-        if keyboardReceipt {
+        if keyboardReceipt, requestFocus || panel.isKeyWindow {
             panel.becomesKeyOnlyIfNeeded = false
             AirTheme.presentWindow(panel, level: AirTheme.WindowPriority.hud, joinAllSpaces: true)
         } else {
@@ -288,14 +292,17 @@ final class CaptureFeedback {
 
     private func releaseReceiptFocus() {
         guard keyboardReceipt else { return }
+        let shouldRestoreFocus = NSApp.isActive && (NSApp.keyWindow == nil || NSApp.keyWindow === keyboardReceiptPanel)
         keyboardReceiptPanel?.orderOut(nil)
         keyboardReceiptPanel?.contentView = nil
         keyboardReceipt = false
-        if let window = receiptReturnWindow, window.isVisible, NSApp.isActive {
-            window.makeKey()
-            window.makeFirstResponder(receiptReturnResponder)
-        } else if NSApp.isActive {
-            receiptReturnApp?.activate()
+        if shouldRestoreFocus {
+            if let window = receiptReturnWindow, window.isVisible {
+                window.makeKey()
+                window.makeFirstResponder(receiptReturnResponder)
+            } else {
+                receiptReturnApp?.activate()
+            }
         }
         receiptReturnWindow = nil
         receiptReturnResponder = nil
@@ -310,7 +317,7 @@ final class CaptureFeedback {
         expandedPendingReceipts = true
         keyboardPendingID = pendingReceipts.first?.id
         routesPendingReturn = true
-        renderReceiptPanel()
+        renderReceiptPanel(requestFocus: true)
     }
 
     private func handlePendingKey(_ event: NSEvent) -> Bool {

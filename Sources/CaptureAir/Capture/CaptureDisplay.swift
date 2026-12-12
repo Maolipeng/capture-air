@@ -19,6 +19,30 @@ enum CapturePanelPlacement {
     }
 }
 
+struct CaptureDisplayLayout: Equatable {
+    struct Screen: Equatable {
+        let id: CGDirectDisplayID?
+        let frame: CGRect
+        let visibleFrame: CGRect
+        let scale: CGFloat
+    }
+
+    let screens: [Screen]
+
+    @MainActor static var current: Self {
+        Self(screens: NSScreen.screens.map { screen in
+            Screen(id: ScreenCapture.displayID(for: screen), frame: screen.frame,
+                   visibleFrame: screen.visibleFrame, scale: screen.backingScaleFactor)
+        })
+    }
+
+    func sharesCaptureGeometry(with other: Self) -> Bool {
+        screens.count == other.screens.count && zip(screens, other.screens).allSatisfy { first, second in
+            first.id == second.id && first.frame == second.frame && first.scale == second.scale
+        }
+    }
+}
+
 struct CaptureRegion {
     let rect: CGRect
     let pixelSize: CGSize

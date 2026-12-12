@@ -146,7 +146,8 @@ extension ImageDocument {
     }
 
     @MainActor
-    package static func draw(layer: AnnotationLayer, stepIndex: Int, in context: CGContext, sourceImage: CGImage?) {
+    package static func draw(layer: AnnotationLayer, stepIndex: Int, in context: CGContext,
+                             sourceImage: CGImage?, previewScale: CGFloat? = nil) {
         context.saveGState()
         defer { context.restoreGState() }
         context.setStrokeColor(layer.color.cgColor)
@@ -283,14 +284,27 @@ extension ImageDocument {
             context.fill(rect)
 
         case .blur(let rect, let radius):
-            guard let sourceImage, let blurred = makeBlurredPixels(from: sourceImage, rect: rect, radius: radius) else { return }
+            guard let sourceImage, let blurred = blurredPixels(from: sourceImage, rect: rect, radius: radius,
+                                                              previewScale: previewScale) else {
+                if previewScale != nil {
+                    context.setFillColor(CGColor(gray: 0, alpha: 1))
+                    context.fill(rect)
+                }
+                return
+            }
             context.interpolationQuality = .high
             context.translateBy(x: rect.minX, y: rect.maxY)
             context.scaleBy(x: 1, y: -1)
             context.draw(blurred, in: CGRect(origin: .zero, size: rect.size))
 
         case .mosaic(let rect, let blockSize):
-            guard let sourceImage, let pixels = makeMosaicPixels(from: sourceImage, rect: rect, blockSize: blockSize) else { return }
+            guard let sourceImage, let pixels = makeMosaicPixels(from: sourceImage, rect: rect, blockSize: blockSize) else {
+                if previewScale != nil {
+                    context.setFillColor(CGColor(gray: 0, alpha: 1))
+                    context.fill(rect)
+                }
+                return
+            }
             context.interpolationQuality = .none
             context.translateBy(x: rect.minX, y: rect.maxY)
             context.scaleBy(x: 1, y: -1)
@@ -366,23 +380,41 @@ extension ImageDocument {
     }
 
     public static func makeBlurredPixels(from image: CGImage, rect: CGRect, radius: CGFloat) -> CGImage? {
+        blurredPixels(from: image, rect: rect, radius: radius, previewScale: nil)
+    }
+
+    private static func blurredPixels(from image: CGImage, rect: CGRect, radius: CGFloat,
+                                      previewScale: CGFloat?) -> CGImage? {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let clamped = rect.integral.intersection(bounds)
         guard clamped.width >= 2, clamped.height >= 2 else { return nil }
         let blurRadius = max(6, radius)
+        if let previewScale {
+            let scale = min(1, max(0.1, previewScale), 960 / max(clamped.width, clamped.height))
+            if scale < 1 {
+                guard let cropped = image.cropping(to: clamped),
+                      let sized = try? resize(cropped, width: max(2, Int((clamped.width * scale).rounded())),
+                                              height: max(2, Int((clamped.height * scale).rounded())),
+                                              colorSpace: compatibleColorSpace(for: image)) else { return nil }
+                return gaussianBlur(sized, radius: blurRadius * scale)
+            }
+        }
         let cacheKey = "b:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Int(blurRadius.rounded()))"
         if let cached = PixelEffectCache.shared.image(forKey: cacheKey) {
             return cached
         }
-        guard let cropped = image.cropping(to: clamped) else { return nil }
-        let ci = CIImage(cgImage: cropped)
-        guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
-        filter.setValue(ci.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(blurRadius, forKey: kCIInputRadiusKey)
-        guard let output = filter.outputImage?.cropped(to: ci.extent),
-              let rendered = sharedCIContext.createCGImage(output, from: ci.extent) else { return nil }
+        guard let cropped = image.cropping(to: clamped), let rendered = gaussianBlur(cropped, radius: blurRadius) else { return nil }
         PixelEffectCache.shared.store(rendered, forKey: cacheKey)
         return rendered
+    }
+
+    private static func gaussianBlur(_ image: CGImage, radius: CGFloat) -> CGImage? {
+        let ci = CIImage(cgImage: image)
+        guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
+        filter.setValue(ci.clampedToExtent(), forKey: kCIInputImageKey)
+        filter.setValue(radius, forKey: kCIInputRadiusKey)
+        guard let output = filter.outputImage?.cropped(to: ci.extent) else { return nil }
+        return sharedCIContext.createCGImage(output, from: ci.extent)
     }
 
     public static func makeMosaicPixels(from image: CGImage, rect: CGRect, blockSize: CGFloat) -> CGImage? {
