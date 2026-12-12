@@ -126,7 +126,9 @@ extension LibraryStore {
         return asset
     }
 
-    public func fetchAssets(search: String = "", kind: AssetKind? = nil, limit: Int = 200, offset: Int = 0) throws -> [LibraryAsset] {
+    /// The last displayed asset anchors the next page even after a new capture or a deletion.
+    public func fetchAssets(search: String = "", kind: AssetKind? = nil, limit: Int = 200,
+                            offset: Int = 0, after cursor: LibraryAsset? = nil) throws -> [LibraryAsset] {
         try withDatabase { db in
             var clauses = [Self.visibleHistoryClause]
             if kind != nil { clauses.append("kind = ?") }
@@ -134,11 +136,12 @@ extension LibraryStore {
             if !trimmed.isEmpty {
                 clauses.append("(title LIKE ? OR IFNULL(source_app, '') LIKE ? OR IFNULL(ocr_text, '') LIKE ?)")
             }
+            if cursor != nil { clauses.append("(created_at, id) < (?, ?)") }
             let whereSQL = "WHERE " + clauses.joined(separator: " AND ")
             let sql = """
                 SELECT id, kind, title, file_name, width, height, duration_seconds, byte_size, source_app, ocr_text, created_at
                 FROM assets \(whereSQL)
-                ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?;
+                ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?;
             """
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
@@ -155,7 +158,12 @@ extension LibraryStore {
                 bindText(stmt, idx, pattern); idx += 1
                 bindText(stmt, idx, pattern); idx += 1
             }
-            sqlite3_bind_int(stmt, idx, Int32(limit))
+            if let cursor {
+                sqlite3_bind_double(stmt, idx, cursor.createdAt.timeIntervalSince1970)
+                bindText(stmt, idx + 1, cursor.id.uuidString)
+                idx += 2
+            }
+            sqlite3_bind_int64(stmt, idx, Int64(limit))
             sqlite3_bind_int64(stmt, idx + 1, Int64(max(0, offset)))
 
             var results: [LibraryAsset] = []

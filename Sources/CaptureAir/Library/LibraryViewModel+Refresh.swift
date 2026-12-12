@@ -5,8 +5,8 @@ private actor LibraryReader {
     static let shared = LibraryReader()
     static let pageSize = 100
 
-    func history(_ store: LibraryStore, _ query: String, _ kind: AssetKind?, offset: Int) throws -> [LibraryAsset] {
-        try store.fetchAssets(search: query, kind: kind, limit: Self.pageSize + 1, offset: offset)
+    func history(_ store: LibraryStore, _ query: String, _ kind: AssetKind?, after cursor: LibraryAsset?) throws -> [LibraryAsset] {
+        try store.fetchAssets(search: query, kind: kind, limit: Self.pageSize + 1, after: cursor)
     }
 
     func clipboard(_ store: LibraryStore, _ query: String) throws -> [ClipboardEntry] {
@@ -75,14 +75,15 @@ extension LibraryViewModel {
 
     func loadMoreHistory() {
         guard activeTab == .history, hasMoreHistory, !isLoading else { return }
-        refreshRows(offset: assets.count)
+        guard let cursor = assets.last else { return }
+        refreshRows(after: cursor)
     }
 
-    private func refreshRows(debounce: Bool = false, offset: Int = 0) {
+    private func refreshRows(debounce: Bool = false, after cursor: LibraryAsset? = nil) {
         searchTask?.cancel()
         readError = nil
         isLoading = false
-        if offset == 0 { hasMoreHistory = false }
+        if cursor == nil { hasMoreHistory = false }
         let tab = activeTab
         guard tab != .projectKits, tab != .evidence else { return }
         isLoading = true
@@ -95,15 +96,12 @@ extension LibraryViewModel {
                 let reader = LibraryReader.shared
                 switch tab {
                 case .history:
-                    let rows = try await reader.history(store, query, kind, offset: offset)
+                    let rows = try await reader.history(store, query, kind, after: cursor)
                     guard !Task.isCancelled, let self, self.activeTab == tab else { return }
                     self.hasMoreHistory = rows.count > LibraryReader.pageSize
                     let page = rows.prefix(LibraryReader.pageSize)
-                    if offset == 0 { self.assets = Array(page) }
-                    else {
-                        let existing = Set(self.assets.map(\.id))
-                        self.assets.append(contentsOf: page.filter { !existing.contains($0.id) })
-                    }
+                    if cursor == nil { self.assets = Array(page) }
+                    else { self.assets.append(contentsOf: page) }
                 case .clipboard:
                     let rows = try await reader.clipboard(store, query)
                     guard !Task.isCancelled, self?.activeTab == tab else { return }

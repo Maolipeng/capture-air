@@ -76,7 +76,10 @@ public final class LibraryStore: @unchecked Sendable {
                     ocr_text TEXT,
                     created_at REAL NOT NULL
                 );
-                CREATE INDEX IF NOT EXISTS idx_assets_created ON assets(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_assets_page ON assets(created_at DESC, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_assets_kind_page ON assets(kind, created_at DESC, id DESC);
+                DROP INDEX IF EXISTS idx_assets_created;
+                DROP INDEX IF EXISTS idx_assets_kind_created;
                 CREATE TABLE IF NOT EXISTS history_pending_deletions (
                     asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
                     expires_at REAL NOT NULL
@@ -110,7 +113,6 @@ public final class LibraryStore: @unchecked Sendable {
             _ = try? executeLocked("ALTER TABLE assets ADD COLUMN auxiliary_byte_size INTEGER NOT NULL DEFAULT -1;")
             _ = try? executeLocked("ALTER TABLE clipboard_items ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;")
             _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_clipboard_pinned_created ON clipboard_items(is_pinned DESC, created_at DESC);")
-            _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_assets_kind_created ON assets(kind, created_at DESC);")
 
             try executeLocked("""
                 CREATE TABLE IF NOT EXISTS project_kits (
