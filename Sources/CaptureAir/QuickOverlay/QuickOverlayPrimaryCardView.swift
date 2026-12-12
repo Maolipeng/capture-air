@@ -23,6 +23,7 @@ struct QuickOverlayPrimaryCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
     @State private var dragging = false
+    @State private var thumbnailFocused = false
     @State private var showMore = false
     @State private var labelDraft = ""
     @State private var savedPreview: String?
@@ -30,7 +31,7 @@ struct QuickOverlayPrimaryCardView: View {
 
     var body: some View {
         let height: CGFloat = item.kitContext != nil ? QuickOverlayLayout.primaryKitHeight : QuickOverlayLayout.primaryHeight
-        AirFloatingChrome(cornerRadius: 15, padding: 10) {
+        AirFloatingChrome(cornerRadius: 15, padding: 10, readable: true) {
             VStack(spacing: 8) {
                 ZStack(alignment: .topTrailing) {
                     ZStack(alignment: .bottomLeading) {
@@ -40,6 +41,7 @@ struct QuickOverlayPrimaryCardView: View {
                                 dragging = active
                                 onDragChanged(active)
                             },
+                            onFocusChanged: { thumbnailFocused = $0 },
                             onCommand: { command in
                                 switch command {
                                 case .copy: onCopy()
@@ -51,28 +53,32 @@ struct QuickOverlayPrimaryCardView: View {
                         )
                         .frame(height: 116)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay { QuickOverlayThumbnailRim(radius: 9, hovered: hovered, dragging: dragging) }
+                        .overlay { QuickOverlayThumbnailRim(radius: 9, hovered: hovered, dragging: dragging, focused: thumbnailFocused) }
 
-                        if hovered || dragging {
-                            Label(dragging ? L10n.t("拖到目标窗口后松开", "Drop into the target window")
-                                  : L10n.t("拖动截图到其他应用", "Drag to another app"), systemImage: "arrow.up.forward.app")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(Color.black.opacity(0.62), in: Capsule())
-                                .padding(6)
-                                .allowsHitTesting(false)
-                                .transition(.opacity)
+                        Group {
+                            if hovered || dragging {
+                                Label(dragging ? L10n.t("拖到目标窗口后松开", "Drop into the target window")
+                                      : L10n.t("拖动截图到其他应用", "Drag to another app"), systemImage: "arrow.up.forward.app")
+                            } else {
+                                Text(item.subtitle).monospacedDigit()
+                            }
                         }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.black.opacity(0.70), in: Capsule())
+                        .padding(6)
+                        .allowsHitTesting(false)
                     }
 
                     HStack(spacing: 4) {
-                        AirIconButton(icon: "eye", title: L10n.t("预览大图", "Preview Full Image"), size: CGSize(width: 22, height: 22), iconSize: 12, action: onPreview)
+                        AirIconButton(icon: "eye", title: L10n.t("预览大图", "Preview Full Image"), size: CGSize(width: 22, height: 22),
+                                      iconSize: 12, foregroundInk: .white, action: onPreview)
                         Button(action: onTogglePinOpen) {
                             Image(systemName: item.isPinnedOpen ? "lock.circle.fill" : "lock.open.fill")
                                 .font(.system(size: item.isPinnedOpen ? 17 : 12.5))
-                                .foregroundStyle(item.isPinnedOpen ? AirTheme.glacialBlue : .white)
+                                .foregroundStyle(item.isPinnedOpen ? AirTheme.iceAction : .white)
                                 .frame(width: 22, height: 22)
                                 .background(Color.black.opacity(item.isPinnedOpen ? 0.72 : 0.48), in: Circle())
                         }
@@ -88,16 +94,13 @@ struct QuickOverlayPrimaryCardView: View {
                         .buttonStyle(AirPressButtonStyle())
                         .help(L10n.t("关闭", "Close"))
                     }
+                    .padding(3)
+                    .background(.black.opacity(0.74), in: Capsule())
                     .padding(6)
                 }
 
                 HStack(spacing: 4) {
-                    Text(item.subtitle)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .help(item.subtitle)
-                    Spacer()
+                    Spacer(minLength: 0)
                     HStack(spacing: 2) {
                         quickAction("doc.on.doc", L10n.t("复制", "Copy"), shortcut: "⌘C", action: onCopy)
                         quickAction("slider.horizontal.3", L10n.t("编辑", "Edit"), shortcut: "⌘E", action: onEdit)
@@ -222,16 +225,24 @@ struct QuickOverlayThumbnailRim: View {
     let radius: CGFloat
     let hovered: Bool
     let dragging: Bool
+    let focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return shape
             .strokeBorder(
                 LinearGradient(colors: dragging ? [.white.opacity(0.9), AirTheme.glacialBlue, .white.opacity(0.7)]
                                : [Color.primary.opacity(hovered ? 0.3 : 0.14), .clear, Color.primary.opacity(0.16)],
                                startPoint: .topLeading, endPoint: .bottomTrailing),
                 lineWidth: dragging ? 1.75 : 1
             )
+            .overlay {
+                if focused && !dragging {
+                    shape.strokeBorder(.black.opacity(0.84), lineWidth: 4)
+                    shape.strokeBorder(AirTheme.iceAction, lineWidth: 1.8)
+                }
+            }
             .shadow(color: dragging ? AirTheme.glacialBlue.opacity(0.6) : .clear, radius: 3)
             .allowsHitTesting(false)
             .animation(reduceMotion ? nil : AirTheme.gentleEase, value: dragging)

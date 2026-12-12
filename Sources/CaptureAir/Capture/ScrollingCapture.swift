@@ -20,6 +20,8 @@ final class ScrollingCapture {
     private var started = false
     private var cancelled = false
     private var autoScrollTask: Task<Void, Never>?
+    private var stitchingTask: Task<CGImage, Error>?
+    private var stitchID: UUID?
     private var autoScrollInterruptMonitor: Any?
 
     init(
@@ -77,6 +79,7 @@ final class ScrollingCapture {
             state: state, size: placement.controls.size,
             finish: onFinish,
             cancel: onCancel,
+            cancelStitch: { [weak self] in self?.cancelStitch() },
             undo: { [weak self, weak collector] in
                 self?.stopAutoScroll(notice: nil)
                 collector?.undo()
@@ -324,29 +327,57 @@ final class ScrollingCapture {
         guard !cancelled, !state.isFinishing else { throw CancellationError() }
         stopAutoScroll(notice: nil)
         state.isFinishing = true
-        do {
-            // Give the last animation and current screen stream time to deliver
-            // a frame, then drain it on the same queue as alignment and rendering.
+        let id = UUID()
+        stitchID = id
+        let allowPartial = state.finishAcceptedOnly
+        let task = Task { [weak self, collector] in
+            // Let the last screen frame settle before joining the captured segments.
             try await Task.sleep(for: .milliseconds(350))
-            guard !cancelled else { throw CancellationError() }
-            let image = try await collector.image(allowPartial: state.finishAcceptedOnly)
+            return try await collector.image(allowPartial: allowPartial) { [weak self] fraction in
+                Task { @MainActor in
+                    guard let self, self.stitchID == id, !self.state.isCancellingStitch else { return }
+                    self.state.stitchingProgress = max(self.state.stitchingProgress ?? 0, fraction)
+                }
+            }
+        }
+        stitchingTask = task
+        defer {
+            state.isFinishing = false
+            state.isCancellingStitch = false
+            state.stitchingProgress = nil
+            stitchID = nil
+            stitchingTask = nil
+        }
+        do {
+            let image = try await task.value
+            guard !cancelled, !state.isCancellingStitch else { throw CancellationError() }
             cancel()
             return image
+        } catch is CancellationError {
+            state.canRetryStitch = true
+            state.autoScrollNotice = L10n.t("已取消拼接，采集段已保留。", "Stitch cancelled. Captured segments kept.")
+            throw CancellationError()
         } catch ScrollFrameCollector.FinishError.tailNotCaptured {
-            state.isFinishing = false
             state.finishAcceptedOnly = true
             state.autoScrollNotice = L10n.t("尾段未能拼接。可回滚重试，或仅完成已拼接部分。", "The tail couldn't be stitched. Scroll back to retry, or finish the captured portion.")
             throw ScrollFrameCollector.FinishError.tailNotCaptured
         } catch {
-            state.isFinishing = false
+            state.canRetryStitch = true
             state.progress.status = L10n.t("暂时无法合成，可重试或撤回最近一段。", "Unable to stitch right now. Retry or undo the last segment.")
             throw error
         }
     }
 
+    private func cancelStitch() {
+        guard state.isFinishing else { return }
+        state.isCancellingStitch = true
+        stitchingTask?.cancel()
+    }
+
     func cancel() {
         guard !cancelled else { return }
         cancelled = true
+        stitchingTask?.cancel()
         stopAutoScroll(notice: nil)
         border.orderOut(nil)
         controls.orderOut(nil)

@@ -16,7 +16,8 @@ final class GIFStudioModel {
     var maxLongEdge: Int = 960
     var loopForever = true
     var statusMessage: String?
-    var isExporting = false
+    let exportJob = ExportJob()
+    var isExporting: Bool { exportJob.isRunning }
 
     private(set) var currentPreviewFrame: CGImage?
 
@@ -51,65 +52,55 @@ final class GIFStudioModel {
 
     func copyGIFToClipboard() {
         let slice = selectedFrames
-        guard !slice.isEmpty else { return }
-        isExporting = true
-        statusMessage = L10n.t("正在编码 GIF 以便复制…", "Encoding GIF for clipboard…")
-        let maxEdge = maxLongEdge
-        let loop = loopForever ? 0 : 1
-        let fileName = ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}")) + ".gif"
-        let tempURL = FileManager.default.temporaryDirectory.appending(path: "\(UUID())-\(fileName)")
-        Task.detached(priority: .userInitiated) {
-            do {
-                try MediaExporter.exportGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loop, to: tempURL)
-                let data = try Data(contentsOf: tempURL, options: .mappedIfSafe)
-                let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
-                await MainActor.run {
-                    let pb = NSPasteboard.general
-                    pb.clearContents()
-                    pb.writeObjects([tempURL as NSURL])
-                    pb.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier))
-                    pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
-                    self.isExporting = false
-                    self.statusMessage = L10n.t("已复制 GIF（\(sizeStr)），可直接 ⌘V 发送", "Copied GIF (\(sizeStr)). Paste with ⌘V.")
-                }
-            } catch {
-                try? FileManager.default.removeItem(at: tempURL)
-                await MainActor.run {
-                    self.isExporting = false
-                    self.statusMessage = L10n.t("复制失败：\(error.localizedDescription)", "Copy failed: \(error.localizedDescription)")
-                }
-            }
-        }
+        guard !slice.isEmpty, !isExporting else { return }
+        let destination = FileManager.default.temporaryDirectory.appending(path: "\(UUID())-\(exportFilename)")
+        runExport(slice, to: destination, copy: true)
     }
 
     func exportGIF() {
         let slice = selectedFrames
-        guard !slice.isEmpty else { return }
+        guard !slice.isEmpty, !isExporting else { return }
         let panel = NSSavePanel()
         panel.title = L10n.t("导出 GIF 动图", "Export GIF Animation")
         panel.allowedContentTypes = [.gif]
-        panel.nameFieldStringValue = ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}")) + ".gif"
+        panel.nameFieldStringValue = exportFilename
         AirTheme.presentDialog(panel) { [weak self] res in
-            guard let self, res == .OK, let url = panel.url else { return }
-            self.isExporting = true
-            self.statusMessage = L10n.t("正在用 ImageIO 编码 GIF…", "Encoding GIF via ImageIO…")
-            let maxEdge = self.maxLongEdge
-            let loop = self.loopForever ? 0 : 1
-            Task.detached(priority: .userInitiated) {
-                do {
-                    try MediaExporter.exportGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loop, to: url)
-                    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                    let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
-                    await MainActor.run {
-                        self.isExporting = false
-                        self.statusMessage = L10n.t("已导出 \(url.lastPathComponent)（\(sizeStr)）", "Exported \(url.lastPathComponent) (\(sizeStr))")
-                    }
-                } catch {
-                    await MainActor.run {
-                        self.isExporting = false
-                        self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
-                    }
+            guard let self, res == .OK, let url = panel.url, !self.isExporting else { return }
+            self.runExport(slice, to: url, copy: false)
+        }
+    }
+
+    private var exportFilename: String {
+        ImageDocument.formatFilename(template: L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}")) + ".gif"
+    }
+
+    private func runExport(_ slice: [GIFFrameArchive.Frame], to destination: URL, copy: Bool) {
+        let maxEdge = maxLongEdge
+        let loopCount = loopForever ? 0 : 1
+        statusMessage = nil
+        exportJob.start(copy ? L10n.t("复制 GIF", "Copy GIF") : L10n.t("导出 GIF", "Export GIF")) { [weak self] report in
+            do {
+                let data = try await ExportJob.work {
+                    try MediaExporter.exportGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loopCount,
+                                                to: destination, progress: report)
+                    return copy ? try Data(contentsOf: destination, options: .mappedIfSafe) : nil
                 }
+                let size = data?.count ?? (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                let sizeLabel = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+                if let data {
+                    try Task.checkCancellation()
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.writeObjects([destination as NSURL])
+                    pb.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier))
+                    pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                    self?.statusMessage = L10n.t("已复制 GIF（\(sizeLabel)），可用 ⌘V 粘贴", "Copied GIF (\(sizeLabel)). Paste with ⌘V.")
+                } else {
+                    self?.statusMessage = L10n.t("已导出 \(destination.lastPathComponent)（\(sizeLabel)）", "Exported \(destination.lastPathComponent) (\(sizeLabel))")
+                }
+            } catch {
+                if copy { try? FileManager.default.removeItem(at: destination) }
+                throw error
             }
         }
     }

@@ -12,26 +12,29 @@ struct QuickOverlayCompactCardView: View {
 
     @State private var hovered = false
     @State private var dragging = false
+    @State private var thumbnailFocused = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        AirFloatingChrome(cornerRadius: 13, padding: 8) {
+        AirFloatingChrome(cornerRadius: 13, padding: 8, readable: true) {
             HStack(spacing: 10) {
                 DraggableThumbnailView(image: item.image, dragFile: item.dragFile, onPreview: onPreview,
                                        onDragDelivered: onDragDelivered, onDragChanged: { active in
                     dragging = active
                     onDragChanged(active)
-                })
+                }, onFocusChanged: { thumbnailFocused = $0 })
                     .frame(width: 82, height: 58)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay { QuickOverlayThumbnailRim(radius: 7, hovered: hovered, dragging: dragging) }
+                    .overlay { QuickOverlayThumbnailRim(radius: 7, hovered: hovered, dragging: dragging, focused: thumbnailFocused) }
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(item.subtitle)
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                        .minimumScaleFactor(0.8)
                         .lineLimit(1)
-                    Text(L10n.t("\(item.image.width) × \(item.image.height) · 可拖出", "\(item.image.width) × \(item.image.height) · Drag"))
-                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    Text(L10n.t("可拖出", "Drag to share"))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.82))
                         .lineLimit(1)
                 }
 

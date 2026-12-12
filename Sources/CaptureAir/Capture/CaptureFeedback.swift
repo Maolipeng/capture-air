@@ -11,6 +11,8 @@ final class CaptureFeedback {
     @ObservationIgnored private var countdownPanel: NSPanel?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var toastPanel: NSPanel?
+    @ObservationIgnored private var receiptPanel: NSPanel?
+    @ObservationIgnored private var receiptDismissTask: Task<Void, Never>?
 
     func startCountdown(seconds: Int, onElapsed: @escaping @MainActor () -> Void) {
         cancelCountdown()
@@ -86,7 +88,7 @@ final class CaptureFeedback {
         let screen = NSScreen.captureMouseScreen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         let view = NSHostingView(rootView:
-            AirFloatingChrome(cornerRadius: 22, padding: 9) {
+            AirFloatingChrome(cornerRadius: 22, padding: 9, readable: true) {
                 HStack(spacing: 7) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(AirTheme.glacialBlue)
@@ -130,6 +132,43 @@ final class CaptureFeedback {
             guard let self, !Task.isCancelled else { return }
             self.toastPanel?.orderOut(nil)
         }
+    }
+
+    func showCaptureReceipt(_ receipt: CaptureDeliveryReceipt) {
+        receiptDismissTask?.cancel()
+        let visible = (NSScreen.captureMouseScreen ?? NSScreen.main)?.visibleFrame
+            ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let host = NSHostingView(rootView: CaptureDeliveryReceiptView(receipt: receipt) { [weak self] in
+            self?.dismissReceipt()
+        })
+        let size = host.fittingSize
+        let rect = CGRect(x: visible.midX - size.width / 2, y: visible.minY + 68, width: size.width, height: size.height)
+        let panel = receiptPanel ?? {
+            let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.backgroundColor = .clear
+            panel.isOpaque = false
+            panel.hasShadow = true
+            panel.hidesOnDeactivate = false
+            panel.level = AirTheme.WindowPriority.hud
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            receiptPanel = panel
+            return panel
+        }()
+        panel.setFrame(rect, display: true)
+        panel.contentView = host
+        panel.orderFrontRegardless()
+        if !receipt.hasWarning {
+            receiptDismissTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                self?.dismissReceipt()
+            }
+        }
+    }
+
+    private func dismissReceipt() {
+        receiptPanel?.orderOut(nil)
+        receiptPanel?.contentView = nil
     }
 
     static func showAlert(_ title: String, _ message: String) {

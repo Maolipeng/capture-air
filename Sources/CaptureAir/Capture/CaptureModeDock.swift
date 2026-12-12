@@ -220,6 +220,7 @@ struct CaptureModeDock: View {
                 }
             }
             .background(alignment: .topLeading) { glassSelectionLens }
+            .background(.black.opacity(0.56), in: Capsule())
             .contentShape(Rectangle())
             .coordinateSpace(name: tabCoordinateSpace)
             .highPriorityGesture(
@@ -324,7 +325,7 @@ struct CaptureModeDock: View {
                 }
             }
             .foregroundStyle(usesGlass
-                ? Color.white.opacity(isActive || isHovered ? 1 : 0.88)
+                ? Color.white.opacity(isActive || isHovered ? 1 : 0.96)
                 : (isActive ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme)))
             .padding(.horizontal, usesGlass ? 12 : 13)
             .frame(height: 36)

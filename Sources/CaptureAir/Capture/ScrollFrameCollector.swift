@@ -239,22 +239,25 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         case tailNotCaptured
     }
 
-    func image(allowPartial: Bool) async throws -> CGImage {
-        try await withCheckedThrowingContinuation { continuation in
-            queue.async { [self] in
-                settle?.cancel()
-                commitStableFrame()
-                if !allowPartial, !entries.isEmpty,
-                   atLimit || [.overlapLost, .storageFailure, .limit, .interrupted].contains(phase) {
-                    continuation.resume(throwing: FinishError.tailNotCaptured)
-                    return
+    func image(allowPartial: Bool, progress: @escaping @Sendable (Double) -> Void) async throws -> CGImage {
+        let token = ScrollStitchCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.async { [self] in
+                    continuation.resume(with: Result {
+                        try token.check()
+                        settle?.cancel()
+                        commitStableFrame()
+                        if !allowPartial, !entries.isEmpty,
+                           atLimit || [.overlapLost, .storageFailure, .limit, .interrupted].contains(phase) {
+                            throw FinishError.tailNotCaptured
+                        }
+                        return try render(cancellation: token, progress: progress)
+                    })
                 }
-                continuation.resume(with: Result {
-                    let output = try render()
-                    accepting = false
-                    return output
-                })
             }
+        } onCancel: {
+            token.cancel()
         }
     }
 
@@ -534,9 +537,10 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                                  startRow: startRow, endRow: endRow)
     }
 
-    private func render() throws -> CGImage {
+    private func render(cancellation: ScrollStitchCancellation, progress: @Sendable (Double) -> Void) throws -> CGImage {
         guard let first = entries.first, let last = entries.last else { throw Rejected.noFrame }
         guard let firstImage = Self.load(first.file) else { throw Rejected.storage }
+        try cancellation.check()
         if entries.count == 1 { return firstImage }
         let width = firstImage.width
         let height = last.offset + last.signature.rows - first.offset
@@ -546,6 +550,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
 
         for (index, entry) in entries.enumerated() {
+            try cancellation.check()
             try autoreleasepool {
                 let end = endRow(at: index)
                 let length = end - entry.seam
@@ -556,7 +561,9 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                 }
                 output.draw(slice, in: CGRect(x: 0, y: height - (entry.offset - first.offset) - end, width: width, height: length))
             }
+            progress(Double(index + 1) / Double(entries.count))
         }
+        try cancellation.check()
         guard let image = output.makeImage() else { throw CaptureError.unableToRender }
         return image
     }
@@ -594,5 +601,18 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             texture.append(brightest - darkest)
         }
         return ScrollSignature(rows: rows, columns: columns, samples: samples, texture: texture)
+    }
+}
+
+private final class ScrollStitchCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    func cancel() {
+        lock.withLock { cancelled = true }
+    }
+
+    func check() throws {
+        if lock.withLock({ cancelled }) { throw CancellationError() }
     }
 }

@@ -206,11 +206,13 @@ struct ImageEditorToolbarView: View {
                 }
                 .buttonStyle(AirPressButtonStyle())
                 .keyboardShortcut("s", modifiers: .command)
+                .disabled(model.exportJob.isRunning)
 
                 AirPrimaryCTA(title: L10n.t("复制图片", "Copy"), icon: "doc.on.doc", height: 28, compact: true) {
                     model.copyOutput()
                 }
                 .keyboardShortcut("c", modifiers: .command)
+                .disabled(model.exportJob.isRunning)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)

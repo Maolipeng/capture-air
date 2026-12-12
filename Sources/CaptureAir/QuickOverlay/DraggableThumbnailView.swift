@@ -33,11 +33,13 @@ struct DraggableThumbnailView: NSViewRepresentable {
     let onPreview: () -> Void
     let onDragDelivered: () -> Void
     var onDragChanged: (Bool) -> Void = { _ in }
+    var onFocusChanged: (Bool) -> Void = { _ in }
     var onCommand: ((QuickOverlayKeyCommand) -> Void)?
 
     func makeNSView(context: Context) -> DraggableImageNSView {
         let view = DraggableImageNSView(image: image, dragFile: dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
         view.onDragChanged = onDragChanged
+        view.onFocusChanged = onFocusChanged
         view.onCommand = onCommand
         return view
     }
@@ -45,6 +47,7 @@ struct DraggableThumbnailView: NSViewRepresentable {
     func updateNSView(_ nsView: DraggableImageNSView, context: Context) {
         nsView.update(image: image, dragFile: dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
         nsView.onDragChanged = onDragChanged
+        nsView.onFocusChanged = onFocusChanged
         nsView.onCommand = onCommand
     }
 }
@@ -56,6 +59,7 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
     private var onPreview: () -> Void
     private var onDragDelivered: () -> Void
     var onDragChanged: (Bool) -> Void = { _ in }
+    var onFocusChanged: (Bool) -> Void = { _ in }
     var onCommand: ((QuickOverlayKeyCommand) -> Void)? {
         didSet {
             toolTip = onCommand == nil
@@ -80,6 +84,18 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        onFocusChanged(true)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        onFocusChanged(false)
+        return true
+    }
 
     func update(image: CGImage, dragFile: QuickOverlayDragFile, onPreview: @escaping () -> Void, onDragDelivered: @escaping () -> Void) {
         self.cgImage = image

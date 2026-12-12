@@ -26,12 +26,18 @@ extension MediaExporter {
     }
 
     public static func exportGIF(
-        frames: [GIFFrameArchive.Frame], maxLongEdge: Int, loopCount: Int, to url: URL
+        frames: [GIFFrameArchive.Frame], maxLongEdge: Int, loopCount: Int, to url: URL,
+        progress: @Sendable (MediaExportProgress) -> Void = { _ in }
     ) throws {
         guard !frames.isEmpty else { throw MediaExportError.emptyInput }
         let fm = FileManager.default
-        let staged = url.deletingLastPathComponent().appending(path: ".capture-air-\(UUID()).gif")
-        defer { try? fm.removeItem(at: staged) }
+        try Task.checkCancellation()
+        // ImageIO creates its own temporary sibling while a URL destination is open.
+        let stageDirectory = url.deletingLastPathComponent()
+            .appending(path: ".capture-air-\(UUID())", directoryHint: .isDirectory)
+        try fm.createDirectory(at: stageDirectory, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: stageDirectory) }
+        let staged = stageDirectory.appending(path: "output.gif")
         guard let destination = CGImageDestinationCreateWithURL(
             staged as CFURL, UTType.gif.identifier as CFString, frames.count, nil
         ) else {
@@ -40,18 +46,15 @@ extension MediaExporter {
         try writeGIFFrames(
             to: destination, count: frames.count, timestamp: { frames[$0].timestamp },
             image: { frames[$0].loadImage() }, maxLongEdge: maxLongEdge,
-            loopCount: loopCount, defaultFrameDelay: 0.1
+            loopCount: loopCount, defaultFrameDelay: 0.1, progress: progress
         )
-        if fm.fileExists(atPath: url.path) {
-            _ = try fm.replaceItemAt(url, withItemAt: staged)
-        } else {
-            try fm.moveItem(at: staged, to: url)
-        }
+        try MediaExportFile.publish(staged, to: url)
     }
 
     private static func writeGIFFrames(
         to dest: CGImageDestination, count: Int, timestamp: (Int) -> Double,
-        image: (Int) -> CGImage?, maxLongEdge: Int, loopCount: Int, defaultFrameDelay: Double
+        image: (Int) -> CGImage?, maxLongEdge: Int, loopCount: Int, defaultFrameDelay: Double,
+        progress: @Sendable (MediaExportProgress) -> Void = { _ in }
     ) throws {
         let fileProps: [CFString: Any] = [
             kCGImagePropertyGIFDictionary: [
@@ -61,6 +64,7 @@ extension MediaExporter {
         CGImageDestinationSetProperties(dest, fileProps as CFDictionary)
 
         for index in 0..<count {
+            try Task.checkCancellation()
             try autoreleasepool {
                 guard let frame = image(index) else { throw MediaExportError.frameExtractionFailed }
                 let delay = index + 1 < count
@@ -75,8 +79,11 @@ extension MediaExporter {
                 ]
                 CGImageDestinationAddImage(dest, scaled, frameProps as CFDictionary)
             }
+            progress(.processing(fraction: Double(index + 1) / Double(count)))
         }
 
+        try Task.checkCancellation()
+        progress(.finalizing)
         guard CGImageDestinationFinalize(dest) else {
             throw MediaExportError.exportFailed(L10n.t("GIF 封装失败", "Failed to finalize GIF"))
         }

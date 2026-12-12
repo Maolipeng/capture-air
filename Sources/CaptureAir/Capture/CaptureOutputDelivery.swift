@@ -35,10 +35,9 @@ final class CaptureOutputDelivery {
         self.superActions = superActions
         self.feedback = feedback
         self.quickOverlay = QuickOverlayController(preferences: preferences, feedback: feedback)
-        self.editor.onPresentQuickOverlay = { [weak self] image, document, savedURL, asset, kitItem, subtitle in
+        self.editor.onPresentQuickOverlay = { [weak self] image, document, savedURL, asset, kitItem, _ in
             self?.presentEditorQuickOverlay(
-                image: image, document: document, savedURL: savedURL,
-                asset: asset, kitItem: kitItem, subtitle: subtitle
+                image: image, document: document, savedURL: savedURL, asset: asset, kitItem: kitItem
             )
         }
     }
@@ -56,28 +55,14 @@ final class CaptureOutputDelivery {
                 try pasteboard.copyPNGToClipboard(png)
                 finish(true)
                 completeScreenshot(
-                    rendered, png: png, document: document, alsoSave: preferences.copyAlsoSaves,
-                    subtitle: L10n.t("已复制", "Copied")
+                    rendered, png: png, document: document, copied: true, alsoSave: preferences.copyAlsoSaves
                 )
 
             case .quickSave:
                 let rendered = try document.renderComposite(scale: preferences.saveScale)
                 let png = try ImageDocument.pngData(rendered)
-                let format = preferences.saveFormat
-                let encoded = format == .png ? png : try ImageDocument.encode(rendered, format: format)
-                if let url = try? ScreenshotOutput.save(
-                    encoded, in: preferences.quickSaveDirectoryURL,
-                    baseName: ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: document.sourceAppName),
-                    extension: format.fileExtension
-                ) {
-                    finish(true)
-                    completeScreenshot(
-                        rendered, png: png, document: document, savedURL: url,
-                        subtitle: L10n.t("已保存", "Saved")
-                    )
-                } else {
-                    entry.canvas.show(L10n.t("无法写入预设目录，请改用另存为。", "Couldn't write to the default folder. Use Save As instead."))
-                }
+                finish(true)
+                completeScreenshot(rendered, png: png, document: document, alsoSave: true)
 
             case .saveAs:
                 let rendered = try document.renderComposite(scale: preferences.saveScale)
@@ -158,41 +143,74 @@ final class CaptureOutputDelivery {
     }
 
     private func completeScreenshot(
-        _ image: CGImage, png: Data, document: ImageDocument?, savedURL: URL? = nil,
-        alsoSave: Bool = false, subtitle: String? = nil
+        _ image: CGImage, png: Data, document: ImageDocument?, copied: Bool = false, savedURL: URL? = nil,
+        alsoSave: Bool = false, allowQuickOverlay: Bool = true
     ) {
-        if subtitle != nil, preferences.captureShutterSound { Self.playShutter() }
-        let store = archive.libraryStore
+        if allowQuickOverlay, preferences.captureShutterSound { Self.playShutter() }
         let kit = archive.activeKit
         let shouldArchive = preferences.historyEnabled || kit != nil
-        let showOverlay = preferences.quickOverlayEnabled && subtitle != nil
+        let showOverlay = preferences.quickOverlayEnabled && allowQuickOverlay
         let directory = alsoSave ? preferences.quickSaveDirectoryURL : nil
-        let appName = document?.sourceAppName
-        let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: appName)
-
-        guard shouldArchive || showOverlay || directory != nil else {
-            if let subtitle { feedback.showToast("\(subtitle)（\(image.width) × \(image.height) px）") }
-            return
-        }
+        let title = ImageDocument.formatFilename(template: preferences.filenameTemplate, appName: document?.sourceAppName)
+        let format = preferences.saveFormat
 
         screenshotOutput.deliver(
-            image, png: png, document: document, title: title, store: store, kitID: kit?.id,
+            image, png: png, document: document, title: title, store: archive.libraryStore, kitID: kit?.id,
             shouldArchive: shouldArchive, savedURL: savedURL, saveDirectory: directory,
-            saveFormat: preferences.saveFormat, needsDragFile: showOverlay
+            saveFormat: format, needsDragFile: showOverlay
         ) { [weak self] result in
             guard let self else { return }
             if result.archive != nil {
                 self.archive.didArchive(in: kit)
             }
-            if showOverlay, let subtitle, let dragFile = result.dragFile, let document {
+            let dimensions = "\(image.width) × \(image.height) px"
+            if showOverlay, let dragFile = result.dragFile, let document {
                 self.presentQuickOverlayIfEnabled(
                     image: image, document: document, dragFile: dragFile,
-                    asset: result.archive?.asset, kit: kit, kitItem: result.archive?.kitItem, subtitle: subtitle
+                    asset: result.archive?.asset, kit: kit, kitItem: result.archive?.kitItem,
+                    subtitle: dimensions, savedURL: result.savedURL
                 )
-            } else if let subtitle, result.warning == nil {
-                self.feedback.showToast("\(subtitle)（\(image.width) × \(image.height) px）")
             }
-            if let warning = result.warning { self.feedback.showToast(warning) }
+            self.showReceipt(image, png: png, copied: copied, archived: result.archive != nil,
+                             savedURL: result.savedURL, saveError: result.saveError, archiveError: result.archiveError,
+                             warning: result.archive?.warning, format: format, filename: title)
+        }
+    }
+
+    private func showReceipt(
+        _ image: CGImage, png: Data? = nil, copied: Bool = false, archived: Bool = false,
+        savedURL: URL? = nil, saveError: String? = nil, archiveError: String? = nil, warning: String? = nil,
+        format: ExportFormat = .png, filename: String = ""
+    ) {
+        let retry: (@MainActor (URL?) async throws -> URL)?
+        if saveError != nil {
+            retry = { [weak self] chosenURL in
+                guard let self else { throw CancellationError() }
+                let folder = self.preferences.quickSaveDirectoryURL
+                return try await Self.saveScreenshot(image, png: png, format: format, filename: filename,
+                                                     folder: folder, chosenURL: chosenURL)
+            }
+        } else {
+            retry = nil
+        }
+        let receipt = CaptureDeliveryReceipt(
+            dimensions: "\(image.width) × \(image.height) px", copied: copied, archived: archived,
+            savedURL: savedURL, saveError: saveError, archiveError: archiveError, warning: warning,
+            format: format, filename: filename, retry: retry
+        )
+        feedback.showCaptureReceipt(receipt)
+    }
+
+    private static func saveScreenshot(
+        _ image: CGImage, png: Data? = nil, format: ExportFormat, filename: String, folder: URL, chosenURL: URL? = nil
+    ) async throws -> URL {
+        try await ExportJob.work {
+            let bytes = try (format == .png ? png : nil) ?? ImageDocument.encode(image, format: format)
+            if let chosenURL {
+                try MediaExportFile.write(bytes, to: chosenURL)
+                return chosenURL
+            }
+            return try ScreenshotOutput.save(bytes, in: folder, baseName: filename, extension: format.fileExtension)
         }
     }
 
@@ -211,8 +229,7 @@ final class CaptureOutputDelivery {
         document: ImageDocument,
         savedURL: URL?,
         asset: LibraryAsset?,
-        kitItem: ProjectKitItem?,
-        subtitle: String
+        kitItem: ProjectKitItem?
     ) {
         let dragFile: QuickOverlayDragFile? = {
             guard preferences.quickOverlayEnabled else { return nil }
@@ -229,19 +246,12 @@ final class CaptureOutputDelivery {
             else { return nil }
             return QuickOverlayDragFile(url: url, ownsFile: true)
         }()
-        if let savedURL {
-            feedback.showToast(L10n.t("已保存 · \(savedURL.lastPathComponent)", "Saved · \(savedURL.lastPathComponent)"),
-                               revealURL: savedURL)
-        }
-        guard let dragFile else {
-            if savedURL != nil { return }
-            feedback.showToast(L10n.t("\(subtitle)（\(image.width) × \(image.height) px）", "\(subtitle) (\(image.width) × \(image.height) px)"))
-            return
-        }
+        showReceipt(image, copied: savedURL == nil, archived: asset != nil, savedURL: savedURL)
+        guard let dragFile else { return }
         presentQuickOverlayIfEnabled(
             image: image, document: document, dragFile: dragFile,
             asset: asset, kit: archive.activeKit, kitItem: kitItem,
-            subtitle: subtitle
+            subtitle: "\(image.width) × \(image.height) px", savedURL: savedURL
         )
     }
 
@@ -252,12 +262,10 @@ final class CaptureOutputDelivery {
         asset: LibraryAsset?,
         kit: ProjectKit?,
         kitItem: ProjectKitItem? = nil,
-        subtitle: String
+        subtitle: String,
+        savedURL: URL?
     ) {
-        guard preferences.quickOverlayEnabled else {
-            feedback.showToast(L10n.t("\(subtitle)（\(image.width) × \(image.height) px）", "\(subtitle) (\(image.width) × \(image.height) px)"))
-            return
-        }
+        guard preferences.quickOverlayEnabled else { return }
         let kitContext: QuickOverlayKitContext? = {
             guard let kit, let kitItem, let store = archive.libraryStore else { return nil }
             let position = max(1, kitItem.sortOrder)
@@ -277,7 +285,7 @@ final class CaptureOutputDelivery {
         quickOverlay.present(
             image: image,
             dragFile: dragFile,
-            subtitle: L10n.t("\(subtitle) · 拖动可发送", "\(subtitle) · Drag to share"),
+            subtitle: subtitle,
             kitContext: kitContext,
             onEdit: { [weak self] in self?.editor.openEditor(document: document, sourceAssetID: asset?.id) },
             onPin: { [weak self] in self?.pins.addPin(image: image, scale: document.sourceScale, near: NSEvent.mouseLocation) },
@@ -297,22 +305,23 @@ final class CaptureOutputDelivery {
             onCopy: { [weak self] in
                 guard let self else { return }
                 if let png = try? ImageDocument.pngData(image), (try? self.pasteboard.copyPNGToClipboard(png)) != nil {
-                    self.feedback.showToast(L10n.t("已复制", "Copied"))
+                    self.showReceipt(image, copied: true, archived: asset != nil, savedURL: savedURL)
                 }
             },
             onSave: { [weak self] in
                 guard let self else { return }
                 let format = self.preferences.saveFormat
-                guard let data = try? ImageDocument.encode(image, format: format),
-                      let url = try? ScreenshotOutput.save(
-                        data, in: self.preferences.quickSaveDirectoryURL,
-                        baseName: ImageDocument.formatFilename(template: self.preferences.filenameTemplate, appName: document.sourceAppName),
-                        extension: format.fileExtension
-                      ) else {
-                    self.feedback.showToast(L10n.t("保存失败", "Save failed"))
-                    return
+                let title = ImageDocument.formatFilename(template: self.preferences.filenameTemplate, appName: document.sourceAppName)
+                let folder = self.preferences.quickSaveDirectoryURL
+                Task { [weak self] in
+                    do {
+                        let url = try await Self.saveScreenshot(image, format: format, filename: title, folder: folder)
+                        self?.showReceipt(image, archived: asset != nil, savedURL: url)
+                    } catch {
+                        self?.showReceipt(image, archived: asset != nil, saveError: error.localizedDescription,
+                                          format: format, filename: title)
+                    }
                 }
-                self.feedback.showToast(L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)"))
             },
             onOCR: { [weak self] in
                 self?.ocrPanel.presentForImage(image) { text in
@@ -365,8 +374,7 @@ final class CaptureOutputDelivery {
                     try data.write(to: url, options: .atomic)
                     session.savePanel = nil
                     finish(true)
-                    self.completeScreenshot(image, png: png, document: document, savedURL: url)
-                    self.feedback.showToast(L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)"))
+                    self.completeScreenshot(image, png: png, document: document, savedURL: url, allowQuickOverlay: false)
                     return
                 } catch {
                     entry.canvas.show(L10n.t("保存失败。\(error.localizedDescription)", "Save failed. \(error.localizedDescription)"))

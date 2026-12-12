@@ -104,6 +104,7 @@ final class CaptureEditorDelivery {
                 self.onArchiveEvidenceImage?(image, title, source, appName, capturedAt)
             },
             exportFilenameTemplate: { [preferences] in preferences.filenameTemplate },
+            quickSaveDirectory: { [preferences] in preferences.quickSaveDirectoryURL },
             onDidExportImage: { [weak self] img, action, snapshot in
                 guard let self else { return }
                 let persisted = persistEditedOutput(img, snapshot)

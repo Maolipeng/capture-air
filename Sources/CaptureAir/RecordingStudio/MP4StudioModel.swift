@@ -38,7 +38,9 @@ final class MP4StudioModel {
     var unavailableStepImages: Set<UUID> { stepPreviews.unavailable }
     var guideTitle: String = L10n.t("操作步骤说明", "Step-by-Step Guide")
     var statusMessage: String?
-    var isWorking = false
+    let exportJob = ExportJob()
+    private var isMakingGuide = false
+    var isWorking: Bool { exportJob.isRunning || isMakingGuide }
     enum Tab: CaseIterable, Identifiable {
         case preview, stepGuide
 
@@ -271,60 +273,47 @@ final class MP4StudioModel {
     func requestStepPreview(for marker: StepMarker) { stepPreviews.request(for: marker) }
 
     func copyMP4ToClipboard() {
-        isWorking = true
-        let opts = currentRenderOptions
-        statusMessage = opts.needsVideoReencode
-            ? L10n.t("正在 GPU 合成美化/运镜视频…", "Rendering beautified/zoomed video on GPU…")
-            : L10n.t("正在准备复制视频…", "Preparing video for clipboard…")
-        let output = MP4StudioExport(sourceURL: sourceURL, duration: duration, options: opts)
-        let fileName = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Recording-{date}-{time}"), appName: sourceAppName) + ".mp4"
-        let targetURL = FileManager.default.temporaryDirectory.appending(path: fileName)
-        Task {
-            do {
-                let readyURL = try await output.write(to: targetURL)
-                await MainActor.run {
-                    let pb = NSPasteboard.general
-                    pb.clearContents()
-                    pb.writeObjects([readyURL as NSURL])
-                    pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
-                    self.isWorking = false
-                    self.statusMessage = L10n.t("已复制视频，可直接 ⌘V 发送到微信 / 飞书 / Slack", "Video copied. Paste with ⌘V in Slack, WeChat, or Lark.")
-                }
-            } catch {
-                await MainActor.run {
-                    self.isWorking = false
-                    self.statusMessage = L10n.t("复制失败：\(error.localizedDescription)", "Copy failed: \(error.localizedDescription)")
-                }
-            }
-        }
+        guard !isWorking else { return }
+        let folder = FileManager.default.temporaryDirectory
+        runExport(to: folder.appending(path: "\(UUID())-\(exportFilename)"), copy: true)
     }
 
     func exportMP4() {
+        guard !isWorking else { return }
         let panel = NSSavePanel()
         panel.title = L10n.t("导出 MP4 录屏", "Export MP4 Recording")
         panel.allowedContentTypes = [.mpeg4Movie]
-        panel.nameFieldStringValue = ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Recording-{date}-{time}"), appName: sourceAppName) + ".mp4"
+        panel.nameFieldStringValue = exportFilename
         AirTheme.presentDialog(panel) { [weak self] res in
-            guard let self, res == .OK, let dest = panel.url else { return }
-            let opts = self.currentRenderOptions
-            self.isWorking = true
-            self.statusMessage = opts.needsVideoReencode
-                ? L10n.t("正在 GPU 硬件合成演示视频…", "Rendering demo video on GPU…")
-                : L10n.t("正在无损裁剪导出 MP4…", "Exporting lossless trimmed MP4…")
-            let output = MP4StudioExport(sourceURL: self.sourceURL, duration: self.duration, options: opts)
-            Task {
-                do {
-                    _ = try await output.write(to: dest)
-                    await MainActor.run {
-                        self.isWorking = false
-                        self.statusMessage = L10n.t("已导出：\(dest.lastPathComponent)", "Exported: \(dest.lastPathComponent)")
-                    }
-                } catch {
-                    await MainActor.run {
-                        self.isWorking = false
-                        self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
-                    }
+            guard let self, res == .OK, let dest = panel.url, !self.isWorking else { return }
+            self.runExport(to: dest, copy: false)
+        }
+    }
+
+    private var exportFilename: String {
+        ImageDocument.formatFilename(template: L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Recording-{date}-{time}"),
+                                     appName: sourceAppName) + ".mp4"
+    }
+
+    private func runExport(to destination: URL, copy: Bool) {
+        let output = MP4StudioExport(sourceURL: sourceURL, duration: duration, options: currentRenderOptions)
+        statusMessage = nil
+        exportJob.start(copy ? L10n.t("复制 MP4", "Copy MP4") : L10n.t("导出 MP4", "Export MP4")) { [weak self] report in
+            do {
+                let ready = try await ExportJob.work { try await output.write(to: destination, progress: report) }
+                if copy {
+                    try Task.checkCancellation()
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.writeObjects([ready as NSURL])
+                    pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                    self?.statusMessage = L10n.t("已复制视频，可用 ⌘V 粘贴", "Video copied. Paste with ⌘V.")
+                } else {
+                    self?.statusMessage = L10n.t("已导出：\(ready.lastPathComponent)", "Exported: \(ready.lastPathComponent)")
                 }
+            } catch {
+                if copy { try? FileManager.default.removeItem(at: destination) }
+                throw error
             }
         }
     }
@@ -365,10 +354,10 @@ final class MP4StudioModel {
             guard let self, res == .OK, let dir = panel.url else { return }
             let markers = self.markers
             let title = self.guideTitle
-            self.isWorking = true
+            self.isMakingGuide = true
             self.statusMessage = L10n.t("正在提取并导出步骤画面…", "Extracting and exporting step frames…")
             Task {
-                defer { self.isWorking = false }
+                defer { self.isMakingGuide = false }
                 do {
                     let mdURL = try await MediaExporter.exportStepGuide(
                         title: title, markers: markers, videoURL: self.sourceURL, to: dir

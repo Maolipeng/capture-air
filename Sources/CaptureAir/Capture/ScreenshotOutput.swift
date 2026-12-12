@@ -14,7 +14,9 @@ final class ScreenshotOutput: Sendable {
     struct Delivery: Sendable {
         let archive: Archive?
         let dragFile: QuickOverlayDragFile?
-        let warning: String?
+        let savedURL: URL?
+        let saveError: String?
+        let archiveError: String?
     }
 
     func deliver(
@@ -25,14 +27,15 @@ final class ScreenshotOutput: Sendable {
     ) {
         queue.async {
             var archive: Archive?
-            var warning: String?
+            var saveError: String?
+            var archiveError: String?
             var outputURL = savedURL
             if let saveDirectory {
                 do {
                     let data = saveFormat == .png ? png : try ImageDocument.encode(image, format: saveFormat)
                     outputURL = try Self.save(data, in: saveDirectory, baseName: title, extension: saveFormat.fileExtension)
                 } catch {
-                    warning = L10n.t("已复制截图，自动保存失败。", "Screenshot copied, but automatic saving failed.")
+                    saveError = error.localizedDescription
                 }
             }
             if shouldArchive, let store {
@@ -42,8 +45,10 @@ final class ScreenshotOutput: Sendable {
                         document: document, png: png, store: store, kitID: kitID
                     )
                 } catch {
-                    warning = L10n.t("成品已交付，写入截图历史失败。", "Screenshot delivered, but saving to History failed.")
+                    archiveError = error.localizedDescription
                 }
+            } else if shouldArchive {
+                archiveError = L10n.t("本地资料库不可用。", "Local library is unavailable.")
             }
             let dragFile: QuickOverlayDragFile? = {
                 guard needsDragFile else { return nil }
@@ -56,7 +61,8 @@ final class ScreenshotOutput: Sendable {
                 guard (try? png.write(to: url, options: .atomic)) != nil else { return nil }
                 return QuickOverlayDragFile(url: url, ownsFile: true)
             }()
-            let result = Delivery(archive: archive, dragFile: dragFile, warning: warning ?? archive?.warning)
+            let result = Delivery(archive: archive, dragFile: dragFile, savedURL: outputURL,
+                                  saveError: saveError, archiveError: archiveError)
             DispatchQueue.main.async { completion(result) }
         }
     }
@@ -101,10 +107,12 @@ final class ScreenshotOutput: Sendable {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let staged = directory.appending(path: ".capture-air-\(UUID()).\(fileExtension)")
         defer { try? fm.removeItem(at: staged) }
+        try Task.checkCancellation()
         try data.write(to: staged)
         var url = directory.appending(path: "\(baseName).\(fileExtension)")
         var suffix = 2
         while true {
+            try Task.checkCancellation()
             do {
                 try fm.moveItem(at: staged, to: url)
                 return url

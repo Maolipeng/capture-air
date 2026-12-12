@@ -64,6 +64,7 @@ struct AirIconButton: View {
     var iconSize: CGFloat? = nil
     var tint: Color = AirTheme.glacialBlue
     var selectionNamespace: Namespace.ID? = nil
+    var foregroundInk: Color? = nil
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -101,6 +102,7 @@ struct AirIconButton: View {
     }
 
     private var foregroundColor: Color {
+        if let foregroundInk { return foregroundInk }
         if isSelected { return AirTheme.activePillInk(scheme) }
         return AirTheme.floatingAdaptiveInk(scheme, emphasized: isHovered)
     }
@@ -298,12 +300,17 @@ struct AirPanelDragGrip: View {
 struct AirFloatingChrome<Content: View>: View {
     var cornerRadius: CGFloat = 14
     var padding: CGFloat = 10
+    var readable: Bool = false
     @ViewBuilder let content: Content
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .padding(padding)
+            .background(readable && AirGlassRuntime.shared.isLiquidGlassActive
+                        ? AirTheme.readableGlassBacking(scheme, increased: contrast == .increased) : .clear, in: shape)
             .airGlassSurface(in: shape, variant: .regular, interactive: false, includeBehindWindowBacking: true, shadowRadius: 16, shadowY: 6)
     }
 }

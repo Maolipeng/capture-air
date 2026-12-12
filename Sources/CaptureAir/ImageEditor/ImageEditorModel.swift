@@ -31,6 +31,7 @@ final class ImageEditorModel {
     var selectedLayerID: UUID?
     var pendingSuggestions: [RedactionSuggestion] = []
     var statusMessage: String?
+    let exportJob = ExportJob()
     private(set) var lastSavedURL: URL?
     var isAnalyzing = false
     @ObservationIgnored var cropDraft: CGRect?
@@ -61,6 +62,7 @@ final class ImageEditorModel {
     let onPinImage: (CGImage, CGFloat) -> Void
     private let onQuickSave: (CGImage, ExportFormat, CGFloat, String) -> URL?
     private let exportFilenameTemplate: () -> String
+    private let quickSaveDirectory: () -> URL?
     private let defaultExportScale: ExportScale
     private let defaultExportFormat: ExportFormat
     private let exportNameDate = Date()
@@ -90,6 +92,7 @@ final class ImageEditorModel {
         onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in },
         onArchiveEvidence: @escaping (CGImage, EvidenceSourceKind, String?, Date?) -> Void = { _, _, _, _ in },
         exportFilenameTemplate: @escaping () -> String = { L10n.t("拾屏 {date} {time} {app}", "CaptureAir {date} {time} {app}") },
+        quickSaveDirectory: @escaping () -> URL? = { nil },
         onDidExportImage: @escaping (CGImage, ExportAction, ImageDocument) -> Void
     ) {
         self.document = document
@@ -101,6 +104,7 @@ final class ImageEditorModel {
         self.onPinImage = onPinImage
         self.onQuickSave = onQuickSave
         self.exportFilenameTemplate = exportFilenameTemplate
+        self.quickSaveDirectory = quickSaveDirectory
         self.onRecognize = onRecognize
         self.onSendToAI = onSendToAI
         self.onOpenSuperActions = onOpenSuperActions
@@ -312,6 +316,7 @@ final class ImageEditorModel {
     }
 
     func copyOutput() {
+        guard !exportJob.isRunning else { return }
         let snapshot = document
         guard let image = try? snapshot.renderComposite(scale: exportScale) else {
             statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
@@ -336,6 +341,12 @@ final class ImageEditorModel {
     }
 
     func quickSave() {
+        guard !exportJob.isRunning else { return }
+        if let folder = quickSaveDirectory() {
+            runImageExport(snapshot: document, scale: exportScale, format: exportFormat, quality: jpegQuality,
+                           destination: .folder(folder, basename: suggestedExportBaseName))
+            return
+        }
         let snapshot = document
         guard let image = try? snapshot.renderComposite(scale: exportScale) else {
             statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
@@ -365,32 +376,56 @@ final class ImageEditorModel {
     }
 
     func saveAs() {
+        guard !exportJob.isRunning else { return }
         let snapshot = document
-        guard let image = try? snapshot.renderComposite(scale: exportScale) else {
-            statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
-            return
-        }
         let panel = NSSavePanel()
         panel.title = L10n.t("导出图片", "Export Image")
         let defaultFormat = exportFormat
         let quality = jpegQuality
+        let scale = exportScale
         panel.allowedContentTypes = [defaultFormat.contentType]
             + ExportFormat.allCases.filter { $0 != defaultFormat }.map(\.contentType)
         panel.isExtensionHidden = false
         panel.nameFieldStringValue = suggestedExportBaseName + "." + defaultFormat.fileExtension
         panel.canCreateDirectories = true
         AirTheme.presentDialog(panel) { [weak self] result in
-            guard let self, result == .OK, let url = panel.url else { return }
-            do {
-                let format = ExportFormat(fileExtension: url.pathExtension) ?? defaultFormat
-                let data = try ImageDocument.encode(image, format: format, jpegQuality: quality)
-                try data.write(to: url, options: .atomic)
-                self.lastSavedURL = url
-                self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
-                self.onDidExportImage(image, .save(url), snapshot)
-            } catch {
-                self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
+            guard let self, result == .OK, let url = panel.url, !self.exportJob.isRunning else { return }
+            let format = ExportFormat(fileExtension: url.pathExtension) ?? defaultFormat
+            self.runImageExport(snapshot: snapshot, scale: scale, format: format, quality: quality, destination: .file(url))
+        }
+    }
+
+    private enum ImageExportDestination: Sendable {
+        case file(URL)
+        case folder(URL, basename: String)
+    }
+
+    private func runImageExport(snapshot: ImageDocument, scale: ExportScale, format: ExportFormat,
+                                quality: Double, destination: ImageExportDestination) {
+        statusMessage = nil
+        exportJob.start(L10n.t("导出图片", "Export Image")) { [weak self] report in
+            guard let self else { throw CancellationError() }
+            let source = self.document.version == snapshot.version
+                ? self.renderPreviewImage() : try snapshot.renderComposite()
+            guard let source else { throw CaptureError.unableToRender }
+            let (image, url) = try await ExportJob.work {
+                report(.processing(fraction: nil))
+                let image = try snapshot.scaledForExport(source, scale: scale)
+                try Task.checkCancellation()
+                let bytes = try ImageDocument.encode(image, format: format, jpegQuality: quality)
+                report(.finalizing)
+                switch destination {
+                case .file(let url):
+                    try MediaExportFile.write(bytes, to: url)
+                    return (image, url)
+                case .folder(let folder, let basename):
+                    let url = try ScreenshotOutput.save(bytes, in: folder, baseName: basename, extension: format.fileExtension)
+                    return (image, url)
+                }
             }
+            self.lastSavedURL = url
+            self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
+            self.onDidExportImage(image, .save(url), snapshot)
         }
     }
 
@@ -410,6 +445,7 @@ final class ImageEditorModel {
     }
 
     func copyMarkdownReference() {
+        guard !exportJob.isRunning else { return }
         let snapshot = document
         guard let image = try? snapshot.renderComposite(scale: exportScale),
               let url = onQuickSave(image, .png, jpegQuality, suggestedExportBaseName) else { return }

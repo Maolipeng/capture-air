@@ -52,10 +52,12 @@ struct ImageEditorView: View {
                 }
             }
             Divider()
+            ExportJobBar(job: model.exportJob)
             ImageEditorStatusBarView(model: model)
         }
         .airWorkspace()
         .onChange(of: model.document.version) { _, _ in onDocumentChanged?() }
+        .onDisappear { model.exportJob.cancel() }
         .sheet(isPresented: $model.showFeedbackSheet) {
             FeedbackBundleSheet(model: model)
         }

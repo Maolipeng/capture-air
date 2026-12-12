@@ -28,7 +28,8 @@ extension MediaExporter {
     public static func exportDemoVideo(
         sourceURL: URL,
         options: VideoDemoRenderOptions,
-        to outputURL: URL
+        to outputURL: URL,
+        progress: @escaping @Sendable (MediaExportProgress) -> Void = { _ in }
     ) async throws -> URL {
         let asset = AVURLAsset(url: sourceURL)
         let totalDuration = try await asset.load(.duration)
@@ -60,6 +61,7 @@ extension MediaExporter {
 
         var cursor = CMTime.zero
         for seg in kept {
+            try Task.checkCancellation()
             let range = CMTimeRange(
                 start: CMTime(seconds: seg.lowerBound, preferredTimescale: 600),
                 end: CMTime(seconds: seg.upperBound, preferredTimescale: 600)
@@ -72,7 +74,7 @@ extension MediaExporter {
         }
 
         if !options.needsVideoReencode {
-            return try await exportComposition(composition, timeRange: nil, preferPassthrough: true, to: outputURL)
+            return try await exportComposition(composition, timeRange: nil, preferPassthrough: true, to: outputURL, progress: progress)
         }
 
         let naturalSize = try await srcVideo.load(.naturalSize)
@@ -95,7 +97,7 @@ extension MediaExporter {
             timeRange: nil,
             videoComposition: videoComp,
             preferPassthrough: videoComp == nil,
-            to: outputURL
+            to: outputURL, progress: progress
         )
     }
 
@@ -218,42 +220,88 @@ extension MediaExporter {
         audioMix: AVAudioMix? = nil,
         videoComposition: AVVideoComposition? = nil,
         preferPassthrough: Bool = true,
-        to outputURL: URL
+        to outputURL: URL,
+        progress: @escaping @Sendable (MediaExportProgress) -> Void = { _ in }
     ) async throws -> URL {
-        if FileManager.default.fileExists(atPath: outputURL.path) {
-            try FileManager.default.removeItem(at: outputURL)
-        }
+        try Task.checkCancellation()
+        let fm = FileManager.default
+        let stageDirectory = outputURL.deletingLastPathComponent()
+            .appending(path: ".capture-air-\(UUID())", directoryHint: .isDirectory)
+        try fm.createDirectory(at: stageDirectory, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: stageDirectory) }
+        let staged = stageDirectory.appending(path: "output.mp4")
         let primaryPreset = (preferPassthrough && videoComposition == nil) ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality
         guard let session = AVAssetExportSession(asset: asset, presetName: primaryPreset)
                 ?? AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
             throw MediaExportError.exportFailed(L10n.t("无法初始化导出会话", "Unable to initialize export session"))
         }
-        session.outputURL = outputURL
+        session.outputURL = staged
         session.outputFileType = .mp4
         session.shouldOptimizeForNetworkUse = true
         if let timeRange { session.timeRange = timeRange }
         if let audioMix { session.audioMix = audioMix }
         if let videoComposition { session.videoComposition = videoComposition }
 
-        final class ExportBox: @unchecked Sendable {
-            let session: AVAssetExportSession
-            init(_ session: AVAssetExportSession) { self.session = session }
+        let export = CancellableAssetExport(session: session)
+        progress(.processing(fraction: nil))
+        let polling = Task {
+            while !Task.isCancelled {
+                let value = Double(export.session.progress)
+                if value > 0 { progress(.processing(fraction: value)) }
+                try? await Task.sleep(for: .milliseconds(120))
+            }
         }
-        let box = ExportBox(session)
+        defer { polling.cancel() }
 
-        return try await withCheckedThrowingContinuation { continuation in
-            box.session.exportAsynchronously {
-                switch box.session.status {
-                case .completed:
-                    continuation.resume(returning: outputURL)
-                case .failed:
-                    continuation.resume(throwing: MediaExportError.exportFailed(box.session.error?.localizedDescription ?? L10n.t("未知错误", "Unknown error")))
-                case .cancelled:
+        try await withTaskCancellationHandler {
+            try await export.run()
+        } onCancel: {
+            export.cancel()
+        }
+
+        polling.cancel()
+        progress(.finalizing)
+        try MediaExportFile.publish(staged, to: outputURL)
+        return outputURL
+    }
+}
+
+private final class CancellableAssetExport: @unchecked Sendable {
+    let session: AVAssetExportSession
+    private let lock = NSLock()
+    private var started = false
+    private var cancelled = false
+
+    init(session: AVAssetExportSession) {
+        self.session = session
+    }
+
+    func run() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            lock.withLock {
+                guard !cancelled else {
                     continuation.resume(throwing: CancellationError())
-                default:
-                    continuation.resume(throwing: MediaExportError.exportFailed(L10n.t("导出状态异常", "Unexpected export status")))
+                    return
+                }
+                started = true
+                session.exportAsynchronously { [self] in
+                    switch session.status {
+                    case .completed: continuation.resume()
+                    case .cancelled: continuation.resume(throwing: CancellationError())
+                    default:
+                        let detail = session.error?.localizedDescription ?? L10n.t("导出状态异常", "Unexpected export status")
+                        continuation.resume(throwing: MediaExportError.exportFailed(detail))
+                    }
                 }
             }
         }
+    }
+
+    func cancel() {
+        let shouldCancel = lock.withLock {
+            cancelled = true
+            return started
+        }
+        if shouldCancel { session.cancelExport() }
     }
 }

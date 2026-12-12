@@ -8,6 +8,18 @@ struct LibraryHistoryView: View {
     @Bindable var vm: LibraryViewModel
     @Environment(\.colorScheme) private var scheme
     @State private var previewURL: URL?
+    @FocusState private var focusedID: UUID?
+    @State private var selectionAnchor: UUID?
+    @State private var requestedFocus: UUID?
+    @State private var availableWidth: CGFloat = 640
+
+    private let gridSpacing: CGFloat = 16
+    private let minimumCardWidth: CGFloat = 224
+
+    private var columnCount: Int {
+        let contentWidth = max(0, availableWidth - gridSpacing * 2)
+        return max(1, Int((contentWidth + gridSpacing) / (minimumCardWidth + gridSpacing)))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -52,16 +64,7 @@ struct LibraryHistoryView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 224, maximum: 280), spacing: 16)], spacing: 16) {
-                        ForEach(vm.assets) { asset in
-                            HistoryAssetCard(vm: vm, asset: asset, onPreview: {
-                                previewURL = vm.store.assetURL(for: asset)
-                            })
-                        }
-                    }
-                    .padding(16)
-                }
+                historyGrid
 
                 let selected = vm.assets.filter { vm.selectedAssetIDs.contains($0.id) }
                 if selected.count > 1 {
@@ -71,6 +74,92 @@ struct LibraryHistoryView: View {
             }
         }
         .quickLookPreview($previewURL)
+        .onChange(of: vm.assets.map(\.id)) { _, ids in
+            if let selectionAnchor, !ids.contains(selectionAnchor) { self.selectionAnchor = nil }
+            if let requestedFocus, !ids.contains(requestedFocus) { self.requestedFocus = nil }
+        }
+    }
+
+    private var historyGrid: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                let columns = Array(repeating: GridItem(.flexible(maximum: 280), spacing: gridSpacing), count: columnCount)
+                LazyVGrid(columns: columns, spacing: gridSpacing) {
+                    ForEach(vm.assets) { asset in
+                        HistoryAssetCard(
+                            vm: vm, asset: asset, focusedID: $focusedID, needsFocus: requestedFocus == asset.id,
+                            onSelect: { select(asset.id, shift: $0.contains(.shift), command: $0.contains(.command)) },
+                            onClearSelection: clearSelection,
+                            onFocusReady: {
+                                guard requestedFocus == asset.id else { return }
+                                focusedID = asset.id
+                                requestedFocus = nil
+                            },
+                            onArrow: { press in move(from: asset.id, press: press, proxy: proxy) },
+                            onPreview: { previewURL = vm.store.assetURL(for: asset) }
+                        )
+                        .id(asset.id)
+                    }
+                }
+                .padding(gridSpacing)
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { availableWidth = $0 }
+        }
+    }
+
+    private func move(from id: UUID, press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard press.modifiers.intersection([.command, .option, .control]).isEmpty else { return .ignored }
+        let ids = vm.assets.map(\.id)
+        guard let start = ids.firstIndex(of: requestedFocus ?? id) else { return .ignored }
+        let target: Int
+        switch press.key {
+        case .leftArrow: target = start - 1
+        case .rightArrow: target = start + 1
+        case .upArrow: target = start - columnCount
+        case .downArrow:
+            let nextRow = (start / columnCount + 1) * columnCount
+            guard nextRow < ids.count else { return .handled }
+            target = min(start + columnCount, ids.count - 1)
+        default: return .ignored
+        }
+        guard ids.indices.contains(target) else { return .handled }
+        let next = ids[target]
+        if press.modifiers.contains(.shift), selectionAnchor == nil { selectionAnchor = ids[start] }
+        updateSelection(next, shift: press.modifiers.contains(.shift), command: false)
+        requestedFocus = next
+        proxy.scrollTo(next, anchor: .center)
+        return .handled
+    }
+
+    private func select(_ id: UUID, shift: Bool, command: Bool) {
+        requestedFocus = nil
+        updateSelection(id, shift: shift, command: command)
+        focusedID = id
+    }
+
+    private func updateSelection(_ id: UUID, shift: Bool, command: Bool) {
+        let ids = vm.assets.map(\.id)
+        if shift, let anchor = selectionAnchor ?? focusedID,
+           let a = ids.firstIndex(of: anchor), let b = ids.firstIndex(of: id) {
+            let range = Set(ids[min(a, b)...max(a, b)])
+            vm.selectedAssetIDs = command ? vm.selectedAssetIDs.union(range) : range
+            selectionAnchor = anchor
+        } else if command {
+            if vm.selectedAssetIDs.contains(id) {
+                vm.selectedAssetIDs.remove(id)
+            } else {
+                vm.selectedAssetIDs.insert(id)
+            }
+            selectionAnchor = id
+        } else {
+            vm.selectedAssetIDs = [id]
+            selectionAnchor = id
+        }
+    }
+
+    private func clearSelection() {
+        vm.selectedAssetIDs.removeAll()
+        selectionAnchor = nil
     }
 
     private func batchBar(_ selected: [LibraryAsset]) -> some View {
@@ -92,7 +181,7 @@ struct LibraryHistoryView: View {
                     vm.showCollageSheet = true
                 }
             }
-            Button(L10n.t("取消选择", "Clear Selection")) { vm.selectedAssetIDs.removeAll() }
+            Button(L10n.t("取消选择", "Clear Selection"), action: clearSelection)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -146,9 +235,15 @@ struct LibraryThumbnail: View {
 private struct HistoryAssetCard: View {
     @Bindable var vm: LibraryViewModel
     let asset: LibraryAsset
+    @FocusState.Binding var focusedID: UUID?
+    let needsFocus: Bool
+    let onSelect: (NSEvent.ModifierFlags) -> Void
+    let onClearSelection: () -> Void
+    let onFocusReady: () -> Void
+    let onArrow: (KeyPress) -> KeyPress.Result
     let onPreview: () -> Void
     @State private var hovered = false
-    @FocusState private var focused: Bool
+    private var focused: Bool { focusedID == asset.id }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -166,21 +261,23 @@ private struct HistoryAssetCard: View {
                 }
                 .buttonStyle(.plain)
                 .focusable()
-                .focused($focused)
+                .focused($focusedID, equals: asset.id)
                 .accessibilityLabel(asset.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .onKeyPress(.space) { onPreview(); return .handled }
                 .onKeyPress(.return) { openAsset(); return .handled }
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow],
+                            phases: [.down, .repeat], action: onArrow)
                 .onKeyPress(.escape) {
                     guard !vm.selectedAssetIDs.isEmpty else { return .ignored }
-                    vm.selectedAssetIDs.removeAll()
+                    onClearSelection()
                     return .handled
                 }
 
                 VStack {
                     HStack {
                         if selected || hovered || focused {
-                            Button(action: toggleSelection) {
+                            Button { onSelect(.command) } label: {
                                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                     .font(.system(size: 18))
                                     .symbolRenderingMode(.palette)
@@ -292,13 +389,16 @@ private struct HistoryAssetCard: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
                     selected || focused ? AirTheme.glacialBlue : (hovered ? Color.primary.opacity(0.20) : .clear),
-                    lineWidth: selected || focused ? 1.5 : 1
+                    lineWidth: focused ? 2.25 : (selected ? 1.5 : 1)
                 )
                 .allowsHitTesting(false)
         )
         .scaleEffect(hovered && !reduceMotion ? 1.008 : 1.0)
         .onHover { flag in
             withAnimation(reduceMotion ? nil : AirTheme.quickSpring) { hovered = flag }
+        }
+        .onChange(of: needsFocus, initial: true) { _, pending in
+            if pending { DispatchQueue.main.async { onFocusReady() } }
         }
         .contextMenu {
             Button(L10n.t("预览", "Preview"), action: onPreview)
@@ -332,21 +432,7 @@ private struct HistoryAssetCard: View {
     }
 
     private func selectCard() {
-        focused = true
-        if NSEvent.modifierFlags.contains(.command) {
-            toggleSelection()
-        } else {
-            vm.selectedAssetIDs = [asset.id]
-        }
-    }
-
-    private func toggleSelection() {
-        focused = true
-        if vm.selectedAssetIDs.contains(asset.id) {
-            vm.selectedAssetIDs.remove(asset.id)
-        } else {
-            vm.selectedAssetIDs.insert(asset.id)
-        }
+        onSelect(NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags)
     }
 
     private func openAsset() {

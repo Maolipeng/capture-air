@@ -176,6 +176,7 @@ struct ImageEditorInspectorView: View {
                     HStack(spacing: 8) {
                         Button(L10n.t("另存为…", "Save As…")) { model.saveAs() }
                             .frame(maxWidth: .infinity)
+                            .disabled(model.exportJob.isRunning)
                         Button(L10n.t("复制路径", "Copy Path")) { model.copyTempPath() }
                             .frame(maxWidth: .infinity)
                     }
@@ -185,6 +186,7 @@ struct ImageEditorInspectorView: View {
                         Label(L10n.t("保存并复制 Markdown", "Save & Copy Markdown"), systemImage: "doc.richtext")
                             .frame(maxWidth: .infinity)
                     }
+                    .disabled(model.exportJob.isRunning)
                 }
 
                 if let redactionStyle = model.selectedRedactionStyle {

@@ -30,6 +30,7 @@ struct CaptureModeMenu: View {
                 } label: {
                     triggerLabel
                         .foregroundStyle(.white)
+                        .background(.black.opacity(scheme == .dark ? 0.20 : 0.54), in: Capsule())
                         .contentShape(Capsule())
                         .glassEffect(.clear.interactive(), in: Capsule())
                 }

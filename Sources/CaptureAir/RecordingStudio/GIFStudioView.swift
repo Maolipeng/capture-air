@@ -57,6 +57,7 @@ struct GIFStudioView: View {
                 }
             }
 
+            ExportJobBar(job: model.exportJob)
             HStack {
                 if let msg = model.statusMessage {
                     Text(msg).font(.caption).foregroundStyle(.secondary)
@@ -76,5 +77,6 @@ struct GIFStudioView: View {
         .frame(minWidth: 680, minHeight: 480)
         .airWorkspace()
         .task(id: model.previewIndex) { await model.loadPreview() }
+        .onDisappear { model.exportJob.cancel() }
     }
 }

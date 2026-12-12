@@ -68,6 +68,7 @@ struct MP4StudioView: View {
 
             Divider()
 
+            ExportJobBar(job: model.exportJob)
             HStack {
                 Text(L10n.t("\(model.width) × \(model.height) px · 总时长 \(MediaExporter.formatShortTime(model.duration))", "\(model.width) × \(model.height) px · Duration \(MediaExporter.formatShortTime(model.duration))"))
                     .font(.caption.monospacedDigit())
@@ -83,6 +84,9 @@ struct MP4StudioView: View {
         }
         .frame(minWidth: 860, minHeight: 540)
         .airWorkspace()
-        .onDisappear { model.teardownPlaybackObserver() }
+        .onDisappear {
+            model.exportJob.cancel()
+            model.teardownPlaybackObserver()
+        }
     }
 }
