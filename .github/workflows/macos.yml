@@ -1,0 +1,27 @@
+name: macOS
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main, feature/liquid-glass]
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: swift build
+      - run: swift test
+      - name: Build and verify universal installers
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CAPTURE_AIR_PACKAGE_TARGETS: universal
+          CAPTURE_AIR_SIGN_IDENTITY: '-'
+        run: ./scripts/build-dmg.sh

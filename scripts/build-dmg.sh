@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 app_path="$PWD/dist/拾屏.app"
-version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist 2>/dev/null || echo '0.1.0')"
 
 package_current_app() {
     local arch_label="$1"
@@ -13,6 +12,21 @@ package_current_app() {
         exit 1
     fi
 
+    codesign --verify --strict "$app_path"
+    local binary="$app_path/Contents/MacOS/CaptureAir"
+    local actual_archs
+    actual_archs="$(lipo -archs "$binary")"
+    if [[ "$arch_label" == universal ]]; then
+        [[ " $actual_archs " == *" arm64 "* && " $actual_archs " == *" x86_64 "* ]] || {
+            echo "Expected a universal binary, got $actual_archs" >&2
+            exit 1
+        }
+    elif [[ "$actual_archs" != "$arch_label" ]]; then
+        echo "Expected $arch_label, got $actual_archs" >&2
+        exit 1
+    fi
+    local version
+    version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_path/Contents/Info.plist")"
     local dmg_path="$PWD/dist/CaptureAir-v${version}-${arch_label}.dmg"
     local zip_path="$PWD/dist/CaptureAir-v${version}-${arch_label}.zip"
 
@@ -23,7 +37,11 @@ package_current_app() {
         ditto "$app_path" "$staging/拾屏.app"
         ln -s /Applications "$staging/Applications"
 
-        rm -f "$dmg_path" "$zip_path"
+        local dmg_name="${dmg_path##*/}"
+        local zip_name="${zip_path##*/}"
+        local output
+        output="$(mktemp -d "$PWD/dist/.package.XXXXXXXX")"
+        trap 'rm -rf "$staging" "$output"' EXIT
 
         # Build a read-only LZMA-compressed DMG with the Applications shortcut.
         hdiutil create \
@@ -31,10 +49,14 @@ package_current_app() {
             -srcfolder "$staging" \
             -ov \
             -format ULMO \
-            "$dmg_path" >/dev/null
+            "$output/$dmg_name" >/dev/null
+        hdiutil verify "$output/$dmg_name" >/dev/null
 
         # Also build a Finder/GitHub-Release friendly ZIP archive preserving macOS signatures.
-        ditto -c -k --sequesterRsrc --keepParent "$app_path" "$zip_path"
+        ditto -c -k --sequesterRsrc --keepParent "$app_path" "$output/$zip_name"
+        unzip -tq "$output/$zip_name" >/dev/null
+        (cd "$output" && shasum -a 256 "$dmg_name" "$zip_name" > "$dmg_name.sha256")
+        mv -f "$output/$dmg_name" "$output/$zip_name" "$output/$dmg_name.sha256" "$PWD/dist/"
     )
 
     printf 'DMG (%s): %s\nZIP (%s): %s\n' "$arch_label" "$dmg_path" "$arch_label" "$zip_path"
