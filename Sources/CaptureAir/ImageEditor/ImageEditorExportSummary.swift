@@ -45,7 +45,8 @@ struct ImageEditorExportSummary: View {
         do {
             try await Task.sleep(for: .milliseconds(280))
             let snapshot = model.document
-            guard let preview = model.renderPreviewImage() else { throw CaptureError.unableToRender }
+            let preview = try await model.previewForEstimate()
+            guard model.document.version == snapshot.version, model.document.id == snapshot.id else { return }
             let worker = Task.detached(priority: .utility) {
                 try Task.checkCancellation()
                 let image = try snapshot.scaledForExport(preview, scale: request.scale)

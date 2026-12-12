@@ -69,7 +69,7 @@ extension EditorDocumentView {
         if model.showOriginalPreview { return }
 
         // Draw live drag preview overlay & selection outline.
-        if let previewLayer = livePreviewLayer {
+        if committedEffect != nil || livePreviewLayer != nil {
             context.saveGState()
             let crop = model.document.state.cropRect
             let pad = beautifyPaddingPixels
@@ -86,8 +86,14 @@ extension EditorDocumentView {
             )
             context.scaleBy(x: scaleToView, y: scaleToView)
             let previewScale = scaleToView * (window?.backingScaleFactor ?? 1)
-            ImageDocument.draw(layer: previewLayer, stepIndex: model.document.state.layers.count + 1,
-                               in: context, sourceImage: model.document.sourceImage, previewScale: previewScale)
+            if let effect = committedEffect {
+                ImageDocument.draw(layer: effect, stepIndex: 0, in: context,
+                                   sourceImage: model.document.sourceImage, previewScale: previewScale)
+            }
+            if let previewLayer = livePreviewLayer {
+                ImageDocument.draw(layer: previewLayer, stepIndex: model.document.state.layers.count + 1,
+                                   in: context, sourceImage: model.document.sourceImage, previewScale: previewScale)
+            }
             for upper in dragForeground {
                 ImageDocument.draw(layer: groupPreview[upper.id] ?? upper, stepIndex: 0, in: context,
                                    sourceImage: model.document.sourceImage, previewScale: previewScale)

@@ -15,6 +15,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var draggedLayer: AnnotationLayer?
     private(set) var resizingLayerHandle: AnnotationLayer.ControlHandle?
     private let textEditor = AnnotationTextEditor()
+    private var pendingEffect: AnnotationLayer?
     var cachedComposite: CGImage?
     var cachedOriginal: CGImage?
     private var cachedVersion: Int = -1
@@ -44,7 +45,14 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { finishLayerDrag() }
+        if window == nil {
+            finishLayerDrag()
+            if pendingEffect != nil {
+                model.cancelPixelPreview()
+                pendingEffect = nil
+                cachedVersion = -1
+            }
+        }
         Task { @MainActor [weak self] in
             guard let self, let scroll = self.enclosingScrollView else { return }
             self.handleViewportChanged(scroll.contentView.bounds.size)
@@ -104,6 +112,10 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         return dragBaseImage ?? cachedComposite ?? model.document.sourceImage
     }
 
+    var committedEffect: AnnotationLayer? {
+        dragBaseImage == nil ? pendingEffect : nil
+    }
+
     var livePreviewLayer: AnnotationLayer? {
         dragBaseImage == nil ? previewLayer : (draggedLayer ?? movingLayerOrig)
     }
@@ -123,6 +135,10 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
     private func refreshCachedImagesIfNeeded() {
         if dragBaseImage == nil, cachedVersion != model.document.version {
+            if pendingEffect != nil {
+                model.cancelPixelPreview()
+                pendingEffect = nil
+            }
             cachedComposite = model.renderPreviewImage()
             cachedOriginal = model.renderOriginalPreviewImage()
             cachedVersion = model.document.version
@@ -516,7 +532,9 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             return
         }
         if let previewLayer {
+            let base = pendingEffect == nil && cachedVersion == model.document.version ? cachedComposite : nil
             model.document.appendLayer(previewLayer)
+            if let base { settleEffectIfPossible(previewLayer, over: base) }
             self.previewLayer = nil
             syncWithModel()
         }
@@ -575,6 +593,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private func finishLayerDrag(cancel: Bool = false) {
         guard movingLayerOrig != nil else { return }
         let preview = draggedLayer
+        let base = dragBaseImage
         movingLayerOrig = nil
         let moved = groupPreview
         groupPreview = [:]
@@ -592,13 +611,36 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
                 }
             }
         } else if let preview {
-            if !cancel { model.document.updateLayer(preview) }
+            if !cancel {
+                model.document.updateLayer(preview)
+                if let base { settleEffectIfPossible(preview, over: base) }
+            }
         } else if cancel {
             model.document.cancelContinuousEdit()
         } else {
             model.document.finishContinuousEdit()
         }
         needsDisplay = true
+    }
+
+    // Keep the released patch visible over the exact drag base until the full bitmap is ready.
+    private func settleEffectIfPossible(_ layer: AnnotationLayer, over base: CGImage) {
+        guard window != nil, model.document.supportsPixelEffectPreview,
+              model.document.state.layers.last == layer else { return }
+        pendingEffect = layer
+        cachedComposite = base
+        let version = model.document.version
+        cachedVersion = version
+        let task = model.preparePixelPreview()
+        Task { [weak self] in
+            guard let image = await task.value, let self, !task.isCancelled,
+                  self.model.document.version == version, self.pendingEffect == layer else { return }
+            self.cachedComposite = image
+            self.pendingEffect = nil
+            let patch = self.toViewRect(layer.boundingBox)
+            let pad = max(4, 2 * self.scaleToView)
+            self.setNeedsDisplay(patch.insetBy(dx: -pad, dy: -pad))
+        }
     }
 
     private func prepareLayerDragPreview(_ layer: AnnotationLayer) {

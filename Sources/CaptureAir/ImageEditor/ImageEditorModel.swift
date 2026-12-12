@@ -4,6 +4,15 @@ import EvidenceCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Serialize large bitmap allocations across editors, including superseded drags.
+private actor PixelPreviewRenderer {
+    static let shared = PixelPreviewRenderer()
+
+    func render(_ snapshot: ImageDocument) -> CGImage? {
+        try? snapshot.renderPixelEffectPreview()
+    }
+}
+
 @MainActor
 @Observable
 final class ImageEditorModel {
@@ -172,6 +181,38 @@ final class ImageEditorModel {
     @ObservationIgnored private var cachedOriginalCrop: CGRect = .null
     @ObservationIgnored private var cachedOriginalSource: CGImage?
     @ObservationIgnored private var cachedOriginalImage: CGImage?
+
+    @ObservationIgnored private var pendingPreview: Task<CGImage?, Never>?
+
+    func preparePixelPreview() -> Task<CGImage?, Never> {
+        cancelPixelPreview()
+        let snapshot = document
+        cachedPreviewImage = nil
+        let task = Task { [weak self] () -> CGImage? in
+            let image = await PixelPreviewRenderer.shared.render(snapshot)
+            guard let self, !Task.isCancelled else { return nil }
+            self.pendingPreview = nil
+            guard self.document.id == snapshot.id, self.document.version == snapshot.version,
+                  self.document.sourceImage === snapshot.sourceImage else { return nil }
+            self.cachedPreviewVersion = snapshot.version
+            self.cachedPreviewImage = image
+            return image
+        }
+        pendingPreview = task
+        return task
+    }
+
+    func cancelPixelPreview() {
+        pendingPreview?.cancel()
+        pendingPreview = nil
+    }
+
+    func previewForEstimate() async throws -> CGImage {
+        if let pendingPreview { _ = await pendingPreview.value }
+        try Task.checkCancellation()
+        guard let image = renderPreviewImage() else { throw CaptureError.unableToRender }
+        return image
+    }
 
     func renderPreviewImage() -> CGImage? {
         if cachedPreviewVersion == document.version, let cachedPreviewImage {
