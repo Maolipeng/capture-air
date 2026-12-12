@@ -5,7 +5,7 @@ import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum LibraryTab: String, CaseIterable, Identifiable {
+enum LibraryTab: String, Sendable, CaseIterable, Identifiable {
     case projectKits, history, clipboard, stash, evidence
 
     var id: String { rawValue }
@@ -46,7 +46,14 @@ final class LibraryViewModel {
     var clipboardItems: [ClipboardEntry] = []
     var stashItems: [StashEntry] = []
     var projectKits: [ProjectKit] = []
-    var selectedProjectKitID: UUID? = nil
+    var selectedProjectKitID: UUID? {
+        didSet {
+            if oldValue != selectedProjectKitID {
+                kitTask?.cancel()
+                selectedKitItems = []
+            }
+        }
+    }
     var selectedKitItems: [ProjectKitItem] = []
     var stats = StorageStats(historyCount: 0, historyBytes: 0, clipboardCount: 0, clipboardBytes: 0, stashCount: 0)
     var selectedAssetIDs: Set<UUID> = []
@@ -66,8 +73,15 @@ final class LibraryViewModel {
     var onOpenFloatingClipboard: (() -> Void)?
     var onActiveProjectKitChanged: ((UUID?) -> Void)?
     var onProjectKitsMutated: (() -> Void)?
-    @ObservationIgnored private var searchTask: Task<Void, Never>?
-    private let thumbnailQueue = DispatchQueue(label: "com.captureair.library-thumbnails", qos: .utility)
+    @ObservationIgnored var searchTask: Task<Void, Never>?
+    @ObservationIgnored var metadataTask: Task<Void, Never>?
+    @ObservationIgnored var kitTask: Task<Void, Never>?
+    var readError: String?
+    var metadataError: String?
+    var isLoading = false
+    var hasMoreHistory = false
+    private let thumbnailDecoder = ThumbnailDecoder()
+    @ObservationIgnored private var pressureSource: DispatchSourceMemoryPressure?
 
     @ObservationIgnored private let assetThumbnailCache: NSCache<NSUUID, NSImage> = {
         let c = NSCache<NSUUID, NSImage>()
@@ -88,65 +102,17 @@ final class LibraryViewModel {
         self.preferences = preferences
         self.clipboardMonitor = clipboardMonitor
         evidence = EvidenceLibraryModel(root: store.rootDirectory.appending(path: "evidence/records", directoryHint: .isDirectory))
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.assetThumbnailCache.removeAllObjects()
+                self?.clipboardThumbnailCache.removeAllObjects()
+            }
+        }
+        pressure.activate()
+        pressureSource = pressure
         for pending in (try? store.pendingHistoryDeletions()) ?? [] {
             trackHistoryDeletion(id: pending.id, expires: pending.expires)
-        }
-    }
-
-    func reloadAll() {
-        searchTask?.cancel()
-        searchTask = nil
-        switch activeTab {
-        case .history:
-            assets = (try? store.fetchAssets(search: searchText, kind: kindFilter)) ?? []
-        case .clipboard:
-            clipboardItems = (try? store.fetchClipboardEntries(search: searchText)) ?? []
-        case .stash:
-            stashItems = (try? store.fetchStashEntries()) ?? []
-        case .projectKits, .evidence:
-            break
-        }
-        evidence.refreshIfNeeded()
-        projectKits = (try? store.fetchProjectKits(includeArchived: true)) ?? []
-        if let activeID = preferences.activeProjectKitID, selectedProjectKitID == nil,
-           projectKits.contains(where: { $0.id == activeID }) {
-            selectedProjectKitID = activeID
-        } else if let current = selectedProjectKitID, !projectKits.contains(where: { $0.id == current }) {
-            selectedProjectKitID = projectKits.first?.id
-        } else if selectedProjectKitID == nil {
-            selectedProjectKitID = projectKits.first?.id
-        }
-        if activeTab == .projectKits {
-            selectedKitItems = selectedProjectKitID.flatMap { try? store.fetchProjectKitItems(kitID: $0) } ?? []
-        }
-        stats = store.storageStats()
-    }
-
-    func scheduleSearch() {
-        searchTask?.cancel()
-        let tab = activeTab
-        let query = searchText
-        guard tab == .history || tab == .clipboard else { return }
-        let store = self.store
-        let kind = kindFilter
-        searchTask = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
-            switch tab {
-            case .history:
-                let matches = await Task.detached(priority: .userInitiated) {
-                    (try? store.fetchAssets(search: query, kind: kind)) ?? []
-                }.value
-                guard !Task.isCancelled, let self, self.activeTab == tab else { return }
-                self.assets = matches
-            case .clipboard:
-                let matches = await Task.detached(priority: .userInitiated) {
-                    (try? store.fetchClipboardEntries(search: query)) ?? []
-                }.value
-                guard !Task.isCancelled, let self, self.activeTab == tab else { return }
-                self.clipboardItems = matches
-            case .projectKits, .stash, .evidence:
-                break
-            }
         }
     }
 
@@ -158,7 +124,7 @@ final class LibraryViewModel {
 
     func selectProjectKit(_ id: UUID) {
         selectedProjectKitID = id
-        selectedKitItems = (try? store.fetchProjectKitItems(kitID: id)) ?? []
+        loadKitItems(id)
     }
 
     func setActiveProjectKit(_ id: UUID?) {
@@ -176,6 +142,7 @@ final class LibraryViewModel {
     func createAndActivateProjectKit(name: String) {
         do {
             let kit = try store.createProjectKit(name: name)
+            projectKits.insert(kit, at: 0)
             selectedProjectKitID = kit.id
             preferences.activeProjectKitID = kit.id
             onActiveProjectKitChanged?(kit.id)
@@ -226,6 +193,7 @@ final class LibraryViewModel {
     func deleteProjectKit(_ id: UUID) {
         do {
             try store.deleteProjectKit(id: id)
+            projectKits.removeAll { $0.id == id }
             if preferences.activeProjectKitID == id {
                 preferences.activeProjectKitID = nil
                 onActiveProjectKitChanged?(nil)
@@ -256,7 +224,8 @@ final class LibraryViewModel {
     func updateProjectKitItem(_ itemID: UUID, kitID: UUID, label: String, note: String) {
         do {
             try store.updateProjectKitItem(id: itemID, label: label, note: note)
-            selectedKitItems = (try? store.fetchProjectKitItems(kitID: kitID)) ?? []
+            kitTask?.cancel()
+            selectedKitItems = try store.fetchProjectKitItems(kitID: kitID)
             statusMessage = L10n.t("已更新素材备注", "Updated item notes")
         } catch {
             statusMessage = error.localizedDescription
@@ -272,7 +241,8 @@ final class LibraryViewModel {
         list.insert(moved, at: destIndex)
         do {
             try store.reorderProjectKitItems(kitID: kitID, orderedItemIDs: list.map(\.id))
-            selectedKitItems = (try? store.fetchProjectKitItems(kitID: kitID)) ?? []
+            kitTask?.cancel()
+            selectedKitItems = try store.fetchProjectKitItems(kitID: kitID)
             statusMessage = L10n.t("已调整顺序并重新编号", "Reordered and renumbered")
         } catch {
             statusMessage = error.localizedDescription
@@ -472,27 +442,9 @@ final class LibraryViewModel {
 
     private func loadThumbnail(from urls: [URL], maxPixelSize: Int) async -> NSImage? {
         guard !Task.isCancelled else { return nil }
-        let cg: CGImage? = await withCheckedContinuation { continuation in
-            thumbnailQueue.async {
-                let image = urls.lazy.compactMap { Self.downsampledThumbnail(from: $0, maxPixelSize: maxPixelSize) }.first
-                continuation.resume(returning: image)
-            }
-        }
+        let cg = await thumbnailDecoder.decode(urls, maxPixelSize: maxPixelSize)
         guard !Task.isCancelled, let cg else { return nil }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-    }
-
-    nonisolated private static func downsampledThumbnail(from url: URL, maxPixelSize: Int) -> CGImage? {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
-            return nil
-        }
-        let opts: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 
     func loadClipboardImage(for entry: ClipboardEntry) -> CGImage? {

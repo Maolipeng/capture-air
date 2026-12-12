@@ -126,7 +126,7 @@ extension LibraryStore {
         return asset
     }
 
-    public func fetchAssets(search: String = "", kind: AssetKind? = nil, limit: Int = 200) throws -> [LibraryAsset] {
+    public func fetchAssets(search: String = "", kind: AssetKind? = nil, limit: Int = 200, offset: Int = 0) throws -> [LibraryAsset] {
         try withDatabase { db in
             var clauses = [Self.visibleHistoryClause]
             if kind != nil { clauses.append("kind = ?") }
@@ -138,7 +138,7 @@ extension LibraryStore {
             let sql = """
                 SELECT id, kind, title, file_name, width, height, duration_seconds, byte_size, source_app, ocr_text, created_at
                 FROM assets \(whereSQL)
-                ORDER BY created_at DESC LIMIT ?;
+                ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?;
             """
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
@@ -156,9 +156,10 @@ extension LibraryStore {
                 bindText(stmt, idx, pattern); idx += 1
             }
             sqlite3_bind_int(stmt, idx, Int32(limit))
+            sqlite3_bind_int64(stmt, idx + 1, Int64(max(0, offset)))
 
             var results: [LibraryAsset] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
+            try readRows(stmt) {
                 if let asset = readAssetRow(stmt) { results.append(asset) }
             }
             return results

@@ -144,6 +144,21 @@ public final class LibraryStore: @unchecked Sendable {
     }
 
     /// Supplies the shared connection for synchronous database work while holding the store lock.
+    // Called under the connection lock. Only the current read may be interrupted.
+    func readRows(_ statement: OpaquePointer?, consume: () -> Void) throws {
+        try Task.checkCancellation()
+        sqlite3_progress_handler(db, 2000, { _ in Task.isCancelled ? 1 : 0 }, nil)
+        defer { sqlite3_progress_handler(db, 0, nil, nil) }
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW: consume()
+            case SQLITE_DONE: return
+            case SQLITE_INTERRUPT: throw CancellationError()
+            default: throw lastError()
+            }
+        }
+    }
+
     func withDatabase<T>(_ body: (OpaquePointer?) throws -> T) rethrows -> T {
         try withLock { try body(db) }
     }

@@ -23,6 +23,15 @@ struct LibraryRootView: View {
                     topBar
                     Divider()
                 }
+                if let message = vm.readError ?? vm.metadataError {
+                    HStack {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                        Spacer()
+                        Button(L10n.t("重试", "Retry")) { vm.reloadAll() }
+                    }
+                    .padding(10)
+                    .airGlassBar()
+                }
                 switch vm.activeTab {
                 case .projectKits: ProjectKitWorkbenchView(vm: vm)
                 case .history: LibraryHistoryView(vm: vm)
@@ -150,6 +159,10 @@ struct LibraryRootView: View {
                     .textFieldStyle(.plain)
                     .font(.callout)
                     .onChange(of: vm.searchText) { _, _ in vm.scheduleSearch() }
+                if vm.isLoading {
+                    ProgressView().controlSize(.mini)
+                        .accessibilityLabel(L10n.t("载入中", "Loading"))
+                }
                 if !vm.searchText.isEmpty {
                     Button {
                         vm.searchText = ""

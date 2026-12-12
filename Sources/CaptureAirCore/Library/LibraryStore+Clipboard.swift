@@ -106,7 +106,7 @@ extension LibraryStore {
                 sqlite3_bind_int(stmt, 2, Int32(limit))
             }
             var items: [ClipboardEntry] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
+            try readRows(stmt) {
                 if let entry = readClipboardRow(stmt) { items.append(entry) }
             }
             return items

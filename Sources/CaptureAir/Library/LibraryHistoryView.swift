@@ -54,7 +54,12 @@ struct LibraryHistoryView: View {
                 .airGlassBar()
             }
 
-            if vm.assets.isEmpty {
+            if vm.assets.isEmpty && (vm.isLoading || vm.readError != nil) {
+                Spacer()
+            } else if vm.assets.isEmpty && (!vm.searchText.isEmpty || vm.kindFilter != nil) {
+                ContentUnavailableView(L10n.t("没有符合条件的截图", "No Matching Captures"), systemImage: "magnifyingglass")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if vm.assets.isEmpty {
                 ContentUnavailableView(
                     L10n.t("暂无历史记录", "No History Yet"),
                     systemImage: "photo.on.rectangle.angled",
@@ -102,6 +107,11 @@ struct LibraryHistoryView: View {
                     }
                 }
                 .padding(gridSpacing)
+                if vm.hasMoreHistory {
+                    Button(L10n.t("加载更多", "Load More")) { vm.loadMoreHistory() }
+                        .disabled(vm.isLoading)
+                        .padding(.bottom, 16)
+                }
             }
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { availableWidth = $0 }
         }
