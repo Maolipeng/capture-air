@@ -38,8 +38,8 @@ final class QuickOverlayController {
         pendingReceipt: CaptureDeliveryReceipt? = nil,
         onEdit: @escaping () -> Void,
         onPin: @escaping () -> Void,
-        onStash: @escaping () -> Void,
-        onCopy: @escaping () -> Void = {},
+        onStash: @escaping () -> Bool,
+        onCopy: @escaping () -> Bool,
         onSave: @escaping () -> Void = {},
         onOCR: @escaping () -> Void,
         onEvidence: @escaping () -> Void = {}
@@ -93,9 +93,15 @@ final class QuickOverlayController {
     func stashAll() {
         let currentItems = stackState.items
         for item in currentItems {
-            item.onStash()
+            if item.onStash() { stackState.remove(item.id) }
+            else { item.isPinnedOpen = true }
         }
-        dismiss()
+        let failed = stackState.items.count
+        if failed == 0 { dismiss() }
+        else {
+            resizePanel()
+            feedback.showToast(L10n.t("有 \(failed) 项收纳失败，已保留，可重试", "Kept \(failed) failed items for retry"))
+        }
     }
 
     func dismiss() {

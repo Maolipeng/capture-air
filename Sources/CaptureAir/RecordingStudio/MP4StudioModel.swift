@@ -298,14 +298,16 @@ final class MP4StudioModel {
     private func runExport(to destination: URL, copy: Bool) {
         let output = MP4StudioExport(sourceURL: sourceURL, duration: duration, options: currentRenderOptions)
         statusMessage = nil
-        exportJob.start(copy ? L10n.t("复制 MP4", "Copy MP4") : L10n.t("导出 MP4", "Export MP4")) { [weak self] report in
+        exportJob.start(copy ? L10n.t("复制 MP4", "Copy MP4") : L10n.t("导出 MP4", "Export MP4"),
+                        target: copy ? nil : .init(name: destination.lastPathComponent, type: .mpeg4Movie)) { [weak self] replacement, report in
+            let destination = replacement ?? destination
             do {
                 let ready = try await ExportJob.work { try await output.write(to: destination, progress: report) }
                 if copy {
                     try Task.checkCancellation()
                     let pb = NSPasteboard.general
                     pb.clearContents()
-                    pb.writeObjects([ready as NSURL])
+                    guard pb.writeObjects([ready as NSURL]) else { throw CaptureError.unableToCopy }
                     pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
                     self?.statusMessage = L10n.t("已复制视频，可用 ⌘V 粘贴", "Video copied. Paste with ⌘V.")
                 } else {

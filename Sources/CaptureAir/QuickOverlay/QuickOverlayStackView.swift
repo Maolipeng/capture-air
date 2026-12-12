@@ -75,10 +75,10 @@ struct QuickOverlayStackView: View {
                     onMenuChanged: { onMenuChanged(newest.id, $0) },
                     onEdit: { onDismissItem(newest.id); newest.onEdit() },
                     onPin: { onDismissItem(newest.id); newest.onPin() },
-                    onStash: { newest.onStash(); onDismissItem(newest.id) },
+                    onStash: { if newest.onStash() { onDismissItem(newest.id) } else { newest.isPinnedOpen = true } },
                     onOCR: { onDismissItem(newest.id); newest.onOCR() },
                     onEvidence: { onDismissItem(newest.id); newest.onEvidence() },
-                    onCopy: { newest.onCopy(); onDismissItem(newest.id) },
+                    onCopy: { if newest.onCopy() { onDismissItem(newest.id) } else { newest.isPinnedOpen = true } },
                     onSave: {
                         if let receipt = newest.pendingReceipt, receipt.canRetry {
                             onReviewSave(receipt)

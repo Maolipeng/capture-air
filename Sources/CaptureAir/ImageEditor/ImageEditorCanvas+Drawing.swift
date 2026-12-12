@@ -88,10 +88,24 @@ extension EditorDocumentView {
             let previewScale = scaleToView * (window?.backingScaleFactor ?? 1)
             ImageDocument.draw(layer: previewLayer, stepIndex: model.document.state.layers.count + 1,
                                in: context, sourceImage: model.document.sourceImage, previewScale: previewScale)
+            for upper in dragForeground {
+                ImageDocument.draw(layer: upper, stepIndex: 0, in: context,
+                                   sourceImage: model.document.sourceImage, previewScale: previewScale)
+            }
             context.restoreGState()
         }
 
-        if let selID = model.selectedLayerID,
+        if model.selectedLayerIDs.count > 1 {
+            for layer in model.selectedLayers {
+                let rect = toViewRect(layer.boundingBox)
+                if AirGlassRuntime.shared.isLiquidGlassActive {
+                    AirSelectionChrome.drawOutline(rect, in: context, dashed: true)
+                } else {
+                    NSColor.systemBlue.setStroke()
+                    NSBezierPath(rect: rect).stroke()
+                }
+            }
+        } else if let selID = model.selectedLayerID,
            let layer = layerBeingDragged ?? model.document.state.layers.first(where: { $0.id == selID }) {
             let box = toViewRect(layer.boundingBox)
             let usesGlass = AirGlassRuntime.shared.isLiquidGlassActive

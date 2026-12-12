@@ -323,6 +323,7 @@ final class CaptureOutputDelivery {
             )
         }()
 
+        var recordedAsset = asset
         quickOverlay.present(
             image: image,
             dragFile: dragFile,
@@ -332,23 +333,37 @@ final class CaptureOutputDelivery {
             onEdit: { [weak self] in self?.editor.openEditor(document: document, sourceAssetID: asset?.id) },
             onPin: { [weak self] in self?.pins.addPin(image: image, scale: document.sourceScale, near: NSEvent.mouseLocation) },
             onStash: { [weak self] in
-                guard let self, let store = self.archive.libraryStore else { return }
-                let targetAsset = asset ?? (try? store.recordImageAsset(
-                    image: image, kind: .screenshot,
-                    title: ImageDocument.formatFilename(template: self.preferences.filenameTemplate, appName: document.sourceAppName),
-                    sourceApp: document.sourceAppName
-                ))
-                if let targetAsset {
-                    _ = try? store.stashAsset(targetAsset)
+                guard let self else { return false }
+                guard let store = self.archive.libraryStore else {
+                    self.feedback.showToast(L10n.t("资料库不可用，请稍后重试", "Library unavailable. Try again later."))
+                    return false
+                }
+                do {
+                    let target = try recordedAsset ?? store.recordImageAsset(
+                        image: image, kind: .screenshot,
+                        title: ImageDocument.formatFilename(template: self.preferences.filenameTemplate, appName: document.sourceAppName),
+                        sourceApp: document.sourceAppName
+                    )
+                    recordedAsset = target
+                    _ = try store.stashAsset(target)
                     self.archive.onArchiveChanged()
                     self.feedback.showToast(L10n.t("已收纳到晾衣架", "Added to Stash"))
+                    return true
+                } catch {
+                    self.feedback.showToast(L10n.t("收纳失败，已保留缩略图", "Couldn't stash. Thumbnail kept."))
+                    return false
                 }
             },
             onCopy: { [weak self] in
-                guard let self else { return }
-                if let png = try? ImageDocument.pngData(image), (try? self.pasteboard.copyPNGToClipboard(png)) != nil {
-                    self.feedback.showCaptureReceipt(CaptureDeliveryReceipt(dimensions: subtitle, copied: true, archived: asset != nil,
-                                                                             savedURL: pendingReceipt?.savedURL ?? savedURL))
+                guard let self else { return false }
+                do {
+                    try self.pasteboard.copyImageToClipboard(image)
+                    self.feedback.showCaptureReceipt(CaptureDeliveryReceipt(dimensions: subtitle, copied: true,
+                        archived: recordedAsset != nil, savedURL: pendingReceipt?.savedURL ?? savedURL))
+                    return true
+                } catch {
+                    self.feedback.showToast(L10n.t("复制失败，已保留缩略图", "Couldn't copy. Thumbnail kept."))
+                    return false
                 }
             },
             onSave: { [weak self] in

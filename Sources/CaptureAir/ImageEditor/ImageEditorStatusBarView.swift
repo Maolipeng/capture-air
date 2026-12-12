@@ -48,6 +48,19 @@ struct ImageEditorStatusBarView: View {
                 }
             }
 
+            zoomControls
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .airToolGroup(scheme, radius: 18)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 5)
+        .airGlassBar(fallback: .bar)
+        .onGeometryChange(for: Bool.self, of: { $0.size.width < 700 }) { compact = $0 }
+    }
+
+    private var zoomControls: some View {
+        HStack(spacing: 6) {
             HStack(spacing: 2) {
                 zoomModePill(id: "fit", title: L10n.t("适应", "Fit"), active: model.zoomMode == .fitWindow, helpText: L10n.t("完整适应窗口 (⌘0)", "Fit to Window (⌘0)")) {
                     model.setZoomMode(.fitWindow)
@@ -70,7 +83,6 @@ struct ImageEditorStatusBarView: View {
                 .keyboardShortcut("1", modifiers: .command)
             }
             .padding(2.5)
-            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .fixedSize()
 
             HStack(spacing: 5) {
@@ -108,17 +120,12 @@ struct ImageEditorStatusBarView: View {
                     Text("\(Int((model.zoom * 100).rounded()))%")
                         .font(AirType.captionMedium.monospacedDigit())
                         .frame(width: 50, height: 24)
-                        .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help(L10n.t("缩放比例预设（支持触控板双指捏合、⌘+滚轮缩放与空格拖动画布）", "Zoom Presets (Pinch, ⌘+Scroll to zoom, Space+Drag to pan)"))
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .airGlassBar(fallback: .bar)
-        .onGeometryChange(for: Bool.self, of: { $0.size.width < 660 }) { compact = $0 }
     }
 
     private func zoomModePill(id: String, title: String, active: Bool, helpText: String, action: @escaping () -> Void) -> some View {

@@ -87,7 +87,7 @@ struct ImageEditorToolbarView: View {
                     }
                 }
                 .padding(2.5)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                .airToolGroup(scheme, radius: 8.5)
 
                 HStack(spacing: 4) {
                     if !compactToolbar {
@@ -156,6 +156,14 @@ struct ImageEditorToolbarView: View {
                             }
                         }
                         Divider()
+                        layoutMenu
+                        Button(L10n.t("复制标注样式", "Copy Annotation Style")) { model.copyLayerStyle() }
+                            .keyboardShortcut("c", modifiers: [.command, .option])
+                            .disabled(model.selectedLayerID == nil)
+                        Button(L10n.t("粘贴标注样式", "Paste Annotation Style")) { model.pasteLayerStyle() }
+                            .keyboardShortcut("v", modifiers: [.command, .option])
+                            .disabled(model.selectedLayerID == nil || model.copiedStyle == nil)
+                        Divider()
                         Button { model.showFeedbackSheet = true } label: { Label(L10n.t("生成问题反馈包…", "Create Issue Bundle…"), systemImage: "shippingbox") }
                     } label: {
                         HStack(spacing: 4) {
@@ -167,7 +175,7 @@ struct ImageEditorToolbarView: View {
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 10)
                         .frame(height: 28)
-                        .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                        .airToolGroup(scheme, radius: 7.5)
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
@@ -203,7 +211,7 @@ struct ImageEditorToolbarView: View {
                         .font(AirType.control)
                         .padding(.horizontal, 10)
                         .frame(height: 28)
-                        .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                        .airToolGroup(scheme, radius: 7.5)
                 }
                 .buttonStyle(AirPressButtonStyle())
                 .keyboardShortcut("s", modifiers: .command)
@@ -296,7 +304,7 @@ struct ImageEditorToolbarView: View {
                     }
                 }
                 .padding(3)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .airToolGroup(scheme, radius: 8)
             }
 
             if canSetStroke || canSetFont {
@@ -347,7 +355,7 @@ struct ImageEditorToolbarView: View {
                     }
                 }
                 .padding(3)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .airToolGroup(scheme, radius: 8)
             }
 
             if model.selectedLayerID != nil {
@@ -391,7 +399,7 @@ struct ImageEditorToolbarView: View {
                         }
                     }
                     .padding(3)
-                    .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .airToolGroup(scheme, radius: 8)
                 }
             }
             if canSetFont {
@@ -417,18 +425,33 @@ struct ImageEditorToolbarView: View {
                         }
                     }
                     .padding(3)
-                    .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .airToolGroup(scheme, radius: 8)
                 }
             }
         }
         .padding(14)
     }
 
+    private var layoutMenu: some View {
+        Menu(L10n.t("对齐与分布", "Align and Distribute")) {
+            Button(L10n.t("左对齐", "Align Left")) { model.arrange(.left) }
+            Button(L10n.t("顶对齐", "Align Top")) { model.arrange(.top) }
+            Button(L10n.t("水平居中", "Center Horizontally")) { model.arrange(.centerX) }
+            Button(L10n.t("垂直居中", "Center Vertically")) { model.arrange(.centerY) }
+            Divider()
+            Button(L10n.t("水平等间距", "Distribute Horizontally")) { model.arrange(.horizontal) }
+                .disabled(model.selectedLayerIDs.count < 3)
+            Button(L10n.t("垂直等间距", "Distribute Vertically")) { model.arrange(.vertical) }
+                .disabled(model.selectedLayerIDs.count < 3)
+        }
+        .disabled(model.selectedLayerIDs.count < 2)
+    }
+
     private func toolGroup(_ tools: [AnnotationTool]) -> some View {
         ForEach(tools) { tool in
             AirIconButton(
                 icon: tool.symbol,
-                title: tool.title,
+                title: tool == .move ? L10n.t("移动 · Shift 点选多个标注", "Move · Shift-click to select multiple annotations") : tool.title,
                 isSelected: model.tool == tool,
                 size: CGSize(width: 27, height: 26),
                 selectionNamespace: toolSelection
@@ -456,7 +479,7 @@ struct ImageEditorToolbarView: View {
             .foregroundStyle(disabled ? .tertiary : .primary)
             .padding(.horizontal, 9)
             .frame(height: 28)
-            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+            .airToolGroup(scheme, radius: 7.5)
         }
         .buttonStyle(AirPressButtonStyle())
         .disabled(disabled)

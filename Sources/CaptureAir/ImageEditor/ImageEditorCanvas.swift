@@ -7,8 +7,10 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     var previewLayer: AnnotationLayer?
     private var dragStart: CGPoint?
     private var dragPoints: [CGPoint] = []
+    private var groupOrigins: [UUID: AnnotationLayer] = [:]
     private var movingLayerOrig: AnnotationLayer?
     private var dragBaseImage: CGImage?
+    private(set) var dragForeground: [AnnotationLayer] = []
     private var draggedLayer: AnnotationLayer?
     private(set) var resizingLayerHandle: AnnotationLayer.ControlHandle?
     private let textEditor = AnnotationTextEditor()
@@ -335,8 +337,14 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let px = toSourcePixel(pt)
         let hitTolerance = 16 / max(0.01, scaleToView)
 
-        // First: check control handles on the currently selected layer (in ANY tool!)
-        if let selID = model.selectedLayerID,
+        if model.tool == .move, event.modifierFlags.contains(.shift),
+           let hit = model.document.topmostLayer(at: px, tolerance: hitTolerance) {
+            model.toggleLayer(hit)
+            needsDisplay = true
+            return
+        }
+
+        if model.selectedLayerIDs.count == 1, let selID = model.selectedLayerID,
            let selected = model.document.state.layers.first(where: { $0.id == selID }),
            let handle = selected.hitTestHandle(px, tolerance: hitTolerance) {
             movingLayerOrig = selected
@@ -361,6 +369,12 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             || (hitLayer != nil && hitLayer?.id == model.selectedLayerID)
 
         if wantsDirectLayerDrag, let hitLayer {
+            if model.selectedLayerIDs.count > 1, model.selectedLayerIDs.contains(hitLayer.id) {
+                groupOrigins = Dictionary(uniqueKeysWithValues: model.selectedLayers.map { ($0.id, $0) })
+                movingLayerOrig = hitLayer
+                dragStart = px
+                return
+            }
             model.selectedLayerID = hitLayer.id
             model.color = hitLayer.color
             movingLayerOrig = hitLayer
@@ -430,6 +444,16 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let pt = convert(event.locationInWindow, from: nil)
         let end = toSourcePixel(pt)
 
+        if !groupOrigins.isEmpty {
+            model.document.mutateContinuously { state in
+                for index in state.layers.indices {
+                    guard let original = groupOrigins[state.layers[index].id] else { continue }
+                    state.layers[index] = original.translated(dx: end.x - start.x, dy: end.y - start.y)
+                }
+            }
+            syncWithModel()
+            return
+        }
         if let orig = movingLayerOrig {
             let updated: AnnotationLayer
             if let handle = resizingLayerHandle {
@@ -495,6 +519,11 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             syncWithModel()
             return
         }
+        if event.keyCode == 53, model.selectedLayerIDs.count > 1 {
+            model.selectedLayerIDs = []
+            needsDisplay = true
+            return
+        }
         if event.keyCode == 49 && !textEditor.isEditing { // Space to pan
             if !isSpaceHeld {
                 isSpaceHeld = true
@@ -516,12 +545,11 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             return
         }
         if !textEditor.isEditing, [123, 124, 125, 126].contains(event.keyCode),
-           let selID = model.selectedLayerID,
-           let layer = model.document.state.layers.first(where: { $0.id == selID }) {
+           model.selectedLayerID != nil {
             let step: CGFloat = (event.modifierFlags.contains(.shift) ? 10 : 1) * model.document.sourceScale
             let dx: CGFloat = event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
             let dy: CGFloat = event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
-            model.document.updateLayer(layer.translated(dx: dx, dy: dy))
+            model.editSelection { $0 = $0.translated(dx: dx, dy: dy) }
             syncWithModel()
             return
         }
@@ -532,7 +560,9 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         guard movingLayerOrig != nil else { return }
         let preview = draggedLayer
         movingLayerOrig = nil
+        groupOrigins.removeAll()
         dragBaseImage = nil
+        dragForeground = []
         draggedLayer = nil
         resizingLayerHandle = nil
         if let preview {
@@ -546,20 +576,29 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     }
 
     private func prepareLayerDragPreview(_ layer: AnnotationLayer) {
-        // Isolate the top layer during a drag so only its changing area needs compositing.
-        // Decorations and layers with content above them still require the full renderer.
+        // Keep lower layers in a static bitmap and replay upper vectors in the dirty region.
+        // Global masks, transforms and sampled foreground effects use the full renderer.
         let state = model.document.state
-        guard state.layers.last?.id == layer.id, state.quarterTurns == 0,
+        guard let index = state.layers.firstIndex(where: { $0.id == layer.id }), state.quarterTurns == 0,
               !state.beautify.enabled, !state.watermark.enabled, !state.retro.enabled else { return }
         switch layer.shape {
-        case .arrow, .line, .rectangle, .ellipse, .brush, .solidRedact, .blur, .mosaic:
-            if state.layers.count == 1 {
+        case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .solidRedact, .blur, .mosaic:
+            let foreground = state.layers.dropFirst(index + 1)
+            guard foreground.allSatisfy({ upper in
+                switch upper.shape {
+                case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .solidRedact: true
+                default: false
+                }
+            }) else { return }
+            if index == 0 {
                 dragBaseImage = model.renderOriginalPreviewImage()
             } else {
-                var base = model.document
-                base.removeLayer(id: layer.id)
+                let base = ImageDocument(sourceImage: model.document.sourceImage,
+                                         sourceScale: model.document.sourceScale,
+                                         cropRect: state.cropRect, layers: Array(state.layers.prefix(index)))
                 dragBaseImage = try? base.renderComposite()
             }
+            if dragBaseImage != nil { dragForeground = Array(foreground) }
         default: break
         }
     }

@@ -20,10 +20,10 @@ final class QuickOverlayItem: Identifiable {
     var isPinnedOpen = false
     let onEdit: () -> Void
     let onPin: () -> Void
-    let onStash: () -> Void
+    let onStash: () -> Bool
     let onOCR: () -> Void
     let onEvidence: () -> Void
-    let onCopy: () -> Void
+    let onCopy: () -> Bool
     let onSave: () -> Void
 
     init(
@@ -34,10 +34,10 @@ final class QuickOverlayItem: Identifiable {
         pendingReceipt: CaptureDeliveryReceipt? = nil,
         onEdit: @escaping () -> Void,
         onPin: @escaping () -> Void,
-        onStash: @escaping () -> Void,
+        onStash: @escaping () -> Bool,
         onOCR: @escaping () -> Void,
         onEvidence: @escaping () -> Void = {},
-        onCopy: @escaping () -> Void = {},
+        onCopy: @escaping () -> Bool,
         onSave: @escaping () -> Void = {}
     ) {
         self.image = image

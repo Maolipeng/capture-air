@@ -28,7 +28,8 @@ final class ImageEditorModel {
     var zoom: Double = 1.0
     var showInspector = true
     var showOriginalPreview = false
-    var selectedLayerID: UUID?
+    var selectedLayerIDs: [UUID] = []
+    var copiedStyle: (color: AnnotationColor, width: CGFloat)?
     var pendingSuggestions: [RedactionSuggestion] = []
     var statusMessage: String?
     let exportJob = ExportJob()
@@ -134,6 +135,7 @@ final class ImageEditorModel {
     }
 
     func selectTool(_ nextTool: AnnotationTool) {
+        if nextTool != .move, selectedLayerIDs.count > 1 { selectedLayerIDs = [] }
         tool = nextTool
         if nextTool.supportsColor {
             color = resolveToolColor(nextTool)
@@ -145,22 +147,16 @@ final class ImageEditorModel {
         if tool.supportsColor {
             onToolColorChanged(tool, nextColor)
         }
-        // If an annotation is currently selected in Move mode, immediately re-color it live.
-        if let selID = selectedLayerID,
-           var layer = document.state.layers.first(where: { $0.id == selID }) {
-            layer.color = nextColor
-            document.updateLayer(layer)
+        if selectedLayerID != nil {
+            editSelection { $0.color = nextColor }
             statusMessage = L10n.t("已更新所选标注颜色为「\(nextColor.title)」", "Updated selected annotation color to \(nextColor.title)")
         }
     }
 
     func selectStroke(_ nextStroke: StrokePreset) {
         stroke = nextStroke
-        if let selID = selectedLayerID,
-           var layer = document.state.layers.first(where: { $0.id == selID }) {
-            layer.strokeWidth = nextStroke.points * document.sourceScale
-            document.updateLayer(layer)
-        }
+        let width = nextStroke.points * document.sourceScale
+        editSelection { $0.strokeWidth = width }
     }
 
     var hasEditsToCompare: Bool {
@@ -403,13 +399,20 @@ final class ImageEditorModel {
     private func runImageExport(snapshot: ImageDocument, scale: ExportScale, format: ExportFormat,
                                 quality: Double, destination: ImageExportDestination) {
         statusMessage = nil
-        exportJob.start(L10n.t("导出图片", "Export Image")) { [weak self] report in
+        let name = switch destination {
+        case .file(let url): url.lastPathComponent
+        case .folder(_, let basename): basename + "." + format.fileExtension
+        }
+        exportJob.start(L10n.t("导出图片", "Export Image"),
+                        target: .init(name: name, type: format.contentType)) { [weak self] replacement, report in
             guard let self else { throw CancellationError() }
+            let destination = replacement.map(ImageExportDestination.file) ?? destination
             let source = self.document.version == snapshot.version
                 ? self.renderPreviewImage() : try snapshot.renderComposite()
             guard let source else { throw CaptureError.unableToRender }
             let (image, url) = try await ExportJob.work {
                 report(.processing(fraction: nil))
+                try Task.checkCancellation()
                 let image = try snapshot.scaledForExport(source, scale: scale)
                 try Task.checkCancellation()
                 let bytes = try ImageDocument.encode(image, format: format, jpegQuality: quality)
@@ -607,22 +610,16 @@ final class ImageEditorModel {
     }
 
     var selectedRedactionStyle: AnnotationLayer.RedactionStyle? {
-        guard let selID = selectedLayerID,
+        guard selectedLayerIDs.count == 1, let selID = selectedLayerID,
               let layer = document.state.layers.first(where: { $0.id == selID }) else { return nil }
         return layer.redactionStyle
     }
 
     func switchSelectedRedactionStyle(_ style: AnnotationLayer.RedactionStyle) {
-        guard let selID = selectedLayerID,
+        guard selectedLayerIDs.count == 1, let selID = selectedLayerID,
               let layer = document.state.layers.first(where: { $0.id == selID }) else { return }
         let updated = layer.withRedactionStyle(style, sourceScale: document.sourceScale)
         document.updateLayer(updated)
         statusMessage = L10n.t("已切换所选脱敏为「\(style.title)」", "Switched redaction style to \(style.title)")
-    }
-
-    func deleteSelectedLayer() {
-        guard let id = selectedLayerID else { return }
-        document.removeLayer(id: id)
-        selectedLayerID = nil
     }
 }

@@ -78,7 +78,9 @@ final class GIFStudioModel {
         let maxEdge = maxLongEdge
         let loopCount = loopForever ? 0 : 1
         statusMessage = nil
-        exportJob.start(copy ? L10n.t("复制 GIF", "Copy GIF") : L10n.t("导出 GIF", "Export GIF")) { [weak self] report in
+        exportJob.start(copy ? L10n.t("复制 GIF", "Copy GIF") : L10n.t("导出 GIF", "Export GIF"),
+                        target: copy ? nil : .init(name: destination.lastPathComponent, type: .gif)) { [weak self] replacement, report in
+            let destination = replacement ?? destination
             do {
                 let data = try await ExportJob.work {
                     try MediaExporter.exportGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loopCount,
@@ -91,9 +93,11 @@ final class GIFStudioModel {
                     try Task.checkCancellation()
                     let pb = NSPasteboard.general
                     pb.clearContents()
-                    pb.writeObjects([destination as NSURL])
-                    pb.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier))
-                    pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                    let item = NSPasteboardItem()
+                    item.setString(destination.absoluteString, forType: .fileURL)
+                    item.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                    guard item.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier)),
+                          pb.writeObjects([item]) else { throw CaptureError.unableToCopy }
                     self?.statusMessage = L10n.t("已复制 GIF（\(sizeLabel)），可用 ⌘V 粘贴", "Copied GIF (\(sizeLabel)). Paste with ⌘V.")
                 } else {
                     self?.statusMessage = L10n.t("已导出 \(destination.lastPathComponent)（\(sizeLabel)）", "Exported \(destination.lastPathComponent) (\(sizeLabel))")

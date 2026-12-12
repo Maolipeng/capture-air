@@ -354,20 +354,41 @@ extension ImageDocument {
 
     private final class PixelEffectCache: @unchecked Sendable {
         static let shared = PixelEffectCache()
-        private let cache: NSCache<NSString, CGImage> = {
-            let c = NSCache<NSString, CGImage>()
+        private final class Entry {
+            weak var source: CGImage?
+            let result: CGImage
+
+            init(source: CGImage, result: CGImage) {
+                self.source = source
+                self.result = result
+            }
+        }
+
+        private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
+        private init() {
+            pressure.setEventHandler { [weak self] in
+                self?.removeAll()
+                ImageDocument.sharedCIContext.clearCaches()
+            }
+            pressure.activate()
+        }
+
+        private let cache: NSCache<NSString, Entry> = {
+            let c = NSCache<NSString, Entry>()
             c.countLimit = 48
             c.totalCostLimit = 32 * 1024 * 1024
             return c
         }()
 
-        func image(forKey key: String) -> CGImage? {
-            cache.object(forKey: key as NSString)
+        func image(forKey key: String, source: CGImage) -> CGImage? {
+            // An allocator can reuse a previous document's image address.
+            guard let entry = cache.object(forKey: key as NSString), entry.source === source else { return nil }
+            return entry.result
         }
 
-        func store(_ image: CGImage, forKey key: String) {
+        func store(_ image: CGImage, forKey key: String, source: CGImage) {
             let cost = max(1, image.bytesPerRow * image.height)
-            cache.setObject(image, forKey: key as NSString, cost: cost)
+            cache.setObject(Entry(source: source, result: image), forKey: key as NSString, cost: cost)
         }
 
         func removeAll() {
@@ -390,21 +411,27 @@ extension ImageDocument {
         guard clamped.width >= 2, clamped.height >= 2 else { return nil }
         let blurRadius = max(6, radius)
         if let previewScale {
-            let scale = min(1, max(0.1, previewScale), 960 / max(clamped.width, clamped.height))
+            // A soft preview needs fewer samples than the final, full-resolution blur.
+            let scale = min(1, max(0.1, previewScale), 640 / max(clamped.width, clamped.height),
+                            max(0.125, 12 / blurRadius))
             if scale < 1 {
-                guard let cropped = image.cropping(to: clamped),
-                      let sized = try? resize(cropped, width: max(2, Int((clamped.width * scale).rounded())),
-                                              height: max(2, Int((clamped.height * scale).rounded())),
-                                              colorSpace: compatibleColorSpace(for: image)) else { return nil }
-                return gaussianBlur(sized, radius: blurRadius * scale)
+                guard let cropped = image.cropping(to: clamped) else { return nil }
+                let size = CGSize(width: max(2, (clamped.width * scale).rounded()),
+                                  height: max(2, (clamped.height * scale).rounded()))
+                // Keep the resize and blur in a single Core Image render graph.
+                let input = CIImage(cgImage: cropped).clampedToExtent()
+                    .transformed(by: CGAffineTransform(scaleX: size.width / clamped.width,
+                                                       y: size.height / clamped.height))
+                let output = input.applyingGaussianBlur(sigma: blurRadius * scale)
+                return sharedCIContext.createCGImage(output, from: CGRect(origin: .zero, size: size))
             }
         }
-        let cacheKey = "b:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Int(blurRadius.rounded()))"
-        if let cached = PixelEffectCache.shared.image(forKey: cacheKey) {
+        let cacheKey = "b:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(blurRadius.bitPattern)"
+        if let cached = PixelEffectCache.shared.image(forKey: cacheKey, source: image) {
             return cached
         }
         guard let cropped = image.cropping(to: clamped), let rendered = gaussianBlur(cropped, radius: blurRadius) else { return nil }
-        PixelEffectCache.shared.store(rendered, forKey: cacheKey)
+        PixelEffectCache.shared.store(rendered, forKey: cacheKey, source: image)
         return rendered
     }
 
@@ -422,8 +449,8 @@ extension ImageDocument {
         let clamped = rect.integral.intersection(bounds)
         guard clamped.width >= 1, clamped.height >= 1 else { return nil }
         let step = max(6, blockSize)
-        let cacheKey = "m:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Int(step.rounded()))"
-        if let cached = PixelEffectCache.shared.image(forKey: cacheKey) {
+        let cacheKey = "m:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(step.bitPattern)"
+        if let cached = PixelEffectCache.shared.image(forKey: cacheKey, source: image) {
             return cached
         }
         guard let cropped = image.cropping(to: clamped) else { return nil }
@@ -434,7 +461,7 @@ extension ImageDocument {
         ctx.interpolationQuality = .medium
         ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: w, height: h))
         guard let rendered = ctx.makeImage() else { return nil }
-        PixelEffectCache.shared.store(rendered, forKey: cacheKey)
+        PixelEffectCache.shared.store(rendered, forKey: cacheKey, source: image)
         return rendered
     }
 

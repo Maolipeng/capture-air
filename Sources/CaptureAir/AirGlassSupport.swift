@@ -213,8 +213,15 @@ private struct AirGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
 }
 
 extension AirTheme {
+    static let iceHighlight = Color(red: 0.87, green: 0.97, blue: 1)
+
+    static func dockBacking(increased: Bool, control: Bool = false) -> Color {
+        Color(red: 0.035, green: 0.065, blue: 0.09)
+            .opacity(increased ? 0.74 : (control ? 0.49 : 0.53))
+    }
+
     static func neutralGlassBacking(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.09, green: 0.11, blue: 0.13) : Color(red: 0.96, green: 0.97, blue: 0.98)
+        scheme == .dark ? Color(red: 0.098, green: 0.141, blue: 0.18) : Color(red: 0.949, green: 0.969, blue: 0.98)
     }
 
     static func readableGlassBacking(_ scheme: ColorScheme, increased: Bool) -> Color {
@@ -267,6 +274,23 @@ extension AirTheme {
 }
 
 extension View {
+    @ViewBuilder
+    func airToolGroup(_ scheme: ColorScheme, radius: CGFloat = 9) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if AirGlassRuntime.shared.isLiquidGlassActive {
+            background {
+                shape.fill(LinearGradient(colors: [
+                    AirTheme.iceHighlight.opacity(scheme == .dark ? 0.105 : 0.33),
+                    AirTheme.glacialBlue.opacity(scheme == .dark ? 0.045 : 0.065)
+                ], startPoint: .top, endPoint: .bottom))
+                .overlay { shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.8) }
+                .shadow(color: .black.opacity(scheme == .dark ? 0.15 : 0.06), radius: 2, y: 1)
+            }
+        } else {
+            background(AirTheme.trayFill(scheme), in: shape)
+        }
+    }
+
     /// Adds a neutral lens for selection controls while respecting the configured surface style.
     @ViewBuilder
     func airSelectionLens<S: InsettableShape>(
@@ -278,7 +302,12 @@ extension View {
                 background {
                     let lens = Color.clear
                         .glassEffect(.clear.interactive(), in: shape)
-                        .overlay { shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 1) }
+                        .overlay {
+                            shape.fill(LinearGradient(colors: [AirTheme.iceHighlight.opacity(0.20), .clear,
+                                AirTheme.glacialBlue.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 1)
+                        }
+                        .shadow(color: .black.opacity(scheme == .dark ? 0.23 : 0.11), radius: 2, y: 1)
                         .allowsHitTesting(false)
                     if let namespace {
                         lens.matchedGeometryEffect(id: "SelectionLens", in: namespace)

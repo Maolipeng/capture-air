@@ -1,12 +1,18 @@
 import CaptureAirCore
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 @Observable
 final class ExportJob {
     typealias Report = @Sendable (MediaExportProgress) -> Void
-    typealias Operation = @MainActor (@escaping Report) async throws -> Void
+    struct FileTarget {
+        let name: String
+        let type: UTType
+    }
+
+    typealias Operation = @MainActor (URL?, @escaping Report) async throws -> Void
 
     enum Phase: Equatable {
         case running(MediaExportProgress)
@@ -16,6 +22,8 @@ final class ExportJob {
     }
 
     private(set) var phase: Phase?
+    private(set) var target: FileTarget?
+    private var replacement: URL?
     private(set) var title = ""
     @ObservationIgnored private var operation: Operation?
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -27,9 +35,11 @@ final class ExportJob {
         return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
     }
 
-    func start(_ title: String, operation: @escaping Operation) {
+    func start(_ title: String, target: FileTarget? = nil, operation: @escaping Operation) {
         guard !isRunning else { return }
         self.title = title
+        self.target = target
+        replacement = nil
         self.operation = operation
         launch(operation)
     }
@@ -37,6 +47,21 @@ final class ExportJob {
     func retry() {
         guard !isRunning, let operation else { return }
         launch(operation)
+    }
+
+    func chooseDestination() {
+        guard let target, case .failed = phase else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [target.type]
+        panel.nameFieldStringValue = replacement?.lastPathComponent ?? target.name
+        panel.canCreateDirectories = true
+        let generation = attempt
+        AirTheme.presentDialog(panel) { [weak self] result in
+            guard let self, result == .OK, let url = panel.url,
+                  self.attempt == generation, case .failed = self.phase else { return }
+            self.replacement = url
+            self.retry()
+        }
     }
 
     func cancel() {
@@ -48,6 +73,9 @@ final class ExportJob {
     func dismissResult() {
         guard !isRunning else { return }
         operation = nil
+        target = nil
+        replacement = nil
+        attempt = nil
         phase = nil
     }
 
@@ -55,10 +83,11 @@ final class ExportJob {
         let id = UUID()
         attempt = id
         phase = .running(.preparing)
+        let destination = replacement
         task = Task { [weak self] in
             do {
                 try Task.checkCancellation()
-                try await operation { [weak self] progress in
+                try await operation(destination) { [weak self] progress in
                     Task { @MainActor in
                         guard let self, self.attempt == id, case .running(let old) = self.phase else { return }
                         if old == .finalizing { return }
@@ -68,13 +97,14 @@ final class ExportJob {
                     }
                 }
                 self?.operation = nil
+                self?.target = nil
+                self?.replacement = nil
                 self?.phase = nil
             } catch is CancellationError {
                 self?.phase = .cancelled
             } catch {
                 self?.phase = .failed(MediaExportFile.failureMessage(error))
             }
-            self?.attempt = nil
             self?.task = nil
         }
     }
@@ -123,6 +153,9 @@ struct ExportJobBar: View {
                 .lineLimit(1)
                 .help(message)
             Spacer(minLength: 4)
+            if case .failed = job.phase, job.target != nil {
+                Button(L10n.t("换位置重试", "Choose Location…")) { job.chooseDestination() }
+            }
             Button(L10n.t("重试", "Retry")) { job.retry() }
             AirIconButton(icon: "xmark", title: L10n.t("关闭导出提示", "Dismiss Export Status"),
                           size: CGSize(width: 23, height: 23)) { job.dismissResult() }
