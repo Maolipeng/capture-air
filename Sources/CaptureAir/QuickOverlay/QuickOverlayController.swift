@@ -1,4 +1,5 @@
 import AppKit
+import CaptureAirCore
 import Observation
 import SwiftUI
 
@@ -15,12 +16,16 @@ final class QuickOverlayController {
     private var dismissTask: Task<Void, Never>?
     private var isHovering = false
     private var isEditingLabel = false
+    private var draggingItems: Set<UUID> = []
+    private var menuItemID: UUID?
     private let stackState = QuickOverlayStackState()
     private let preferences: AppPreferences
+    private let feedback: CaptureFeedback
     private var currentScreenVisibleFrame: CGRect = CGRect(x: 0, y: 0, width: 1280, height: 800)
 
-    init(preferences: AppPreferences) {
+    init(preferences: AppPreferences, feedback: CaptureFeedback) {
         self.preferences = preferences
+        self.feedback = feedback
         observeDismissDuration()
     }
 
@@ -87,6 +92,8 @@ final class QuickOverlayController {
         dismissTask = nil
         isEditingLabel = false
         isHovering = false
+        draggingItems.removeAll()
+        menuItemID = nil
         stackState.removeAll()
         panel?.orderOut(nil)
     }
@@ -155,6 +162,24 @@ final class QuickOverlayController {
             onDismissItem: { [weak self] id in self?.dismissItem(id: id) },
             onPreview: { [weak self] id in self?.previewItem(id: id) },
             onDragDelivered: { [weak self] id in self?.finishDrag(id: id) },
+            onDragChanged: { [weak self] id, dragging in
+                guard let self else { return }
+                if dragging {
+                    draggingItems.insert(id)
+                } else {
+                    draggingItems.remove(id)
+                }
+                scheduleDismiss(for: .resume)
+            },
+            onMenuChanged: { [weak self] id, showing in
+                guard let self else { return }
+                if showing {
+                    menuItemID = id
+                } else if menuItemID == id {
+                    menuItemID = nil
+                }
+                scheduleDismiss(for: .resume)
+            },
             onTogglePinOpen: { [weak self] id in
                 guard let self, let item = self.stackState.item(id: id) else { return }
                 item.isPinnedOpen.toggle()
@@ -180,6 +205,7 @@ final class QuickOverlayController {
     }
 
     private func finishDrag(id: UUID) {
+        feedback.showToast(L10n.t("已拖放截图", "Screenshot dropped"))
         guard let item = stackState.item(id: id), !item.isPinnedOpen else { return }
         dismissItem(id: id)
     }
@@ -224,11 +250,13 @@ final class QuickOverlayController {
         dismissTask = nil
         let duration = preferences.quickOverlayDuration
         guard duration != .manual, !stackState.items.isEmpty, !isHovering, !isEditingLabel,
+              draggingItems.isEmpty, menuItemID == nil,
               !hasAnyPinnedOpenItem, !previewWindow.isVisible else { return }
         dismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard let self, !Task.isCancelled, self.preferences.quickOverlayDuration == duration,
-                  !self.isHovering, !self.isEditingLabel, !self.hasAnyPinnedOpenItem, !self.previewWindow.isVisible else { return }
+                  !self.isHovering, !self.isEditingLabel, self.draggingItems.isEmpty, self.menuItemID == nil,
+                  !self.hasAnyPinnedOpenItem, !self.previewWindow.isVisible else { return }
             self.dismiss()
         }
     }

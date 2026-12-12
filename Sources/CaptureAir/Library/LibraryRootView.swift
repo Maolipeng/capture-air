@@ -158,18 +158,6 @@ struct LibraryRootView: View {
             Spacer()
 
             if vm.activeTab == .history {
-                AirPrimaryCTA(
-                    title: L10n.t("多图拼图 (\(vm.selectedAssetIDs.count))", "Collage (\(vm.selectedAssetIDs.count))"),
-                    icon: "rectangle.split.2x2",
-                    height: 28,
-                    compact: true
-                ) {
-                    vm.showCollageSheet = true
-                }
-                .disabled(vm.selectedAssetIDs.count < 2 || vm.selectedAssetIDs.count > 4)
-                .opacity((vm.selectedAssetIDs.count < 2 || vm.selectedAssetIDs.count > 4) ? 0.42 : 1)
-                .help(L10n.t("勾选 2–4 张图片生成横向、纵向或 2×2 对比拼图", "Select 2–4 images to create a horizontal, vertical, or 2×2 collage"))
-
                 Button(L10n.t("清空历史", "Clear History")) { vm.clearHistory() }
                     .disabled(vm.assets.isEmpty)
             } else if vm.activeTab == .clipboard {

@@ -9,6 +9,8 @@ struct QuickOverlayStackView: View {
     let onDismissItem: (UUID) -> Void
     let onPreview: (UUID) -> Void
     let onDragDelivered: (UUID) -> Void
+    let onDragChanged: (UUID, Bool) -> Void
+    let onMenuChanged: (UUID, Bool) -> Void
     let onTogglePinOpen: (UUID) -> Void
     let onStashAll: () -> Void
     let onDismissAll: () -> Void
@@ -54,6 +56,7 @@ struct QuickOverlayStackView: View {
                     onEdit: { onDismissItem(item.id); item.onEdit() },
                     onPin: { onDismissItem(item.id); item.onPin() },
                     onDragDelivered: { onDragDelivered(item.id) },
+                    onDragChanged: { onDragChanged(item.id, $0) },
                     onClose: { onDismissItem(item.id) }
                 )
             }
@@ -66,6 +69,8 @@ struct QuickOverlayStackView: View {
                     onTogglePinOpen: { onTogglePinOpen(newest.id) },
                     onPreview: { onPreview(newest.id) },
                     onDragDelivered: { onDragDelivered(newest.id) },
+                    onDragChanged: { onDragChanged(newest.id, $0) },
+                    onMenuChanged: { onMenuChanged(newest.id, $0) },
                     onEdit: { onDismissItem(newest.id); newest.onEdit() },
                     onPin: { onDismissItem(newest.id); newest.onPin() },
                     onStash: { newest.onStash(); onDismissItem(newest.id) },
@@ -75,6 +80,7 @@ struct QuickOverlayStackView: View {
                     onSave: { newest.onSave(); onDismissItem(newest.id) },
                     onClose: { onDismissItem(newest.id) }
                 )
+                .id(newest.id)
             }
         }
         .onHover(perform: onHoverChanged)

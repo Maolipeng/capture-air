@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ImageEditorStatusBarView: View {
     @Bindable var model: ImageEditorModel
+    @State private var compact = false
     @Namespace private var zoomPillNS
     @Environment(\.colorScheme) private var scheme
 
@@ -63,6 +64,7 @@ struct ImageEditorStatusBarView: View {
             }
             .padding(2.5)
             .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .fixedSize()
 
             HStack(spacing: 5) {
                 AirIconButton(icon: "minus.magnifyingglass", title: L10n.t("缩小 (⌘-)", "Zoom Out (⌘-)"), size: CGSize(width: 26, height: 26)) {
@@ -70,15 +72,17 @@ struct ImageEditorStatusBarView: View {
                 }
                 .keyboardShortcut("-", modifiers: .command)
 
-                Slider(
-                    value: Binding(
-                        get: { model.zoom },
-                        set: { model.setCustomZoom($0) }
-                    ),
-                    in: PreviewZoomCalculator.minZoom...PreviewZoomCalculator.maxZoom
-                )
-                .controlSize(.small)
-                .frame(width: 100)
+                if !compact {
+                    Slider(
+                        value: Binding(
+                            get: { model.zoom },
+                            set: { model.setCustomZoom($0) }
+                        ),
+                        in: PreviewZoomCalculator.minZoom...PreviewZoomCalculator.maxZoom
+                    )
+                    .controlSize(.small)
+                    .frame(width: 100)
+                }
 
                 AirIconButton(icon: "plus.magnifyingglass", title: L10n.t("放大 (⌘+)", "Zoom In (⌘+)"), size: CGSize(width: 26, height: 26)) {
                     model.stepZoom(zoomingIn: true)
@@ -107,6 +111,7 @@ struct ImageEditorStatusBarView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .airGlassBar(fallback: .bar)
+        .onGeometryChange(for: Bool.self, of: { $0.size.width < 660 }) { compact = $0 }
     }
 
     private func zoomModePill(id: String, title: String, active: Bool, helpText: String, action: @escaping () -> Void) -> some View {

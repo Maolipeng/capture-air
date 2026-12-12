@@ -32,16 +32,19 @@ struct DraggableThumbnailView: NSViewRepresentable {
     let dragFile: QuickOverlayDragFile
     let onPreview: () -> Void
     let onDragDelivered: () -> Void
+    var onDragChanged: (Bool) -> Void = { _ in }
     var onCommand: ((QuickOverlayKeyCommand) -> Void)?
 
     func makeNSView(context: Context) -> DraggableImageNSView {
         let view = DraggableImageNSView(image: image, dragFile: dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
+        view.onDragChanged = onDragChanged
         view.onCommand = onCommand
         return view
     }
 
     func updateNSView(_ nsView: DraggableImageNSView, context: Context) {
         nsView.update(image: image, dragFile: dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
+        nsView.onDragChanged = onDragChanged
         nsView.onCommand = onCommand
     }
 }
@@ -52,6 +55,7 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
     private var dragFile: QuickOverlayDragFile
     private var onPreview: () -> Void
     private var onDragDelivered: () -> Void
+    var onDragChanged: (Bool) -> Void = { _ in }
     var onCommand: ((QuickOverlayKeyCommand) -> Void)? {
         didSet {
             toolTip = onCommand == nil
@@ -61,7 +65,7 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
         }
     }
     private var dragStart: CGPoint?
-    private var activeDrag: (file: QuickOverlayDragFile, onDelivered: () -> Void)?
+    private var activeDrag: (file: QuickOverlayDragFile, onDelivered: () -> Void, onChanged: (Bool) -> Void)?
 
     init(image: CGImage, dragFile: QuickOverlayDragFile, onPreview: @escaping () -> Void, onDragDelivered: @escaping () -> Void) {
         self.cgImage = image
@@ -139,11 +143,15 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
         guard hypot(current.x - start.x, current.y - start.y) >= 4 else { return }
         dragStart = nil
 
-        activeDrag = (dragFile, onDragDelivered)
+        activeDrag = (dragFile, onDragDelivered, onDragChanged)
         let draggingItem = NSDraggingItem(pasteboardWriter: dragFile.url as NSURL)
         let preview = NSImage(cgImage: cgImage, size: bounds.size)
         draggingItem.setDraggingFrame(bounds, contents: preview)
         beginDraggingSession(with: [draggingItem], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        activeDrag?.onChanged(true)
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -153,6 +161,7 @@ final class DraggableImageNSView: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         let completedDrag = activeDrag
         activeDrag = nil
+        completedDrag?.onChanged(false)
         guard !operation.isEmpty, let completedDrag else { return }
         completedDrag.file.keepAvailableAfterDrop()
         completedDrag.onDelivered()

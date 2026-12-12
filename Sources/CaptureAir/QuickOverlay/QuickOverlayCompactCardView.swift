@@ -7,20 +7,23 @@ struct QuickOverlayCompactCardView: View {
     let onEdit: () -> Void
     let onPin: () -> Void
     let onDragDelivered: () -> Void
+    let onDragChanged: (Bool) -> Void
     let onClose: () -> Void
 
     @State private var hovered = false
+    @State private var dragging = false
 
     var body: some View {
         AirFloatingChrome(cornerRadius: 13, padding: 8) {
             HStack(spacing: 10) {
-                DraggableThumbnailView(image: item.image, dragFile: item.dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered)
+                DraggableThumbnailView(image: item.image, dragFile: item.dragFile, onPreview: onPreview,
+                                       onDragDelivered: onDragDelivered, onDragChanged: { active in
+                    dragging = active
+                    onDragChanged(active)
+                })
                     .frame(width: 82, height: 58)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(hovered ? AirTheme.glacialBlue.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: 1)
-                    )
+                    .overlay { QuickOverlayThumbnailRim(radius: 7, hovered: hovered, dragging: dragging) }
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(item.subtitle)

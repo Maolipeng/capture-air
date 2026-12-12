@@ -26,6 +26,7 @@ final class MP4StudioModel {
     var trimEnd: Double
     var cutRanges: [VideoCutRange] = []
     var pendingCutStart: Double?
+    private(set) var playheadTime: Double = 0
     var clickEvents: [RecordedClickEvent]
     var autoZoomEnabled: Bool = false
     var autoZoomScale: Double = 1.65
@@ -76,6 +77,10 @@ final class MP4StudioModel {
         self.onArchiveEvidence = onArchiveEvidence
 
         playback.renderOptions = { [weak self] in self?.currentRenderOptions }
+        playback.onTimeChange = { [weak self] seconds in
+            guard let self, seconds.isFinite else { return }
+            self.playheadTime = min(max(0, seconds), self.duration)
+        }
         playback.ensurePlaybackObserver()
         playback.preloadVideoNaturalSize { [weak self] in
             guard let self, autoZoomEnabled || beautifyEnabled else { return }
@@ -89,6 +94,30 @@ final class MP4StudioModel {
     func teardownPlaybackObserver() { playback.teardownPlaybackObserver() }
     func ensurePlaybackObserver() { playback.ensurePlaybackObserver() }
     func refreshLivePreview() { playback.refresh(currentRenderOptions) }
+
+    enum TrimEdge { case start, end }
+
+    func updateTrimEdge(_ edge: TrimEdge, to seconds: Double) {
+        guard duration >= 0.4, seconds.isFinite else { return }
+        switch edge {
+        case .start:
+            let target = max(0, min(seconds, trimEnd - 0.1))
+            guard trimStart != target else { return }
+            trimStart = target
+            seekTimeline(to: target)
+        case .end:
+            let target = min(duration, max(seconds, trimStart + 0.1))
+            guard trimEnd != target else { return }
+            trimEnd = target
+            seekTimeline(to: target)
+        }
+    }
+
+    func seekTimeline(to seconds: Double) {
+        guard seconds.isFinite else { return }
+        playheadTime = min(max(0, seconds), duration)
+        playback.scrub(to: playheadTime)
+    }
 
     var enabledClickCount: Int {
         clickEvents.filter(\.isEnabled).count

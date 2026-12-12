@@ -34,7 +34,7 @@ final class CaptureOutputDelivery {
         self.aiPanel = aiPanel
         self.superActions = superActions
         self.feedback = feedback
-        self.quickOverlay = QuickOverlayController(preferences: preferences)
+        self.quickOverlay = QuickOverlayController(preferences: preferences, feedback: feedback)
         self.editor.onPresentQuickOverlay = { [weak self] image, document, savedURL, asset, kitItem, subtitle in
             self?.presentEditorQuickOverlay(
                 image: image, document: document, savedURL: savedURL,

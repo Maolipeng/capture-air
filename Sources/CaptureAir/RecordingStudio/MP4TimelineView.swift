@@ -18,28 +18,8 @@ struct MP4TimelineView: View {
                     .onDisappear { model.player.pause() }
 
                 AirInspectorSection(title: L10n.t("首尾裁剪与中间挖剪", "Trim & Mid-Cut"), icon: "scissors") {
-                    let canTrim = model.duration >= 0.4
-                    let maxStart = max(0.05, model.trimEnd - 0.1)
-                    let minEnd = min(model.trimStart + 0.1, max(0.1, model.duration - 0.05))
-                    VStack(spacing: 8) {
-                        HStack {
-                            Text(L10n.t("起点 \(MediaExporter.formatShortTime(model.trimStart))", "Start \(MediaExporter.formatShortTime(model.trimStart))"))
-                                .font(.caption.monospacedDigit())
-                                .frame(width: 84, alignment: .leading)
-                            Slider(value: $model.trimStart, in: 0...maxStart)
-                                .disabled(!canTrim)
-                                .onChange(of: model.trimStart) { _, val in
-                                    model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
-                                }
-                            Text(L10n.t("终点 \(MediaExporter.formatShortTime(model.trimEnd))", "End \(MediaExporter.formatShortTime(model.trimEnd))"))
-                                .font(.caption.monospacedDigit())
-                                .frame(width: 84, alignment: .leading)
-                            Slider(value: $model.trimEnd, in: minEnd...max(minEnd + 0.05, model.duration))
-                                .disabled(!canTrim)
-                                .onChange(of: model.trimEnd) { _, val in
-                                    model.player.seek(to: CMTime(seconds: val, preferredTimescale: 600))
-                                }
-                        }
+                    VStack(alignment: .leading, spacing: 8) {
+                        MP4TrimTrack(model: model)
 
                         HStack(spacing: 8) {
                             Button {
@@ -53,19 +33,18 @@ struct MP4TimelineView: View {
                                 )
                             }
                             .controlSize(.small)
-
                             Button(L10n.t("快删当前 2 秒卡壳", "Quick Cut 2s")) {
                                 model.cutTwoSecondsAtPlayhead()
                             }
                             .controlSize(.small)
 
-                            Spacer()
-
-                            if !model.cutRanges.isEmpty {
+                        }
+                        if !model.cutRanges.isEmpty {
+                            ScrollView(.horizontal) {
                                 HStack(spacing: 6) {
                                     ForEach(model.cutRanges) { cut in
                                         HStack(spacing: 4) {
-                                            Text(L10n.t("删 \(MediaExporter.formatShortTime(cut.startSeconds))–\(MediaExporter.formatShortTime(cut.endSeconds))", "Cut \(MediaExporter.formatShortTime(cut.startSeconds))–\(MediaExporter.formatShortTime(cut.endSeconds))"))
+                                            Text(L10n.t("删 \(MP4TrimTrack.timeLabel(cut.startSeconds))–\(MP4TrimTrack.timeLabel(cut.endSeconds))", "Cut \(MP4TrimTrack.timeLabel(cut.startSeconds))–\(MP4TrimTrack.timeLabel(cut.endSeconds))"))
                                                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                                             Button {
                                                 model.removeCutRange(id: cut.id)
@@ -81,6 +60,7 @@ struct MP4TimelineView: View {
                                     }
                                 }
                             }
+                            .scrollIndicators(.hidden)
                         }
                     }
                 }

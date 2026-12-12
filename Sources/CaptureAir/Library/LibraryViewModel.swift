@@ -505,6 +505,14 @@ final class LibraryViewModel {
         }
     }
 
+    func stash(assets: [LibraryAsset]) {
+        let saved = assets.reduce(0) { count, asset in
+            count + ((try? store.stashAsset(asset)) == nil ? 0 : 1)
+        }
+        statusMessage = L10n.t("已收纳 \(saved)/\(assets.count) 项", "Saved \(saved)/\(assets.count) to Stash")
+        if saved > 0 { reloadAll() }
+    }
+
     func addNote(title: String, text: String) {
         do {
             _ = try store.stashNote(title: title, text: text)
@@ -545,7 +553,7 @@ final class LibraryViewModel {
     }
 
     func selectedAssetsForCollage() -> [LibraryAsset] {
-        assets.filter { selectedAssetIDs.contains($0.id) }.prefix(4).map { $0 }
+        Array(assets.lazy.filter { self.selectedAssetIDs.contains($0.id) && $0.kind != .recording }.prefix(4))
     }
 
     func deleteAsset(_ asset: LibraryAsset) {
