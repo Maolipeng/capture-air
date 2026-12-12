@@ -38,6 +38,11 @@ struct CaptureMenu: View {
             Divider()
         }
 
+        if !controller.feedback.pendingReceipts.isEmpty {
+            Button(L10n.t("待保存截图…", "Pending Screenshot Saves…")) { controller.feedback.showPendingReceipts() }
+            Divider()
+        }
+
         if controller.isWhiteboardActive {
             Button(controller.whiteboard.state.isClickThrough ? L10n.t("画板：恢复绘制模式", "Whiteboard: Resume Drawing") : L10n.t("画板：切回桌面操作", "Whiteboard: Click-Through Desktop")) {
                 controller.whiteboard.toggleClickThrough()

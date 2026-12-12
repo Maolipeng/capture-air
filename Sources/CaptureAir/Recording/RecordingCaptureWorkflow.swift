@@ -88,6 +88,7 @@ final class RecordingCaptureWorkflow {
     }
 
     func addStepMarker() { recorder?.addStepMarker() }
+    func screenParametersDidChange() { recorder?.screenParametersDidChange() }
     func stopAndDeliver() { recorder?.stopAndDeliver() }
     func cancel() { recorder?.cancel() }
 

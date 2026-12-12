@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class CaptureDeliveryReceipt: Identifiable {
-    let id = UUID()
+    let id: UUID
     let dimensions: String
     let copied: Bool
     let archived: Bool
@@ -20,13 +20,16 @@ final class CaptureDeliveryReceipt: Identifiable {
     let filename: String
     @ObservationIgnored var onSaveRecovered: (() -> Void)?
     @ObservationIgnored private var retry: (@MainActor (URL?) async throws -> URL)?
+    @ObservationIgnored private let discard: (@MainActor () async throws -> Void)?
 
     init(
-        dimensions: String, copied: Bool, archived: Bool, savedURL: URL? = nil, saveError: String? = nil,
+        id: UUID = UUID(), dimensions: String, copied: Bool, archived: Bool, savedURL: URL? = nil, saveError: String? = nil,
         archiveError: String? = nil, warning: String? = nil, format: ExportFormat = .png, filename: String = "",
         preview: CGImage? = nil,
+        discard: (@MainActor () async throws -> Void)? = nil,
         retry: (@MainActor (URL?) async throws -> URL)? = nil
     ) {
+        self.id = id
         self.dimensions = dimensions
         self.copied = copied
         self.archived = archived
@@ -38,13 +41,17 @@ final class CaptureDeliveryReceipt: Identifiable {
         self.format = format
         self.filename = filename
         self.retry = retry
+        self.discard = discard
     }
 
     var canRetry: Bool { retry != nil && saveError != nil }
     var hasWarning: Bool { saveError != nil || archiveError != nil || warning != nil }
 
-    func discardRetry() {
-        guard !isRetrying else { return }
+    func discardRetry() async throws {
+        guard !isRetrying else { throw CancellationError() }
+        isRetrying = true
+        defer { isRetrying = false }
+        try await discard?()
         retry = nil
         preview = nil
         saveError = nil
@@ -62,7 +69,7 @@ final class CaptureDeliveryReceipt: Identifiable {
                 self.preview = nil
                 self.onSaveRecovered?()
             } catch {
-                self.saveError = error.localizedDescription
+                self.saveError = MediaExportFile.failureMessage(error)
             }
         }
     }
@@ -83,9 +90,12 @@ final class CaptureDeliveryReceipt: Identifiable {
 struct PendingCaptureReceiptsView: View {
     let receipts: [CaptureDeliveryReceipt]
     let expanded: Bool
+    var keyboardNavigation = false
+    @Binding var keyboardSelection: UUID?
     let toggle: () -> Void
     let open: (CaptureDeliveryReceipt) -> Void
     let remove: (CaptureDeliveryReceipt) -> Void
+    @FocusState private var focusedReceipt: UUID?
 
     var body: some View {
         AirFloatingChrome(cornerRadius: expanded ? 16 : 18, padding: expanded ? 10 : 5, readable: true) {
@@ -98,44 +108,65 @@ struct PendingCaptureReceiptsView: View {
                         AirIconButton(icon: "chevron.down", title: L10n.t("收起", "Collapse"),
                                       size: CGSize(width: 23, height: 23), action: toggle)
                     }
-                    ScrollView {
-                        LazyVStack(spacing: 5) {
-                            ForEach(receipts) { receipt in
-                                HStack(spacing: 5) {
-                                    Button { open(receipt) } label: {
-                                        HStack(spacing: 7) {
-                                            if let preview = receipt.preview {
-                                                Image(decorative: preview, scale: 1)
-                                                    .resizable().scaledToFill()
-                                                    .frame(width: 43, height: 30)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    ScrollViewReader { scroll in
+                        ScrollView {
+                            LazyVStack(spacing: 5) {
+                                ForEach(receipts) { receipt in
+                                    HStack(spacing: 5) {
+                                        Button { open(receipt) } label: {
+                                            HStack(spacing: 7) {
+                                                if let preview = receipt.preview {
+                                                    Image(decorative: preview, scale: 1)
+                                                        .resizable().scaledToFill()
+                                                        .frame(width: 43, height: 30)
+                                                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                                                }
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(receipt.filename.isEmpty ? L10n.t("截图", "Screenshot") : receipt.filename)
+                                                        .font(AirType.control)
+                                                        .lineLimit(1)
+                                                    Text(receipt.dimensions).font(AirType.caption).foregroundStyle(.secondary)
+                                                }
                                             }
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(receipt.filename.isEmpty ? L10n.t("截图", "Screenshot") : receipt.filename)
-                                                    .font(AirType.control)
-                                                    .lineLimit(1)
-                                                Text(receipt.dimensions).font(AirType.caption).foregroundStyle(.secondary)
-                                            }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(6)
+                                            .contentShape(Rectangle())
                                         }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(6)
-                                        .contentShape(Rectangle())
+                                        .buttonStyle(AirPressButtonStyle())
+                                        .focusable()
+                                        .focused($focusedReceipt, equals: receipt.id)
+                                        .onKeyPress(.return) { open(receipt); return .handled }
+                                        if receipt.isRetrying {
+                                            ProgressView().controlSize(.mini).padding(.trailing, 5)
+                                        } else {
+                                            AirIconButton(icon: "xmark", title: L10n.t("移出待保存列表", "Remove from Pending Saves"),
+                                                          size: CGSize(width: 22, height: 22)) { remove(receipt) }
+                                        }
                                     }
-                                    .buttonStyle(AirPressButtonStyle())
-                                    if receipt.isRetrying {
-                                        ProgressView().controlSize(.mini).padding(.trailing, 5)
-                                    } else {
-                                        AirIconButton(icon: "xmark", title: L10n.t("移出待保存列表", "Remove from Pending Saves"),
-                                                      size: CGSize(width: 22, height: 22)) { remove(receipt) }
+                                    .airWorkspaceWell()
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .strokeBorder(keyboardSelection == receipt.id ? AirTheme.glacialBlue : .clear, lineWidth: 1.5)
+                                            .allowsHitTesting(false)
                                     }
+                                    .id(receipt.id)
                                 }
-                                .airWorkspaceWell()
                             }
                         }
+                        .frame(height: min(CGFloat(receipts.count) * 48, 188))
+                        .onChange(of: keyboardSelection) { _, target in
+                            guard let id = target else { return }
+                            scroll.scrollTo(id, anchor: .center)
+                            DispatchQueue.main.async { focusedReceipt = id }
+                        }
                     }
-                    .frame(height: min(CGFloat(receipts.count) * 48, 188))
                 }
                 .frame(width: 318)
+                .defaultFocus($focusedReceipt, keyboardNavigation ? receipts.first?.id : nil)
+                .onAppear {
+                    if keyboardNavigation { DispatchQueue.main.async { focusedReceipt = receipts.first?.id } }
+                }
+                .onExitCommand(perform: toggle)
             } else {
                 Button(action: toggle) {
                     Label(L10n.t("\(receipts.count) 张截图待保存", "\(receipts.count) Pending Saves"), systemImage: "exclamationmark.circle")
@@ -152,9 +183,21 @@ struct PendingCaptureReceiptsView: View {
 
 struct CaptureDeliveryReceiptView: View {
     let receipt: CaptureDeliveryReceipt
+    var keyboardNavigation = false
     var showPending: (() -> Void)?
     let close: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @FocusState private var focus: FocusTarget?
+
+    private enum FocusTarget: Hashable { case pending, close, retry, choose, reveal }
+
+    private var focusOrder: [FocusTarget] {
+        var order: [FocusTarget] = showPending == nil ? [] : [.pending]
+        order.append(.close)
+        if receipt.savedURL != nil { order.append(.reveal) }
+        if receipt.canRetry && !receipt.isRetrying { order.append(contentsOf: [.retry, .choose]) }
+        return order
+    }
 
     var body: some View {
         AirFloatingChrome(cornerRadius: 16, padding: 10, readable: true) {
@@ -169,9 +212,11 @@ struct CaptureDeliveryReceiptView: View {
                     if let showPending {
                         AirIconButton(icon: "tray.full", title: L10n.t("待保存截图", "Pending Screenshot Saves"),
                                       size: CGSize(width: 23, height: 23), action: showPending)
+                            .focusable().focused($focus, equals: .pending)
                     }
                     AirIconButton(icon: "xmark", title: L10n.t("关闭", "Close"),
                                   size: CGSize(width: 23, height: 23), action: close)
+                        .focusable().focused($focus, equals: .close)
                 }
                 if receipt.copied {
                     statusRow(L10n.t("已复制到剪贴板", "Copied to Clipboard"), icon: "doc.on.doc")
@@ -185,6 +230,7 @@ struct CaptureDeliveryReceiptView: View {
                             NSWorkspace.shared.activateFileViewerSelecting([url])
                         }
                         .controlSize(.small)
+                        .focusable().focused($focus, equals: .reveal)
                     }
                 } else if let error = receipt.saveError {
                     HStack {
@@ -198,8 +244,10 @@ struct CaptureDeliveryReceiptView: View {
                         if receipt.canRetry {
                             Button(L10n.t("重试", "Retry")) { receipt.retrySave() }
                                 .disabled(receipt.isRetrying)
+                                .focusable().focused($focus, equals: .retry)
                             Button(L10n.t("另存为…", "Save As…")) { receipt.chooseSaveDestination() }
                                 .disabled(receipt.isRetrying)
+                                .focusable().focused($focus, equals: .choose)
                         }
                     }
                     .controlSize(.small)
@@ -218,6 +266,31 @@ struct CaptureDeliveryReceiptView: View {
             }
             .foregroundStyle(AirTheme.floatingInk(scheme))
             .frame(width: 318)
+        }
+        .defaultFocus($focus, keyboardNavigation ? (receipt.canRetry ? .retry : .close) : nil)
+        .onAppear {
+            if keyboardNavigation { DispatchQueue.main.async { focus = receipt.canRetry ? .retry : .close } }
+        }
+        .onExitCommand(perform: close)
+        .onKeyPress(keys: [.tab, .upArrow, .downArrow, .return]) { key in
+            if key.key == .return {
+                switch focus {
+                case .pending: showPending?()
+                case .close: close()
+                case .retry: receipt.retrySave()
+                case .choose: receipt.chooseSaveDestination()
+                case .reveal:
+                    if let url = receipt.savedURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                case nil: return .ignored
+                }
+            } else {
+                let order = focusOrder
+                let backwards = key.key == .upArrow || key.modifiers.contains(.shift)
+                let step = backwards ? -1 : 1
+                let index = focus.flatMap { order.firstIndex(of: $0) } ?? (backwards ? 0 : -1)
+                focus = order[(index + step + order.count) % order.count]
+            }
+            return .handled
         }
     }
 

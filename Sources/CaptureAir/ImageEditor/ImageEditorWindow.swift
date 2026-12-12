@@ -156,6 +156,7 @@ final class ImageEditorWindowManager: NSObject, NSWindowDelegate {
         guard let win = notification.object as? NSWindow,
               let id = sessions.first(where: { $0.value.window === win })?.key,
               let session = sessions.removeValue(forKey: id) else { return }
+        session.model.exportJob.cancel()
         session.autosave?.cancel()
         drafts.releaseSource(id)
     }

@@ -4,6 +4,19 @@ extension NSScreen {
     @MainActor static var captureMouseScreen: NSScreen? {
         screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? main
     }
+
+    @MainActor static func captureScreen(preferred id: CGDirectDisplayID?) -> NSScreen? {
+        if let id, let matching = screens.first(where: { ScreenCapture.displayID(for: $0) == id }) { return matching }
+        return captureMouseScreen
+    }
+}
+
+enum CapturePanelPlacement {
+    static func clamped(_ frame: CGRect, to area: CGRect, margin: CGFloat = 10) -> CGRect {
+        let x = max(area.minX + margin, min(frame.minX, area.maxX - frame.width - margin))
+        let y = max(area.minY + margin, min(frame.minY, area.maxY - frame.height - margin))
+        return CGRect(origin: CGPoint(x: x, y: y), size: frame.size)
+    }
 }
 
 struct CaptureRegion {

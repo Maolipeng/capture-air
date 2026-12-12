@@ -72,7 +72,7 @@ final class ExportJob {
             } catch is CancellationError {
                 self?.phase = .cancelled
             } catch {
-                self?.phase = .failed(error.localizedDescription)
+                self?.phase = .failed(MediaExportFile.failureMessage(error))
             }
             self?.attempt = nil
             self?.task = nil

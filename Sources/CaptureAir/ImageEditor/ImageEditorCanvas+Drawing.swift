@@ -67,7 +67,7 @@ extension EditorDocumentView {
         if model.showOriginalPreview { return }
 
         // Draw live drag preview overlay & selection outline.
-        if let previewLayer {
+        if let previewLayer = livePreviewLayer {
             context.saveGState()
             let crop = model.document.state.cropRect
             let pad = beautifyPaddingPixels

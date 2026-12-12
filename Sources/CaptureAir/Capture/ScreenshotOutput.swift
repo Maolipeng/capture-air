@@ -35,7 +35,7 @@ final class ScreenshotOutput: Sendable {
                     let data = saveFormat == .png ? png : try ImageDocument.encode(image, format: saveFormat)
                     outputURL = try Self.save(data, in: saveDirectory, baseName: title, extension: saveFormat.fileExtension)
                 } catch {
-                    saveError = error.localizedDescription
+                    saveError = MediaExportFile.failureMessage(error)
                 }
             }
             if shouldArchive, let store {
@@ -104,6 +104,7 @@ final class ScreenshotOutput: Sendable {
 
     static func save(_ data: Data, in directory: URL, baseName: String, extension fileExtension: String) throws -> URL {
         let fm = FileManager.default
+        try MediaExportFile.checkVolume(for: directory)
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let staged = directory.appending(path: ".capture-air-\(UUID()).\(fileExtension)")
         defer { try? fm.removeItem(at: staged) }
@@ -114,7 +115,7 @@ final class ScreenshotOutput: Sendable {
         while true {
             try Task.checkCancellation()
             do {
-                try fm.moveItem(at: staged, to: url)
+                try MediaExportFile.publish(staged, to: url, overwrite: false)
                 return url
             } catch let error as CocoaError where error.code == .fileWriteFileExists {
                 url = directory.appending(path: "\(baseName)-\(suffix).\(fileExtension)")

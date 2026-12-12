@@ -7,10 +7,13 @@ struct ImageEditorView: View {
     var onDocumentChanged: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var inspectorButtonFocused: Bool
+    @State private var inspectorFocusRequest = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            ImageEditorToolbarView(model: model)
+            ImageEditorToolbarView(model: model, inspectorButtonFocused: $inspectorButtonFocused, onToggleInspector: toggleInspector)
             Divider()
             HSplitView {
                 ZStack(alignment: .bottom) {
@@ -45,7 +48,8 @@ struct ImageEditorView: View {
                 .frame(minWidth: 520)
 
                 if model.showInspector {
-                    ImageEditorInspectorView(model: model, preferences: preferences)
+                    ImageEditorInspectorView(model: model, preferences: preferences,
+                                             focusRequest: inspectorFocusRequest, onClose: toggleInspector)
                         .disabled(model.isCropping)
                         .airWorkspaceRail(backing: AirGlassRuntime.shared.isLiquidGlassActive
                             ? AirTheme.readableGlassBacking(scheme, increased: contrast == .increased) : .clear)
@@ -67,6 +71,12 @@ struct ImageEditorView: View {
         .sheet(isPresented: $model.showDiffSheet) {
             ScreenshotDiffSheet(model: model)
         }
+    }
+
+    private func toggleInspector() {
+        withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) { model.showInspector.toggle() }
+        if model.showInspector { inspectorFocusRequest += 1 }
+        else { DispatchQueue.main.async { inspectorButtonFocused = true } }
     }
 
     private var smartRedactionBar: some View {

@@ -3,6 +3,8 @@ import SwiftUI
 
 struct ImageEditorToolbarView: View {
     @Bindable var model: ImageEditorModel
+    @FocusState.Binding var inspectorButtonFocused: Bool
+    let onToggleInspector: () -> Void
     @State private var showStylePopover = false
     @State private var compactToolbar = false
     @Environment(\.colorScheme) private var scheme
@@ -185,12 +187,11 @@ struct ImageEditorToolbarView: View {
                         ? L10n.t("收起右侧美化与导出栏 (⌥⌘I)", "Hide Beautify & Export Inspector (⌥⌘I)")
                         : L10n.t("展开右侧美化与导出栏 (⌥⌘I)", "Show Beautify & Export Inspector (⌥⌘I)"),
                     isSelected: model.showInspector,
-                    size: CGSize(width: 28, height: 28)
-                ) {
-                    withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) {
-                        model.showInspector.toggle()
-                    }
-                }
+                    size: CGSize(width: 28, height: 28), action: onToggleInspector
+                )
+                .focusable()
+                .focused($inspectorButtonFocused)
+                .onKeyPress(keys: [.space, .return]) { _ in onToggleInspector(); return .handled }
                 .keyboardShortcut("i", modifiers: [.command, .option])
 
                 Divider().frame(height: 18).padding(.horizontal, 2)

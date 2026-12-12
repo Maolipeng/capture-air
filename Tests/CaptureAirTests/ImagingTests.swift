@@ -3,6 +3,47 @@ import CoreGraphics
 import XCTest
 
 final class ImagingTests: XCTestCase {
+    func testContinuousInspectorAndLayerEditsUndoOnceAndCancelKeepsRedo() {
+        var document = ImageDocument(sourceImage: makeTestImage(width: 160, height: 120))
+        let oldRadius = document.state.beautify.cornerRadius
+        for radius in 0...100 { document.mutateContinuously { $0.beautify.cornerRadius = CGFloat(radius) } }
+        document.finishContinuousEdit()
+        XCTAssertTrue(document.undo())
+        XCTAssertEqual(document.state.beautify.cornerRadius, oldRadius)
+        XCTAssertFalse(document.canUndo)
+        document.mutateContinuously { $0.beautify.cornerRadius = 4 }
+        document.cancelContinuousEdit()
+        XCTAssertTrue(document.redo())
+        XCTAssertEqual(document.state.beautify.cornerRadius, 100)
+
+        let layer = AnnotationLayer(shape: .stepNumber(CGPoint(x: 18, y: 14)), color: .red, strokeWidth: 2)
+        document.appendLayer(layer)
+        for delta in 1...20 { document.updateLayer(layer.translated(dx: CGFloat(delta), dy: 0), continuously: true) }
+        XCTAssertTrue(document.undo()) // Also commits a drag that is still in progress.
+        XCTAssertEqual(document.state.layers, [layer])
+        XCTAssertTrue(document.redo())
+        XCTAssertEqual(document.state.layers, [layer.translated(dx: 20, dy: 0)])
+    }
+
+    func testMixedDisplayStitchAboveAndBelowWithNegativeCoordinatesAndReorderedDisplays() throws {
+        let bottom = MultiDisplayCompositor.DisplaySlice(
+            screenFrame: CGRect(x: -30, y: -80, width: 100, height: 80), scaleFactor: 1,
+            image: makeTestImage(width: 100, height: 80, color: (0.9, 0, 0))
+        )
+        let top = MultiDisplayCompositor.DisplaySlice(
+            screenFrame: CGRect(x: 0, y: 0, width: 100, height: 80), scaleFactor: 2,
+            image: makeTestImage(width: 200, height: 160, color: (0, 0, 0.9))
+        )
+        for displays in [[bottom, top], [top, bottom]] {
+            let result = try MultiDisplayCompositor.compose(displays: displays,
+                globalSelection: CGRect(x: 20, y: -20, width: 40, height: 40))
+            XCTAssertEqual(result.displayCount, 2)
+            XCTAssertEqual(result.image.width, 80)
+            XCTAssertEqual(result.image.height, 80)
+            XCTAssertGreaterThan(try sampleRGB(in: result.image, x: 40, y: 10).b, 200)
+            XCTAssertGreaterThan(try sampleRGB(in: result.image, x: 40, y: 65).r, 200)
+        }
+    }
     func testScrollAlignmentForwardExactShift() {
         let doc = makeSyntheticScrollDocument(totalRows: 900)
         let prev = makeSignature(from: doc, viewportStart: 0, viewportHeight: 400)

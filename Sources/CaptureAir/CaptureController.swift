@@ -84,7 +84,9 @@ final class CaptureController: NSObject {
         self.libraryStore = store
         self.clipboardMonitor = store.map { ClipboardMonitor(store: $0) }
         super.init()
-        _ = delivery
+        NotificationCenter.default.addObserver(self, selector: #selector(screenParametersDidChange),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        delivery.restorePendingSaves()
         recording.canStart = { [weak self] in self?.isCapturing == false }
         recording.onError = CaptureFeedback.showAlert
         recording.onFinished = { [weak self] media in
@@ -521,6 +523,17 @@ final class CaptureController: NSObject {
     private func finish(restorePreviousApp: Bool = true) {
         scrolling.cancel()
         captureLifecycle.close(restorePreviousApp: restorePreviousApp)
+    }
+
+    @objc private func screenParametersDidChange() {
+        if isCapturing {
+            finish()
+            feedback.showToast(L10n.t("显示器布局已变化，请重新发起截图。", "The display layout changed. Start the capture again."))
+        }
+        delivery.screenParametersDidChange()
+        feedback.screenParametersDidChange()
+        recording.screenParametersDidChange()
+        pins.screenParametersDidChange()
     }
 
     func showToast(_ message: String) { feedback.showToast(message) }

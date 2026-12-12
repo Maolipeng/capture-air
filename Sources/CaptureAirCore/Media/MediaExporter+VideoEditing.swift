@@ -224,6 +224,7 @@ extension MediaExporter {
         progress: @escaping @Sendable (MediaExportProgress) -> Void = { _ in }
     ) async throws -> URL {
         try Task.checkCancellation()
+        try MediaExportFile.checkVolume(for: outputURL)
         let fm = FileManager.default
         let stageDirectory = outputURL.deletingLastPathComponent()
             .appending(path: ".capture-air-\(UUID())", directoryHint: .isDirectory)

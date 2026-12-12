@@ -10,10 +10,12 @@ final class CaptureModeMenuPresentation {
     private var eventMonitor: Any?
     private var resignObserver: NSObjectProtocol?
     private weak var previousResponder: NSResponder?
+    private var returnFocus: (() -> Void)?
 
     @available(macOS 26.0, *)
     func toggle<Content: View>(
         handleKey: @escaping (NSEvent) -> Bool,
+        returnFocus: @escaping () -> Void = {},
         content: (_ width: CGFloat, _ height: CGFloat) -> Content
     ) {
         if host != nil {
@@ -61,6 +63,7 @@ final class CaptureModeMenuPresentation {
         self.motion = motion
         self.host = host
         previousResponder = window.firstResponder
+        self.returnFocus = returnFocus
         canvas.addSubview(host, positioned: .above, relativeTo: nil)
 
         eventMonitor = NSEvent.addLocalMonitorForEvents(
@@ -115,7 +118,9 @@ final class CaptureModeMenuPresentation {
             motion.isExpanded = false
         } completion: { [weak self, weak host] in
             guard let self, let host, self.host === host else { return }
+            let restore = self.returnFocus
             self.removeImmediately()
+            restore?()
             action?()
         }
     }
@@ -131,6 +136,7 @@ final class CaptureModeMenuPresentation {
             window.makeFirstResponder(previousResponder)
         }
         previousResponder = nil
+        returnFocus = nil
         host?.removeFromSuperview()
         host = nil
         motion = nil

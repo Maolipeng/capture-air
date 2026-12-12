@@ -619,4 +619,9 @@ final class ScreenRecorder {
         if below >= visible.minY { return CGRect(origin: CGPoint(x: x, y: below), size: size) }
         return CGRect(origin: CGPoint(x: x, y: visible.maxY - size.height - gap), size: size)
     }
+
+    func screenParametersDidChange() {
+        guard controls.isVisible, let screen = NSScreen.captureScreen(preferred: displayID) else { return }
+        controls.setFrame(CapturePanelPlacement.clamped(controls.frame, to: screen.visibleFrame), display: true)
+    }
 }

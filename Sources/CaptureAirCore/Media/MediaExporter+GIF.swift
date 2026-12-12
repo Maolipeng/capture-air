@@ -32,6 +32,7 @@ extension MediaExporter {
         guard !frames.isEmpty else { throw MediaExportError.emptyInput }
         let fm = FileManager.default
         try Task.checkCancellation()
+        try MediaExportFile.checkVolume(for: url)
         // ImageIO creates its own temporary sibling while a URL destination is open.
         let stageDirectory = url.deletingLastPathComponent()
             .appending(path: ".capture-air-\(UUID())", directoryHint: .isDirectory)

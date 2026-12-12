@@ -42,6 +42,12 @@ final class CaptureCanvasControls {
     private var bounds: CGRect { view?.bounds ?? .zero }
     private var modeDockTopY: CGFloat { max(14, topSafeInset + 10) }
     var modeDockFrame: CGRect? { modeDock?.frame }
+
+    func requestModeMenu() -> Bool {
+        guard let dock = modeDock, !dock.isHidden, AirGlassRuntime.shared.isLiquidGlassActive else { return false }
+        modeDockState.menuOpenRequest += 1
+        return true
+    }
     var toolbarFrame: CGRect? {
         guard let toolbar, !toolbar.isHidden else { return nil }
         return toolbar.frame

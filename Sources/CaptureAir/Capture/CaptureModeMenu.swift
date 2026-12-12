@@ -8,33 +8,25 @@ struct CaptureModeMenu: View {
     let onAction: (QuickCaptureSwitchAction) -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var presentation = CaptureModeMenuPresentation()
+    @FocusState private var triggerFocused: Bool
 
     var body: some View {
         Group {
             if usesGlass, #available(macOS 26.0, *) {
-                Button {
-                    let presentation = presentation
-                    let perform = onAction
-                    let sections = sections
-                    let navigation = ModeMenuNavigation(sections: sections) { [weak presentation] action in
-                        presentation?.dismiss { perform(action) }
-                    }
-                    presentation.toggle(handleKey: navigation.handleKey) { width, height in
-                        GlassModeMenuRows(
-                            sections: sections, options: selectionOptions, width: width, heightLimit: height,
-                            navigation: navigation,
-                            onDismiss: { [weak presentation] in presentation?.dismiss() }
-                        )
-                    }
-                } label: {
+                Button(action: toggleGlassMenu) {
                     triggerLabel
                         .foregroundStyle(.white)
-                        .background(.black.opacity(scheme == .dark ? 0.20 : 0.54), in: Capsule())
+                        .background(.black.opacity(contrast == .increased ? 0.70 : 0.48), in: Capsule())
                         .contentShape(Capsule())
                         .glassEffect(.clear.interactive(), in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .focusable()
+                .focused($triggerFocused)
+                .onKeyPress(keys: [.space, .return]) { _ in toggleGlassMenu(); return .handled }
+                .onChange(of: state.menuOpenRequest) { _, _ in toggleGlassMenu() }
                 .background {
                     CaptureModeMenuAnchor(presentation: presentation)
                         .accessibilityHidden(true)
@@ -46,6 +38,25 @@ struct CaptureModeMenu: View {
         .fixedSize()
         .accessibilityLabel(state.secondaryLabel ?? L10n.t("更多模式", "More Modes"))
         .help(L10n.t("更多模式：窗口截图、取色、像素测量、演示画板与设置", "More modes: Window, Color Picker, Ruler, Whiteboard & Settings"))
+    }
+
+    @available(macOS 26.0, *)
+    private func toggleGlassMenu() {
+        let presentation = presentation
+        let perform = onAction
+        let sections = sections
+        let navigation = ModeMenuNavigation(sections: sections) { [weak presentation] action in
+            presentation?.dismiss { perform(action) }
+        }
+        let restoreTrigger = triggerFocused
+        presentation.toggle(handleKey: navigation.handleKey, returnFocus: {
+            if restoreTrigger { DispatchQueue.main.async { triggerFocused = true } }
+        }) { width, height in
+            GlassModeMenuRows(
+                sections: sections, options: selectionOptions, width: width, heightLimit: height, navigation: navigation,
+                onDismiss: { [weak presentation] in presentation?.dismiss() }
+            )
+        }
     }
 
     private var classicMenu: some View {
@@ -150,7 +161,7 @@ private struct GlassModeMenuRows: View {
             }
             .onChange(of: navigation.focus) { _, item in
                 focusedItem = item
-                if case .action(let id) = item { scroll.scrollTo(id) }
+                if let item { scroll.scrollTo(item, anchor: .center) }
             }
             .onChange(of: focusedItem) { _, item in
                 if let item { navigation.focus = item }
@@ -170,7 +181,7 @@ private struct GlassModeMenuRows: View {
                 }
                 Text(section.title)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.80))
                     .padding(.horizontal, 10)
                     .padding(.top, 3)
                     .accessibilityAddTraits(.isHeader)
@@ -184,6 +195,7 @@ private struct GlassModeMenuRows: View {
                             .buttonStyle(GlassModeMenuButtonStyle(isFocused: navigation.focus == .action(item.id)))
                             .focusable()
                             .focused($focusedItem, equals: .action(item.id))
+                            .id(ModeMenuFocus.action(item.id))
                             .onKeyPress(.return) {
                                 navigation.onCommand(item.action)
                                 return .handled
@@ -193,8 +205,10 @@ private struct GlassModeMenuRows: View {
                         VStack(alignment: .leading, spacing: 7) {
                             options.aspectPicker
                                 .focused($focusedItem, equals: .aspectRatio)
+                                .id(ModeMenuFocus.aspectRatio)
                             options.snappingToggle.toggleStyle(.switch)
                                 .focused($focusedItem, equals: .snapping)
+                                .id(ModeMenuFocus.snapping)
                         }
                         .font(.system(size: 13))
                         .padding(.horizontal, 10)
@@ -219,6 +233,7 @@ private enum ModeMenuFocus: Hashable {
 @Observable
 private final class ModeMenuNavigation {
     private let items: [ModeItem]
+    private let tabOrder: [ModeMenuFocus]
     let onCommand: (QuickCaptureSwitchAction) -> Void
     var focus: ModeMenuFocus?
 
@@ -227,12 +242,25 @@ private final class ModeMenuNavigation {
             guard case .actions(let actions) = section.content else { return [] }
             return actions
         }
+        tabOrder = sections.flatMap { section -> [ModeMenuFocus] in
+            switch section.content {
+            case .actions(let items): items.map { .action($0.id) }
+            case .selectionOptions: [.aspectRatio, .snapping]
+            }
+        }
         focus = items.first.map { .action($0.id) }
         self.onCommand = onCommand
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
+        if event.keyCode == 48, !tabOrder.isEmpty {
+            let step = event.modifierFlags.contains(.shift) ? -1 : 1
+            let index = focus.flatMap { tabOrder.firstIndex(of: $0) } ?? (step > 0 ? -1 : 0)
+            focus = tabOrder[(index + step + tabOrder.count) % tabOrder.count]
+            return true
+        }
+        guard
               case .action(let id) = focus,
               let index = items.firstIndex(where: { $0.id == id }) else { return false }
         switch event.keyCode {

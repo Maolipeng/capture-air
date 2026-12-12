@@ -500,6 +500,9 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 48, mode.stage != .colorPicking, !editingText, drag == nil,
+           event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           controls.requestModeMenu() { return }
         if event.keyCode == 49, let drag, case .select = drag, selection != nil {
             if !spaceMoving {
                 spaceMoving = true

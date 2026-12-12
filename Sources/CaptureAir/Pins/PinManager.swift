@@ -87,6 +87,17 @@ final class PinManager: NSObject, NSWindowDelegate {
         }
     }
 
+    func screenParametersDidChange() {
+        for entry in panels.values {
+            let panel = entry.panel
+            guard let screen = panel.screen ?? NSScreen.captureMouseScreen else { continue }
+            panel.setFrame(CapturePanelPlacement.clamped(panel.frame, to: screen.visibleFrame), display: true)
+            if let frame = entry.expandedFrame {
+                entry.expandedFrame = CapturePanelPlacement.clamped(frame, to: screen.visibleFrame)
+            }
+        }
+    }
+
     func closeAll() {
         let all = Array(panels.values)
         for entry in all {

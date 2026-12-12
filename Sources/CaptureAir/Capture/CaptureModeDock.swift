@@ -85,6 +85,7 @@ enum QuickCaptureSwitchAction {
 @MainActor
 @Observable
 final class CaptureModeDockState {
+    var menuOpenRequest = 0
     var activeTab: QuickCaptureTab? = .region
     var secondaryLabel: String? = nil
     var visibleTabs: [QuickCaptureTab] = QuickCaptureTab.allCases
@@ -159,6 +160,7 @@ struct CaptureModeDock: View {
         HStack(spacing: 5) {
             // Tactile 6-dot drag grip so the user can reposition the dock anywhere on screen.
             DragGripHandle(onDragDelta: onDragDelta)
+                .background(usesGlass ? Color.black.opacity(contrast == .increased ? 0.68 : 0.46) : .clear, in: Capsule())
                 .help(L10n.t("拖动移动模式切换条", "Drag to reposition mode bar"))
 
             tabs
@@ -185,9 +187,11 @@ struct CaptureModeDock: View {
 
             CaptureModeMenu(state: state, usesGlass: usesGlass, onAction: onAction)
 
-            AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 34, height: 34), iconSize: 14) {
+            AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 34, height: 34), iconSize: 14,
+                          foregroundInk: usesGlass ? .white : nil) {
                 onAction(.cancel)
             }
+            .background(usesGlass ? Color.black.opacity(contrast == .increased ? 0.68 : 0.46) : .clear, in: Circle())
         }
         .padding(.horizontal, usesGlass ? 8 : 10)
         .padding(.vertical, 7)
@@ -280,7 +284,7 @@ struct CaptureModeDock: View {
             .frame(width: lifted ? frame.width + 6 : frame.width, height: lifted ? 38 : 34)
             .glassEffect(.clear, in: shape)
             .overlay {
-                shape.strokeBorder(rim, lineWidth: 1)
+                shape.strokeBorder(rim, lineWidth: contrast == .increased ? 1.5 : 1)
                 shape.strokeBorder(
                     RadialGradient(colors: [.white.opacity(lifted ? 0.64 : 0.32), .clear],
                                    center: UnitPoint(x: glintX, y: 0), startRadius: 0, endRadius: 32),
@@ -402,7 +406,7 @@ private struct DragGripHandle: View {
         Image(systemName: "line.3.horizontal")
             .rotationEffect(.degrees(90))
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.48))
+            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.86))
             .frame(width: 22, height: 36)
             .contentShape(Rectangle())
             .gesture(

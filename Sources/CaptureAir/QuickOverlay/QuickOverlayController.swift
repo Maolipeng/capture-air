@@ -21,6 +21,7 @@ final class QuickOverlayController {
     private let stackState = QuickOverlayStackState()
     private let preferences: AppPreferences
     private let feedback: CaptureFeedback
+    private var currentScreenID: CGDirectDisplayID?
     private var currentScreenVisibleFrame: CGRect = CGRect(x: 0, y: 0, width: 1280, height: 800)
 
     init(preferences: AppPreferences, feedback: CaptureFeedback) {
@@ -47,6 +48,7 @@ final class QuickOverlayController {
         isEditingLabel = false
 
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        currentScreenID = screen.flatMap { ScreenCapture.displayID(for: $0) }
         currentScreenVisibleFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
 
         let item = QuickOverlayItem(
@@ -66,6 +68,14 @@ final class QuickOverlayController {
         stackState.push(item)
         resizePanel()
         scheduleDismiss(for: .present)
+    }
+
+    func screenParametersDidChange() {
+        guard !stackState.items.isEmpty, let screen = NSScreen.captureScreen(preferred: currentScreenID) else { return }
+        currentScreenID = ScreenCapture.displayID(for: screen)
+        currentScreenVisibleFrame = screen.visibleFrame
+        previewWindow.close()
+        resizePanel()
     }
 
     func dismissItem(id: UUID) {
@@ -102,12 +112,12 @@ final class QuickOverlayController {
 
     private func resizePanel() {
         let size = CGSize(width: QuickOverlayLayout.cardWidth, height: QuickOverlayLayout.panelHeight(for: stackState.items))
-        let rect = CGRect(
+        let rect = CapturePanelPlacement.clamped(CGRect(
             x: currentScreenVisibleFrame.maxX - size.width - 18,
             y: currentScreenVisibleFrame.minY + 18,
             width: size.width,
             height: size.height
-        )
+        ), to: currentScreenVisibleFrame)
 
         let p = ensurePanel(initialRect: rect)
         if let host = p.contentView {
@@ -191,7 +201,7 @@ final class QuickOverlayController {
                     self.scheduleDismiss(for: .resume)
                 }
             },
-            onReviewSave: { [weak self] receipt in self?.feedback.showCaptureReceipt(receipt) },
+            onReviewSave: { [weak self] receipt in self?.feedback.showCaptureReceipt(receipt, focus: true) },
             onStashAll: { [weak self] in self?.stashAll() },
             onDismissAll: { [weak self] in self?.dismiss() }
         )

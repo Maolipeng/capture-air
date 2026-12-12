@@ -8,6 +8,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     private var dragStart: CGPoint?
     private var dragPoints: [CGPoint] = []
     private var movingLayerOrig: AnnotationLayer?
+    private var dragBaseImage: CGImage?
     private(set) var resizingLayerHandle: AnnotationLayer.ControlHandle?
     private let textEditor = AnnotationTextEditor()
     var cachedComposite: CGImage?
@@ -39,6 +40,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil { finishLayerDrag() }
         Task { @MainActor [weak self] in
             guard let self, let scroll = self.enclosingScrollView else { return }
             self.handleViewportChanged(scroll.contentView.bounds.size)
@@ -95,7 +97,11 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         if model.showOriginalPreview {
             return cachedOriginal ?? model.document.sourceImage
         }
-        return cachedComposite ?? model.document.sourceImage
+        return dragBaseImage ?? cachedComposite ?? model.document.sourceImage
+    }
+
+    var livePreviewLayer: AnnotationLayer? {
+        dragBaseImage == nil ? previewLayer : model.document.state.layers.last
     }
 
     func handleViewportChanged(_ viewportSize: CGSize) {
@@ -110,7 +116,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     }
 
     private func refreshCachedImagesIfNeeded() {
-        if cachedVersion != model.document.version {
+        if dragBaseImage == nil, cachedVersion != model.document.version {
             cachedComposite = model.renderPreviewImage()
             cachedOriginal = model.renderOriginalPreviewImage()
             cachedVersion = model.document.version
@@ -124,7 +130,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             cropDrag = nil
             bandStart = nil
         }
-        let versionChanged = cachedVersion != model.document.version
+        let versionChanged = dragBaseImage == nil && cachedVersion != model.document.version
         refreshCachedImagesIfNeeded()
         let img = activeImage
         let viewport = enclosingScrollView?.contentView.bounds.size ?? NSSize(width: 840, height: 640)
@@ -299,6 +305,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        finishLayerDrag()
         if isSpaceHeld {
             beginPan(with: event)
             return
@@ -330,6 +337,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
            let selected = model.document.state.layers.first(where: { $0.id == selID }),
            let handle = selected.hitTestHandle(px, tolerance: hitTolerance) {
             movingLayerOrig = selected
+            prepareLayerDragPreview(selected)
             resizingLayerHandle = handle
             dragStart = px
             needsDisplay = true
@@ -353,6 +361,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             model.selectedLayerID = hitLayer.id
             model.color = hitLayer.color
             movingLayerOrig = hitLayer
+            prepareLayerDragPreview(hitLayer)
             resizingLayerHandle = hitLayer.hitTestHandle(px, tolerance: hitTolerance)
             dragStart = px
             needsDisplay = true
@@ -421,12 +430,13 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         if let orig = movingLayerOrig {
             if let handle = resizingLayerHandle {
                 let updated = orig.resized(handle: handle, to: end, shiftSnap: event.modifierFlags.contains(.shift))
-                model.document.updateLayer(updated)
+                model.document.updateLayer(updated, continuously: true)
             } else {
                 let moved = orig.translated(dx: end.x - start.x, dy: end.y - start.y)
-                model.document.updateLayer(moved)
+                model.document.updateLayer(moved, continuously: true)
             }
-            syncWithModel()
+            if dragBaseImage == nil { syncWithModel() }
+            else { needsDisplay = true }
             return
         }
 
@@ -461,12 +471,19 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         }
         dragStart = nil
         dragPoints.removeAll()
-        movingLayerOrig = nil
-        if resizingLayerHandle != nil { needsDisplay = true }
-        resizingLayerHandle = nil
+        if movingLayerOrig != nil {
+            finishLayerDrag()
+            syncWithModel()
+        }
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, movingLayerOrig != nil {
+            finishLayerDrag(cancel: true)
+            dragStart = nil
+            syncWithModel()
+            return
+        }
         if event.keyCode == 49 && !textEditor.isEditing { // Space to pan
             if !isSpaceHeld {
                 isSpaceHeld = true
@@ -498,6 +515,35 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             return
         }
         super.keyDown(with: event)
+    }
+
+    private func finishLayerDrag(cancel: Bool = false) {
+        guard movingLayerOrig != nil else { return }
+        if cancel { model.document.cancelContinuousEdit() }
+        else { model.document.finishContinuousEdit() }
+        movingLayerOrig = nil
+        dragBaseImage = nil
+        resizingLayerHandle = nil
+        needsDisplay = true
+    }
+
+    private func prepareLayerDragPreview(_ layer: AnnotationLayer) {
+        // The canvas can draw a topmost vector directly without recompositing every input event.
+        // Use the full renderer for effects, decorations, and layers with content above them.
+        let state = model.document.state
+        guard state.layers.last?.id == layer.id, state.quarterTurns == 0,
+              !state.beautify.enabled, !state.watermark.enabled, !state.retro.enabled else { return }
+        switch layer.shape {
+        case .arrow, .line, .rectangle, .ellipse, .brush:
+            if state.layers.count == 1 {
+                dragBaseImage = model.renderOriginalPreviewImage()
+            } else {
+                var base = model.document
+                base.removeLayer(id: layer.id)
+                dragBaseImage = try? base.renderComposite()
+            }
+        default: break
+        }
     }
 
     override func keyUp(with event: NSEvent) {
