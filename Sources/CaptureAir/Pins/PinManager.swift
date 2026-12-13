@@ -232,6 +232,13 @@ private final class PinImageView: NSImageView {
         self.imageScaling = .scaleProportionallyUpOrDown
         setAccessibilityLabel(L10n.t("置顶截图", "Pinned Screenshot"))
         setupHoverBar()
+        AirGlassRuntime.shared.observeMaterial(of: self) { pin in
+            let alpha = pin.hoverBar?.alphaValue ?? 0
+            pin.hoverBar?.removeFromSuperview()
+            pin.setupHoverBar()
+            pin.hoverBar?.alphaValue = alpha
+            pin.needsLayout = true
+        }
     }
 
     required init?(coder: NSCoder) { nil }

@@ -13,36 +13,38 @@ struct CaptureModeMenu: View {
     @FocusState private var triggerFocused: Bool
 
     var body: some View {
-        Group {
+        Button(action: toggleMenu) {
             if usesGlass, #available(macOS 26.0, *) {
-                Button(action: toggleGlassMenu) {
-                    triggerLabel
-                        .foregroundStyle(.white)
-                        .background(AirTheme.dockBacking(increased: contrast == .increased, control: true), in: Capsule())
-                        .contentShape(Capsule())
-                        .glassEffect(.clear.interactive(), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .onHover { if $0 { presentation.prepareHost() } }
-                .focusable()
-                .focused($triggerFocused)
-                .onKeyPress(keys: [.space, .return]) { _ in toggleGlassMenu(); return .handled }
-                .onChange(of: state.menuOpenRequest) { _, _ in toggleGlassMenu() }
-                .background {
-                    CaptureModeMenuAnchor(presentation: presentation)
-                        .accessibilityHidden(true)
-                }
+                triggerLabel
+                    .foregroundStyle(.white)
+                    .background(AirTheme.dockBacking(increased: contrast == .increased, control: true), in: Capsule())
+                    .contentShape(Capsule())
+                    .glassEffect(.clear.interactive(), in: Capsule())
             } else {
-                classicMenu
+                triggerLabel
+                    .foregroundStyle(state.secondaryLabel == nil
+                        ? AirTheme.floatingInk(scheme) : AirTheme.selectedPillInk(scheme))
+                    .background(state.secondaryLabel == nil ? .clear : AirTheme.selectedPillFill(scheme),
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
             }
+        }
+        .buttonStyle(.plain)
+        .onHover { if $0 { presentation.prepareHost() } }
+        .focusable()
+        .focused($triggerFocused)
+        .onKeyPress(keys: [.space, .return]) { _ in toggleMenu(); return .handled }
+        .onChange(of: state.menuOpenRequest) { _, _ in toggleMenu() }
+        .background {
+            CaptureModeMenuAnchor(presentation: presentation)
+                .accessibilityHidden(true)
         }
         .fixedSize()
         .accessibilityLabel(state.secondaryLabel ?? L10n.t("更多模式", "More Modes"))
         .help(L10n.t("更多模式：窗口截图、取色、像素测量、演示画板与设置", "More modes: Window, Color Picker, Ruler, Whiteboard & Settings"))
     }
 
-    @available(macOS 26.0, *)
-    private func toggleGlassMenu() {
+    private func toggleMenu() {
         let presentation = presentation
         let perform = onAction
         let sections = sections
@@ -53,40 +55,11 @@ struct CaptureModeMenu: View {
         presentation.toggle(handleKey: navigation.handleKey, avoiding: state.editingToolbarInWindow?(), returnFocus: {
             if restoreTrigger { DispatchQueue.main.async { triggerFocused = true } }
         }) {
-            GlassModeMenuRows(
+            ModeMenuRows(
                 sections: sections, options: selectionOptions, navigation: navigation,
                 onDismiss: { [weak presentation] in presentation?.dismiss() }
             )
         }
-    }
-
-    private var classicMenu: some View {
-        Menu {
-            ForEach(sections) { section in
-                if section.id != sections.first?.id { Divider() }
-                Section(section.title) {
-                    switch section.content {
-                    case .actions(let items):
-                        ForEach(items) { item in
-                            Button { onAction(item.action) } label: {
-                                Label(item.title, systemImage: item.symbol)
-                            }
-                        }
-                    case .selectionOptions:
-                        selectionOptions.aspectPicker
-                        selectionOptions.snappingToggle
-                    }
-                }
-            }
-        } label: {
-            triggerLabel
-                .foregroundStyle(state.secondaryLabel == nil
-                    ? AirTheme.floatingInk(scheme) : AirTheme.selectedPillInk(scheme))
-                .background(state.secondaryLabel == nil ? .clear : AirTheme.selectedPillFill(scheme),
-                            in: RoundedRectangle(cornerRadius: 10))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
     }
 
     private var triggerLabel: some View {
@@ -143,8 +116,7 @@ struct CaptureModeMenu: View {
     }
 }
 
-@available(macOS 26.0, *)
-private struct GlassModeMenuRows: View {
+private struct ModeMenuRows: View {
     let sections: [ModeSection]
     let options: ModeSelectionOptions
     let navigation: ModeMenuNavigation
@@ -192,7 +164,7 @@ private struct GlassModeMenuRows: View {
                                     Text(item.title).lineLimit(1)
                                 }
                             }
-                            .buttonStyle(GlassModeMenuButtonStyle(
+                            .buttonStyle(ModeMenuButtonStyle(
                                 active: (navigation.hover ?? navigation.focus) == .action(item.id),
                                 selection: selection
                             ))
@@ -332,8 +304,7 @@ private struct ModeItem: Identifiable {
     }
 }
 
-@available(macOS 26.0, *)
-private struct GlassModeMenuButtonStyle: ButtonStyle {
+private struct ModeMenuButtonStyle: ButtonStyle {
     let active: Bool
     let selection: Namespace.ID
     @Environment(\.colorScheme) private var scheme
@@ -349,11 +320,17 @@ private struct GlassModeMenuButtonStyle: ButtonStyle {
             .contentShape(shape)
             .background {
                 if active {
-                    Color.clear
-                        .glassEffect(.clear.interactive(), in: shape)
-                        .overlay { shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.85) }
-                        .matchedGeometryEffect(id: "menu-highlight", in: selection)
-                        .allowsHitTesting(false)
+                    Group {
+                        if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
+                            Color.clear
+                                .glassEffect(.clear.interactive(), in: shape)
+                                .overlay { shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.85) }
+                        } else {
+                            shape.fill(Color.primary.opacity(0.14))
+                        }
+                    }
+                    .matchedGeometryEffect(id: "menu-highlight", in: selection)
+                    .allowsHitTesting(false)
                 }
             }
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)

@@ -37,6 +37,25 @@ final class CaptureCanvasControls {
         self.onToolbarAction = onToolbarAction
         self.onModeAction = onModeAction
         self.onModeDockOriginRatioChanged = onModeDockOriginRatioChanged
+        AirGlassRuntime.shared.observeMaterial(of: self) { $0.refreshMaterial() }
+    }
+
+    private func refreshMaterial() {
+        guard let view else { return }
+        if let old = modeDock {
+            let replacement = makeModeDock()
+            view.replaceSubview(old, with: replacement)
+            modeDock = replacement
+        }
+        if let old = toolbar {
+            let replacement = makeToolbar()
+            replacement.isHidden = old.isHidden
+            view.replaceSubview(old, with: replacement)
+            toolbar = replacement
+        }
+        layout(editingSelection: editingSelection)
+        view.window?.invalidateCursorRects(for: view)
+        view.needsDisplay = true
     }
 
     private var bounds: CGRect { view?.bounds ?? .zero }
@@ -44,7 +63,7 @@ final class CaptureCanvasControls {
     var modeDockFrame: CGRect? { modeDock?.frame }
 
     func requestModeMenu() -> Bool {
-        guard let dock = modeDock, !dock.isHidden, AirGlassRuntime.shared.isLiquidGlassActive else { return false }
+        guard let dock = modeDock, !dock.isHidden else { return false }
         modeDockState.menuOpenRequest += 1
         return true
     }

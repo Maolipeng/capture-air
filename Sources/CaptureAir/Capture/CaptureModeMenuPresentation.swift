@@ -57,7 +57,6 @@ final class CaptureModeMenuPresentation {
         return best
     }
 
-    @available(macOS 26.0, *)
     func toggle<Content: View>(
         handleKey: @escaping (NSEvent) -> Bool,
         avoiding toolbar: CGRect? = nil,
@@ -80,7 +79,7 @@ final class CaptureModeMenuPresentation {
 
         let appearance = anchor.effectiveAppearance
         let motion = MenuMotion()
-        let root = CaptureModeMenuGlass(
+        let root = CaptureModeMenuSurface(
             motion: motion, source: localRect(source), destination: localRect(destination),
             size: animationBounds.size, content: content()
         )
@@ -213,8 +212,7 @@ private final class MenuMotion {
     var isClosing = false
 }
 
-@available(macOS 26.0, *)
-private struct CaptureModeMenuGlass<Content: View>: View {
+private struct CaptureModeMenuSurface<Content: View>: View {
     let motion: MenuMotion
     let source: CGRect
     let destination: CGRect
@@ -227,15 +225,23 @@ private struct CaptureModeMenuGlass<Content: View>: View {
         let frame = motion.isExpanded ? destination : source
         let shape = RoundedRectangle(cornerRadius: motion.isExpanded ? 20 : source.height / 2)
         ZStack(alignment: .topLeading) {
-            Color.clear
-                .frame(width: frame.width, height: frame.height)
-                .glassEffect(.regular, in: shape)
-                .overlay {
-                    shape.fill(AirTheme.neutralGlassBacking(scheme).opacity(
-                        motion.isExpanded ? (contrast == .increased ? 0.67 : 0.29) : 0.12
-                    ))
-                    shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.85)
+            Group {
+                if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
+                    Color.clear
+                        .glassEffect(.regular, in: shape)
+                        .overlay {
+                            shape.fill(AirTheme.neutralGlassBacking(scheme).opacity(
+                                motion.isExpanded ? (contrast == .increased ? 0.67 : 0.29) : 0.12
+                            ))
+                            shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.85)
+                        }
+                } else {
+                    shape.fill(.regularMaterial)
+                        .overlay(shape.fill(AirTheme.floatingSurfaceFill(scheme)))
+                        .overlay(shape.strokeBorder(AirTheme.floatingBorder(scheme), lineWidth: 1))
                 }
+            }
+                .frame(width: frame.width, height: frame.height)
                 .shadow(color: .black.opacity(motion.isExpanded ? 0.23 : 0), radius: 8, y: 4)
                 .position(x: frame.midX, y: frame.midY)
                 .allowsHitTesting(false)

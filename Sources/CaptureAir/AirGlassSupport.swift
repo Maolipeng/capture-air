@@ -61,6 +61,23 @@ final class AirGlassRuntime {
         }
     }
 
+    /// AppKit hosts are not SwiftUI observers. Rebuild them only on effective material changes.
+    func observeMaterial<Owner: AnyObject & Sendable>(
+        of owner: Owner, onChange: @escaping @MainActor (Owner) -> Void
+    ) {
+        let current = isLiquidGlassActive
+        withObservationTracking {
+            _ = isLiquidGlassActive
+        } onChange: { [weak owner] in
+            Task { @MainActor [weak owner] in
+                guard let owner else { return }
+                let runtime = AirGlassRuntime.shared
+                runtime.observeMaterial(of: owner, onChange: onChange)
+                if current != runtime.isLiquidGlassActive { onChange(owner) }
+            }
+        }
+    }
+
     var statusSummary: String {
         if !Self.isSystemSupported {
             return L10n.t(

@@ -222,46 +222,42 @@ struct CaptureModeDock: View {
 
     @ViewBuilder
     private var tabs: some View {
-        if usesGlass, #available(macOS 26.0, *) {
-            let track = CaptureModeTrack(tabs: state.visibleTabs, frames: tabFrames)
-            let candidate = drag.flatMap { track.tab(at: $0.location) }
-            HStack(spacing: 4) {
-                ForEach(state.visibleTabs) { tab in
-                    tabButton(tab, previewing: candidate)
-                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(tabCoordinateSpace)) }) {
-                            tabFrames[tab] = $0
-                        }
-                }
-            }
-            .background(alignment: .topLeading) { glassSelectionLens(in: track, candidate: candidate) }
-            .background(AirTheme.dockBacking(increased: contrast == .increased), in: Capsule())
-            .contentShape(Rectangle())
-            .coordinateSpace(name: tabCoordinateSpace)
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 5, coordinateSpace: .named(tabCoordinateSpace))
-                    .updating($drag) { value, drag, transaction in
-                        transaction.animation = nil
-                        // Once horizontal scrubbing begins, tolerate diagonal movement.
-                        guard drag != nil || abs(value.translation.width) >= abs(value.translation.height) else { return }
-                        let prediction = value.predictedEndLocation.x - value.location.x
-                        drag = LensDrag(location: value.location, direction: tanh(prediction / 80))
+        let track = CaptureModeTrack(tabs: state.visibleTabs, frames: tabFrames)
+        let candidate = drag.flatMap { track.tab(at: $0.location) }
+        HStack(spacing: usesGlass ? 4 : 5) {
+            ForEach(state.visibleTabs) { tab in
+                tabButton(tab, previewing: candidate)
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(tabCoordinateSpace)) }) {
+                        tabFrames[tab] = $0
                     }
-                    .onEnded { value in
-                        guard drag != nil || abs(value.translation.width) >= abs(value.translation.height),
-                              let tab = track.tab(at: value.location), tab != state.activeTab else { return }
-                        withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) {
-                            onAction(.tab(tab))
-                        }
-                    }
-            )
-        } else {
-            HStack(spacing: 5) {
-                ForEach(state.visibleTabs) { tab in
-                    tabButton(tab)
-                }
             }
-            .animation(reduceMotion ? nil : AirTheme.quickSpring, value: state.activeTab)
         }
+        .background(alignment: .topLeading) {
+            if usesGlass, #available(macOS 26.0, *) {
+                glassSelectionLens(in: track, candidate: candidate)
+            }
+        }
+        .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased) : .clear, in: Capsule())
+        .animation(usesGlass || reduceMotion ? nil : AirTheme.quickSpring, value: candidate ?? state.activeTab)
+        .contentShape(Rectangle())
+        .coordinateSpace(name: tabCoordinateSpace)
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 5, coordinateSpace: .named(tabCoordinateSpace))
+                .updating($drag) { value, drag, transaction in
+                    transaction.animation = nil
+                    // Once horizontal scrubbing begins, tolerate diagonal movement.
+                    guard drag != nil || abs(value.translation.width) >= abs(value.translation.height) else { return }
+                    let prediction = value.predictedEndLocation.x - value.location.x
+                    drag = LensDrag(location: value.location, direction: tanh(prediction / 80))
+                }
+                .onEnded { value in
+                    guard drag != nil || abs(value.translation.width) >= abs(value.translation.height),
+                          let tab = track.tab(at: value.location), tab != state.activeTab else { return }
+                    withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) {
+                        onAction(.tab(tab))
+                    }
+                }
+        )
     }
 
     @available(macOS 26.0, *)

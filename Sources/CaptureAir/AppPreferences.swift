@@ -301,8 +301,10 @@ final class AppPreferences {
         }
         appearance = AppearanceMode(rawValue: defaults.string(forKey: "appearanceMode") ?? "") ?? .system
         let savedSurface = VisualSurfaceStyle(rawValue: defaults.string(forKey: "visualSurfaceStyle") ?? "") ?? .auto
-        surfaceStyle = savedSurface
-        AirGlassRuntime.shared.style = savedSurface
+        // Leave the saved choice intact for the next launch on a supported OS.
+        let resolvedSurface = savedSurface == .liquidGlass && !AirGlassRuntime.isSystemSupported ? .auto : savedSurface
+        surfaceStyle = resolvedSurface
+        AirGlassRuntime.shared.style = resolvedSurface
         appLanguage = L10n.currentOverride
         copyScale = ExportScale(rawValue: defaults.string(forKey: "copyScale") ?? "") ?? .original2x
         saveScale = ExportScale(rawValue: defaults.string(forKey: "saveScale") ?? "") ?? .original2x
