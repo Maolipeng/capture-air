@@ -1,10 +1,25 @@
 import AppKit
 import CaptureAirCore
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct LibraryHistoryView: View {
     @Bindable var vm: LibraryViewModel
+    @Environment(\.colorScheme) private var scheme
+    @State private var previewURL: URL?
+    @FocusState private var focusedID: UUID?
+    @State private var selectionAnchor: UUID?
+    @State private var requestedFocus: UUID?
+    @State private var availableWidth: CGFloat = 640
+
+    private let gridSpacing: CGFloat = 16
+    private let minimumCardWidth: CGFloat = 224
+
+    private var columnCount: Int {
+        let contentWidth = max(0, availableWidth - gridSpacing * 2)
+        return max(1, Int((contentWidth + gridSpacing) / (minimumCardWidth + gridSpacing)))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,7 +41,25 @@ struct LibraryHistoryView: View {
 
             Divider()
 
-            if vm.assets.isEmpty {
+            if vm.canUndoHistoryDeletion {
+                HStack(spacing: 8) {
+                    Label(L10n.t("已移出历史", "Removed from History"), systemImage: "trash")
+                        .font(AirType.captionMedium)
+                    Spacer()
+                    Button(L10n.t("撤销删除", "Undo Removal")) { vm.undoHistoryDeletion() }
+                        .controlSize(.small)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .airGlassBar()
+            }
+
+            if vm.assets.isEmpty && (vm.isLoading || vm.readError != nil) {
+                Spacer()
+            } else if vm.assets.isEmpty && (!vm.searchText.isEmpty || vm.kindFilter != nil) {
+                ContentUnavailableView(L10n.t("没有符合条件的截图", "No Matching Captures"), systemImage: "magnifyingglass")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if vm.assets.isEmpty {
                 ContentUnavailableView(
                     L10n.t("暂无历史记录", "No History Yet"),
                     systemImage: "photo.on.rectangle.angled",
@@ -36,16 +69,133 @@ struct LibraryHistoryView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 224, maximum: 280), spacing: 16)], spacing: 16) {
-                        ForEach(vm.assets) { asset in
-                            HistoryAssetCard(vm: vm, asset: asset)
-                        }
-                    }
-                    .padding(16)
+                historyGrid
+
+                let selected = vm.assets.filter { vm.selectedAssetIDs.contains($0.id) }
+                if selected.count > 1 {
+                    Divider()
+                    batchBar(selected)
                 }
             }
         }
+        .quickLookPreview($previewURL)
+        .onChange(of: vm.assets.map(\.id)) { _, ids in
+            if let selectionAnchor, !ids.contains(selectionAnchor) { self.selectionAnchor = nil }
+            if let requestedFocus, !ids.contains(requestedFocus) { self.requestedFocus = nil }
+        }
+    }
+
+    private var historyGrid: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                let columns = Array(repeating: GridItem(.flexible(maximum: 280), spacing: gridSpacing), count: columnCount)
+                LazyVGrid(columns: columns, spacing: gridSpacing) {
+                    ForEach(vm.assets) { asset in
+                        HistoryAssetCard(
+                            vm: vm, asset: asset, focusedID: $focusedID, needsFocus: requestedFocus == asset.id,
+                            onSelect: { select(asset.id, shift: $0.contains(.shift), command: $0.contains(.command)) },
+                            onClearSelection: clearSelection,
+                            onFocusReady: {
+                                guard requestedFocus == asset.id else { return }
+                                focusedID = asset.id
+                                requestedFocus = nil
+                            },
+                            onArrow: { press in move(from: asset.id, press: press, proxy: proxy) },
+                            onPreview: { previewURL = vm.store.assetURL(for: asset) }
+                        )
+                        .id(asset.id)
+                    }
+                }
+                .padding(gridSpacing)
+                if vm.hasMoreHistory {
+                    Button(L10n.t("加载更多", "Load More")) { vm.loadMoreHistory() }
+                        .disabled(vm.isLoading)
+                        .padding(.bottom, 16)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { availableWidth = $0 }
+        }
+    }
+
+    private func move(from id: UUID, press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard press.modifiers.intersection([.command, .option, .control]).isEmpty else { return .ignored }
+        let ids = vm.assets.map(\.id)
+        guard let start = ids.firstIndex(of: requestedFocus ?? id) else { return .ignored }
+        let target: Int
+        switch press.key {
+        case .leftArrow: target = start - 1
+        case .rightArrow: target = start + 1
+        case .upArrow: target = start - columnCount
+        case .downArrow:
+            let nextRow = (start / columnCount + 1) * columnCount
+            guard nextRow < ids.count else { return .handled }
+            target = min(start + columnCount, ids.count - 1)
+        default: return .ignored
+        }
+        guard ids.indices.contains(target) else { return .handled }
+        let next = ids[target]
+        if press.modifiers.contains(.shift), selectionAnchor == nil { selectionAnchor = ids[start] }
+        updateSelection(next, shift: press.modifiers.contains(.shift), command: false)
+        requestedFocus = next
+        proxy.scrollTo(next, anchor: .center)
+        return .handled
+    }
+
+    private func select(_ id: UUID, shift: Bool, command: Bool) {
+        requestedFocus = nil
+        updateSelection(id, shift: shift, command: command)
+        focusedID = id
+    }
+
+    private func updateSelection(_ id: UUID, shift: Bool, command: Bool) {
+        let ids = vm.assets.map(\.id)
+        if shift, let anchor = selectionAnchor ?? focusedID,
+           let a = ids.firstIndex(of: anchor), let b = ids.firstIndex(of: id) {
+            let range = Set(ids[min(a, b)...max(a, b)])
+            vm.selectedAssetIDs = command ? vm.selectedAssetIDs.union(range) : range
+            selectionAnchor = anchor
+        } else if command {
+            if vm.selectedAssetIDs.contains(id) {
+                vm.selectedAssetIDs.remove(id)
+            } else {
+                vm.selectedAssetIDs.insert(id)
+            }
+            selectionAnchor = id
+        } else {
+            vm.selectedAssetIDs = [id]
+            selectionAnchor = id
+        }
+    }
+
+    private func clearSelection() {
+        vm.selectedAssetIDs.removeAll()
+        selectionAnchor = nil
+    }
+
+    private func batchBar(_ selected: [LibraryAsset]) -> some View {
+        let count = selected.count
+        return HStack(spacing: 8) {
+            Label(L10n.t("已选 \(count) 项", "\(count) Selected"), systemImage: "checkmark.circle")
+                .font(AirType.control)
+                .foregroundStyle(AirTheme.glacialBlue)
+            Spacer()
+            Button {
+                vm.stash(assets: selected)
+            } label: {
+                Label(L10n.t("收纳到晾衣架", "Save to Stash"), systemImage: "tray.and.arrow.down")
+            }
+            if count <= 4 && selected.allSatisfy({ $0.kind != .recording }) {
+                AirPrimaryCTA(title: L10n.t("多图拼图", "Collage"), icon: "rectangle.split.2x2",
+                              height: 28, compact: true) {
+                    vm.selectedAssetIDs = Set(selected.map(\.id))
+                    vm.showCollageSheet = true
+                }
+            }
+            Button(L10n.t("取消选择", "Clear Selection"), action: clearSelection)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .airGlassBar()
     }
 
     private func filterPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
@@ -55,15 +205,11 @@ struct LibraryHistoryView: View {
                 .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(
-                    active ? AirTheme.glacialBlue.opacity(0.16) : Color.primary.opacity(0.045),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule().strokeBorder(active ? AirTheme.glacialBlue.opacity(0.38) : .clear, lineWidth: 1)
-                )
+                .background(active ? .clear : AirTheme.trayFill(scheme), in: Capsule())
+                .airSelectionLens(active: active, in: Capsule(), scheme: scheme, fallback: AirTheme.trayFill(scheme))
         }
         .buttonStyle(AirPressButtonStyle())
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -99,35 +245,56 @@ struct LibraryThumbnail: View {
 private struct HistoryAssetCard: View {
     @Bindable var vm: LibraryViewModel
     let asset: LibraryAsset
+    @FocusState.Binding var focusedID: UUID?
+    let needsFocus: Bool
+    let onSelect: (NSEvent.ModifierFlags) -> Void
+    let onClearSelection: () -> Void
+    let onFocusReady: () -> Void
+    let onArrow: (KeyPress) -> KeyPress.Result
+    let onPreview: () -> Void
     @State private var hovered = false
+    private var focused: Bool { focusedID == asset.id }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let selected = vm.selectedAssetIDs.contains(asset.id)
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                LibraryThumbnail(id: asset.id) {
-                    await vm.loadThumbnail(for: asset)
+                Button(action: selectCard) {
+                    LibraryThumbnail(id: asset.id, placeholder: asset.kind == .recording ? "film" : "photo") {
+                        await vm.loadThumbnail(for: asset)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 142)
+                    .clipped()
+                    .contentShape(Rectangle())
                 }
-                .frame(height: 142)
-                .clipped()
+                .buttonStyle(.plain)
+                .focusable()
+                .focused($focusedID, equals: asset.id)
+                .accessibilityLabel(asset.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .onKeyPress(.space) { onPreview(); return .handled }
+                .onKeyPress(.return) { openAsset(); return .handled }
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow],
+                            phases: [.down, .repeat], action: onArrow)
+                .onKeyPress(.escape) {
+                    guard !vm.selectedAssetIDs.isEmpty else { return .ignored }
+                    onClearSelection()
+                    return .handled
+                }
 
                 VStack {
                     HStack {
-                        if asset.kind != .recording {
-                            Button {
-                                if selected {
-                                    vm.selectedAssetIDs.remove(asset.id)
-                                } else if vm.selectedAssetIDs.count < 4 {
-                                    vm.selectedAssetIDs.insert(asset.id)
-                                }
-                            } label: {
+                        if selected || hovered || focused {
+                            Button { onSelect(.command) } label: {
                                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                     .font(.system(size: 18))
                                     .symbolRenderingMode(.palette)
-                                    .foregroundStyle(selected ? .white : .white.opacity(0.9), selected ? AirTheme.glacialBlue : .black.opacity(0.38))
+                                    .foregroundStyle(.white, selected ? AirTheme.controlTint : .black.opacity(0.48))
                             }
                             .buttonStyle(.plain)
-                            .opacity(selected || hovered ? 1 : 0.01)
+                            .accessibilityLabel(selected ? L10n.t("取消选择", "Deselect") : L10n.t("加入选择", "Add to Selection"))
                         }
                         Spacer()
                         if asset.kind != .recording && vm.store.hasEditableDocument(forAssetID: asset.id) {
@@ -142,6 +309,7 @@ private struct HistoryAssetCard: View {
                             .padding(.vertical, 2.5)
                             .background(AirTheme.glacialBlue.opacity(0.88), in: Capsule())
                             .help(L10n.t("保留原始底图与矢量标注，可重新打开修改或删除标注", "Preserves original image & vector annotations for non-destructive re-editing"))
+                            .allowsHitTesting(false)
                         }
                         Text(asset.kind.title)
                             .font(.system(size: 10, weight: .semibold))
@@ -149,11 +317,13 @@ private struct HistoryAssetCard: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2.5)
                             .background(Color.black.opacity(0.55), in: Capsule())
+                            .allowsHitTesting(false)
                     }
                     Spacer()
 
-                    if hovered {
+                    if hovered || focused {
                         HStack(spacing: 4) {
+                            overlayIcon("eye", help: L10n.t("空格预览", "Preview (Space)"), action: onPreview)
                             if asset.kind == .recording {
                                 overlayIcon("play.fill", help: L10n.t("播放录屏", "Play Recording")) {
                                     NSWorkspace.shared.open(vm.store.assetURL(for: asset))
@@ -220,22 +390,29 @@ private struct HistoryAssetCard: View {
                 .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 2)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: selectCard)
         }
         .padding(10)
-        .background(Color.primary.opacity(hovered ? 0.06 : 0.032), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .airWorkspaceCard()
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
-                    selected ? AirTheme.glacialBlue : (hovered ? Color.primary.opacity(0.20) : Color.primary.opacity(0.08)),
-                    lineWidth: selected ? 2 : 1
+                    selected || focused ? AirTheme.glacialBlue : (hovered ? Color.primary.opacity(0.20) : .clear),
+                    lineWidth: focused ? 2.25 : (selected ? 1.5 : 1)
                 )
+                .allowsHitTesting(false)
         )
-        .shadow(color: Color.black.opacity(hovered ? 0.14 : 0.04), radius: hovered ? 12 : 3, y: hovered ? 4 : 1)
-        .scaleEffect(hovered ? 1.008 : 1.0)
+        .scaleEffect(hovered && !reduceMotion ? 1.008 : 1.0)
         .onHover { flag in
-            withAnimation(AirTheme.quickSpring) { hovered = flag }
+            withAnimation(reduceMotion ? nil : AirTheme.quickSpring) { hovered = flag }
+        }
+        .onChange(of: needsFocus, initial: true) { _, pending in
+            if pending { DispatchQueue.main.async { onFocusReady() } }
         }
         .contextMenu {
+            Button(L10n.t("预览", "Preview"), action: onPreview)
+            Divider()
             if let activeID = vm.preferences.activeProjectKitID,
                let activeKit = vm.projectKits.first(where: { $0.id == activeID }) {
                 Button(L10n.t("加入当前物料集「\(activeKit.name)」", "Add to Active Kit \"\(activeKit.name)\"")) {
@@ -261,6 +438,18 @@ private struct HistoryAssetCard: View {
             Button(L10n.t("存证当前文件", "Archive Current File as Evidence")) { vm.archiveAssetAsEvidence(asset) }
             Button(L10n.t("收纳到晾衣架", "Save to Stash")) { vm.stash(asset: asset) }
             Button(L10n.t("删除", "Delete"), role: .destructive) { vm.deleteAsset(asset) }
+        }
+    }
+
+    private func selectCard() {
+        onSelect(NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags)
+    }
+
+    private func openAsset() {
+        if asset.kind == .recording {
+            NSWorkspace.shared.open(vm.store.assetURL(for: asset))
+        } else {
+            vm.openAssetInEditor(asset)
         }
     }
 

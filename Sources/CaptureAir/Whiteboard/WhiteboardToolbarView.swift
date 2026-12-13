@@ -39,9 +39,10 @@ struct WhiteboardToolbarView: View {
                             .padding(.horizontal, 9)
                             .frame(height: 28)
                             .background(
-                                state.isClickThrough ? AirTheme.adaptiveAmber : AirTheme.activePillFill(scheme),
+                                state.isClickThrough ? AirTheme.adaptiveAmber : .clear,
                                 in: Capsule()
                             )
+                            .airSelectionLens(active: !state.isClickThrough, in: Capsule(), scheme: scheme)
                             .foregroundStyle(state.isClickThrough ? Color.black : AirTheme.activePillInk(scheme))
                     }
                     .buttonStyle(AirPressButtonStyle())
@@ -134,11 +135,10 @@ struct WhiteboardToolbarView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .frame(width: 100, height: 30)
                             .background(
-                                state.isClickThrough
-                                    ? AirTheme.adaptiveAmber
-                                    : AirTheme.activePillFill(scheme),
+                                state.isClickThrough ? AirTheme.adaptiveAmber : .clear,
                                 in: Capsule()
                             )
+                            .airSelectionLens(active: !state.isClickThrough, in: Capsule(), scheme: scheme)
                             .foregroundStyle(
                                 state.isClickThrough
                                     ? Color.black

@@ -47,6 +47,7 @@ struct EvidenceLibraryView: View {
     @State private var anchorAction: AnchorAction?
     @State private var providerSettings: EvidenceCustomTSASheet.Configuration?
     @State private var showAnnotationsEditor = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,6 +55,8 @@ struct EvidenceLibraryView: View {
             Divider()
             HSplitView {
                 archiveList
+                    .airWorkspaceCard()
+                    .padding(6)
                     .frame(minWidth: 210, idealWidth: 236, maxWidth: 290)
                 detail
                     .frame(minWidth: 395, maxWidth: .infinity, maxHeight: .infinity)
@@ -219,7 +222,7 @@ struct EvidenceLibraryView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                .airWorkspaceWell(cornerRadius: 6)
 
                 Picker("", selection: $model.filter) {
                     ForEach(EvidenceLibraryModel.Filter.allCases) { item in
@@ -243,7 +246,6 @@ struct EvidenceLibraryView: View {
                 .padding(.bottom, 8)
             }
         }
-        .background(.quaternary.opacity(0.12))
     }
 
     private func archiveRow(_ record: EvidenceRecord) -> some View {
@@ -279,7 +281,8 @@ struct EvidenceLibraryView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
-            .background(selected ? AirTheme.glacialBlue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .airSelectionLens(active: selected, in: RoundedRectangle(cornerRadius: 7),
+                              scheme: scheme, fallback: AirTheme.trayFill(scheme))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

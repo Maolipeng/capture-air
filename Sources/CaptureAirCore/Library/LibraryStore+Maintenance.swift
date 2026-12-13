@@ -6,7 +6,7 @@ extension LibraryStore {
         withDatabase { db in
             let (hCount, hBytes) = queryCountAndBytesLocked(
                 db,
-                "SELECT COUNT(*), IFNULL(SUM(byte_size + MAX(0, auxiliary_byte_size)), 0) FROM assets;"
+                "SELECT COUNT(*), IFNULL(SUM(byte_size + MAX(0, auxiliary_byte_size)), 0) FROM assets WHERE \(Self.visibleHistoryClause);"
             )
             let (cCount, cBytes) = queryCountAndBytesLocked(db, "SELECT COUNT(*), IFNULL(SUM(byte_size), 0) FROM clipboard_items;")
             let (sCount, _) = queryCountAndBytesLocked(db, "SELECT COUNT(*), 0 FROM stash_items;")

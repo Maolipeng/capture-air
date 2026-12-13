@@ -111,6 +111,14 @@ final class AppPreferences {
         didSet { defaults.set(filenameTemplate, forKey: "filenameTemplate") }
     }
 
+    var savedCaptureRegions: [SavedCaptureRegion] = [] {
+        didSet { defaults.set(try? JSONEncoder().encode(savedCaptureRegions), forKey: "savedCaptureRegions") }
+    }
+
+    var editorExportPresets: [EditorExportPreset] = [] {
+        didSet { defaults.set(try? JSONEncoder().encode(editorExportPresets), forKey: "editorExportPresets") }
+    }
+
     var copyAlsoSaves: Bool {
         didSet { defaults.set(copyAlsoSaves, forKey: "copyAlsoSaves") }
     }
@@ -187,6 +195,10 @@ final class AppPreferences {
                 resetCaptureModeDockCustomPosition()
             }
         }
+    }
+
+    var dockOrder: [QuickCaptureTab] {
+        didSet { defaults.set(dockOrder.map(\.rawValue), forKey: "captureModeDockOrder") }
     }
 
     var captureModeDockHiddenTabs: Set<String> {
@@ -275,14 +287,24 @@ final class AppPreferences {
     @ObservationIgnored private var lastSelections: [String: CGRect] = [:]
 
     init() {
+        if let data = defaults.data(forKey: "savedCaptureRegions"),
+           let regions = try? JSONDecoder().decode([SavedCaptureRegion].self, from: data) {
+            savedCaptureRegions = regions
+        }
+        if let data = defaults.data(forKey: "editorExportPresets"),
+           let presets = try? JSONDecoder().decode([EditorExportPreset].self, from: data) {
+            editorExportPresets = presets
+        }
         if let savedSelections = defaults.data(forKey: "lastSelectionsByDisplay"),
            let decoded = try? JSONDecoder().decode([String: CGRect].self, from: savedSelections) {
             lastSelections = decoded
         }
         appearance = AppearanceMode(rawValue: defaults.string(forKey: "appearanceMode") ?? "") ?? .system
         let savedSurface = VisualSurfaceStyle(rawValue: defaults.string(forKey: "visualSurfaceStyle") ?? "") ?? .auto
-        surfaceStyle = savedSurface
-        AirGlassRuntime.shared.style = savedSurface
+        // Leave the saved choice intact for the next launch on a supported OS.
+        let resolvedSurface = savedSurface == .liquidGlass && !AirGlassRuntime.isSystemSupported ? .auto : savedSurface
+        surfaceStyle = resolvedSurface
+        AirGlassRuntime.shared.style = resolvedSurface
         appLanguage = L10n.currentOverride
         copyScale = ExportScale(rawValue: defaults.string(forKey: "copyScale") ?? "") ?? .original2x
         saveScale = ExportScale(rawValue: defaults.string(forKey: "saveScale") ?? "") ?? .original2x
@@ -314,6 +336,11 @@ final class AppPreferences {
         showCaptureModeDock = defaults.object(forKey: "showCaptureModeDock") as? Bool ?? true
         captureModeDockPosition = CaptureModeDockPosition(rawValue: defaults.string(forKey: "captureModeDockPosition") ?? "") ?? .topCenter
         captureModeDockRememberDrag = defaults.object(forKey: "captureModeDockRememberDrag") as? Bool ?? true
+        var order = [QuickCaptureTab]()
+        for key in defaults.stringArray(forKey: "captureModeDockOrder") ?? [] {
+            if let tab = QuickCaptureTab(rawValue: key), !order.contains(tab) { order.append(tab) }
+        }
+        dockOrder = order + QuickCaptureTab.allCases.filter { !order.contains($0) }
         captureModeDockHiddenTabs = Set(defaults.stringArray(forKey: "captureModeDockHiddenTabs") ?? [])
         if let cx = defaults.object(forKey: "captureModeDockCustomX") as? Double,
            let cy = defaults.object(forKey: "captureModeDockCustomY") as? Double {
@@ -358,7 +385,7 @@ final class AppPreferences {
     }
 
     var visibleCaptureModeTabs: [QuickCaptureTab] {
-        let filtered = QuickCaptureTab.allCases.filter { !captureModeDockHiddenTabs.contains($0.rawValue) }
+        let filtered = dockOrder.filter { !captureModeDockHiddenTabs.contains($0.rawValue) }
         return filtered.isEmpty ? [.region] : filtered
     }
 

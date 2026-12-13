@@ -2,7 +2,7 @@ import AppKit
 import CaptureAirCore
 import SwiftUI
 
-private enum SettingsSection: String, CaseIterable, Identifiable {
+enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case capture
     case shortcuts
@@ -40,16 +40,6 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .library: return "lock.shield.fill"
         }
     }
-
-    var badgeColor: Color {
-        switch self {
-        case .general: return Color(red: 0.36, green: 0.42, blue: 0.52)
-        case .capture: return Color(red: 0.08, green: 0.46, blue: 0.92)
-        case .shortcuts: return Color(red: 0.48, green: 0.34, blue: 0.88)
-        case .export: return Color(red: 0.08, green: 0.62, blue: 0.44)
-        case .library: return Color(red: 0.86, green: 0.46, blue: 0.12)
-        }
-    }
 }
 
 struct CaptureSettings: View {
@@ -60,38 +50,33 @@ struct CaptureSettings: View {
 
     @State private var selectedSection: SettingsSection = .general
     @State private var initialLanguage: AppLanguage = L10n.currentOverride
-    @Environment(\.colorScheme) private var scheme
+    @State private var searchQuery = ""
+    @State private var destination: SettingsSearchTarget?
+    @FocusState private var searchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var sectionSelection
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1"
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "0.1"
+        guard let build = info?["CFBundleVersion"] as? String else { return version }
+        return "\(version) (\(build))"
     }
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider()
+                .padding(8)
             detailPane
         }
         .frame(width: 760, height: 570)
+        .airWorkspace()
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(red: 0.12, green: 0.48, blue: 0.96), Color(red: 0.24, green: 0.66, blue: 1.0)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 34, height: 34)
-                    Image(systemName: "viewfinder")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
+                AirWorkspaceIcon(symbol: "viewfinder", size: 34)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L10n.appName)
                         .font(.system(size: 14.5, weight: .bold))
@@ -109,32 +94,14 @@ struct CaptureSettings: View {
                 ForEach(SettingsSection.allCases) { section in
                     let active = selectedSection == section
                     Button {
-                        withAnimation(AirTheme.quickSpring) {
+                        withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) {
+                            searchQuery = ""
+                            destination = nil
                             selectedSection = section
                         }
                     } label: {
-                        HStack(spacing: 9) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(section.badgeColor)
-                                    .frame(width: 22, height: 22)
-                                Image(systemName: section.symbol)
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundStyle(.white)
-                            }
-                            Text(section.title)
-                                .font(.system(size: 13, weight: active ? .semibold : .medium))
-                                .foregroundStyle(active ? .primary : .secondary)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 7)
-                        .background(
-                            active
-                                ? (scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.065))
-                                : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        )
+                        AirWorkspaceNavigationLabel(title: section.title, symbol: section.symbol,
+                                                    active: active, selection: sectionSelection) { EmptyView() }
                     }
                     .buttonStyle(.plain)
                 }
@@ -156,39 +123,158 @@ struct CaptureSettings: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .airWorkspaceWell()
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
         }
         .frame(width: 208)
-        .airGlassBar(fallback: .regularMaterial)
+        .airWorkspaceRail()
     }
 
     private var detailPane: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(selectedSection.title)
-                        .font(.system(size: 18, weight: .bold))
-                    Text(selectedSection.subtitle)
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = SettingsSearchEntry.matching(query)
+        return VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(query.isEmpty ? selectedSection.title : L10n.t("搜索设置", "Search Settings"))
+                        .font(AirType.windowTitle)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(query.isEmpty ? selectedSection.subtitle : L10n.t("选择结果跳到对应设置", "Choose a result to jump to that setting"))
                         .font(AirType.caption)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.bottom, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                switch selectedSection {
-                case .general: GeneralSettingsView(preferences: preferences, initialLanguage: initialLanguage)
-                case .capture: CaptureAndRecordingSettingsView(preferences: preferences)
-                case .shortcuts: ShortcutSettingsView(shortcuts: shortcuts)
-                case .export: ExportSettingsView(preferences: preferences)
-                case .library: LibrarySettingsView(preferences: preferences, openPermissions: openPermissions, onClipboardToggle: onClipboardToggle)
+                searchField(matches: matches)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 13)
+            .airGlassBar()
+            Divider().opacity(0.55)
+
+            if query.isEmpty {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        settingsContent
+                            .padding(18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .id(selectedSection)
+                    .onPreferenceChange(SettingsTargetReadyKey.self) { target in
+                        guard let target else { return }
+                        DispatchQueue.main.async {
+                            guard destination == target else { return }
+                            withAnimation(reduceMotion ? nil : AirTheme.gentleEase) {
+                                proxy.scrollTo(target, anchor: .center)
+                            }
+                        }
+                    }
+                    .task(id: destination) {
+                        guard let target = destination else { return }
+                        try? await Task.sleep(for: .seconds(1.8))
+                        guard !Task.isCancelled, destination == target else { return }
+                        destination = nil
+                    }
+                }
+                .environment(\.highlightedSettingsTarget, destination)
+            } else {
+                searchResults(matches)
+            }
+        }
+    }
+
+    private var settingsContent: some View {
+        Group {
+            switch selectedSection {
+            case .general: GeneralSettingsView(preferences: preferences, initialLanguage: initialLanguage)
+            case .capture: CaptureAndRecordingSettingsView(preferences: preferences)
+            case .shortcuts: ShortcutSettingsView(shortcuts: shortcuts)
+            case .export: ExportSettingsView(preferences: preferences)
+            case .library: LibrarySettingsView(preferences: preferences, openPermissions: openPermissions, onClipboardToggle: onClipboardToggle)
+            }
+        }
+    }
+
+    private func searchField(matches: [SettingsSearchEntry]) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                searchFocused = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("f", modifiers: .command)
+            .accessibilityLabel(L10n.t("搜索设置", "Search Settings"))
+            TextField(L10n.t("搜索设置", "Search Settings"), text: $searchQuery)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .onSubmit { if let first = matches.first { open(first) } }
+                .onKeyPress(.escape) {
+                    guard !searchQuery.isEmpty else { return .ignored }
+                    searchQuery = ""
+                    return .handled
+                }
+            if !searchQuery.isEmpty {
+                Button {
+                    searchQuery = ""
+                    searchFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.t("清空搜索", "Clear Search"))
+            }
+        }
+        .font(AirType.control)
+        .padding(.horizontal, 8)
+        .frame(width: 170, height: 28)
+        .airWorkspaceWell()
+    }
+
+    private func searchResults(_ matches: [SettingsSearchEntry]) -> some View {
+        Group {
+            if matches.isEmpty {
+                ContentUnavailableView.search(text: searchQuery)
+            } else {
+                ScrollView {
+                    VStack(spacing: 5) {
+                        ForEach(matches) { entry in
+                            Button {
+                                open(entry)
+                            } label: {
+                                HStack(spacing: 9) {
+                                    AirWorkspaceIcon(symbol: entry.section.symbol, size: 26)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(entry.title).font(AirType.rowTitle)
+                                        Text(entry.section.title).font(AirType.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(8)
+                                .airWorkspaceCard(cornerRadius: 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(18)
                 }
             }
-            .padding(22)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func open(_ entry: SettingsSearchEntry) {
+        selectedSection = entry.section
+        destination = entry.id
+        searchQuery = ""
+        searchFocused = false
     }
 }

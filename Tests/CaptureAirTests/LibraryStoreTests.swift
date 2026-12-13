@@ -3,6 +3,54 @@ import CoreGraphics
 import XCTest
 
 final class LibraryStoreTests: XCTestCase {
+    func testPendingHistoryDeletionCanBeUndoneAfterReopeningAndExpiresWithSidecars() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "capture-air-delete-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LibraryStore(rootDirectory: root)
+        let image = makeTestImage(width: 120, height: 80)
+        let asset = try store.recordImageAsset(image: image, kind: .screenshot, title: "History image", sourceApp: nil)
+        try store.saveEditableDocument(ImageDocument(sourceImage: image), forAssetID: asset.id)
+        let now = Date()
+        let expires = now.addingTimeInterval(60)
+
+        XCTAssertTrue(try store.scheduleHistoryDeletion(id: asset.id, expires: expires))
+        XCTAssertTrue(try store.fetchAssets().isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.assetURL(for: asset).path))
+        let reopened = try LibraryStore(rootDirectory: root)
+        try reopened.purgeExpiredHistoryDeletions(now: now)
+        XCTAssertEqual(try reopened.pendingHistoryDeletions().map(\.id), [asset.id])
+        XCTAssertTrue(try reopened.undoHistoryDeletion(id: asset.id, now: now))
+        XCTAssertEqual(try reopened.fetchAssets().map(\.id), [asset.id])
+        XCTAssertNotNil(reopened.loadEditableDocument(forAssetID: asset.id))
+
+        XCTAssertTrue(try reopened.scheduleHistoryDeletion(id: asset.id, expires: expires))
+        XCTAssertFalse(try reopened.undoHistoryDeletion(id: asset.id, now: expires))
+        try reopened.purgeExpiredHistoryDeletions(now: expires)
+        XCTAssertNil(try reopened.fetchAsset(id: asset.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: reopened.assetURL(for: asset).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: reopened.editableStateURL(for: asset.id).path))
+    }
+
+    func testHistoryCleanupRejectsAChangedPlanAndKeepsReferencedItems() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "capture-air-cleanup-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LibraryStore(rootDirectory: root)
+        let image = makeTestImage(width: 120, height: 80)
+        let first = try store.recordImageAsset(image: image, kind: .screenshot, title: "First", sourceApp: nil)
+        let originalPlan = try store.historyCleanupPlan()
+        let recent = try store.recordImageAsset(image: image, kind: .screenshot, title: "Recent", sourceApp: nil)
+        XCTAssertFalse(try store.clearUnreferencedHistory(confirming: originalPlan))
+        XCTAssertEqual(try store.fetchAssets().count, 2)
+
+        _ = try store.stashAsset(first)
+        XCTAssertFalse(try store.scheduleHistoryDeletion(id: first.id, expires: .now.addingTimeInterval(20)))
+        let refreshedPlan = try store.historyCleanupPlan()
+        XCTAssertEqual(refreshedPlan.count, 1)
+        XCTAssertGreaterThanOrEqual(refreshedPlan.bytes, recent.byteSize)
+        XCTAssertTrue(try store.clearUnreferencedHistory(confirming: refreshedPlan))
+        XCTAssertEqual(try store.fetchAssets().map(\.id), [first.id])
+    }
+
     func testLibraryStoreHistoryOCRSearchAndStashReferenceProtection() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "capture-air-lib-\(UUID())", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }

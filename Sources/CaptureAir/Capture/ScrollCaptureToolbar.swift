@@ -6,6 +6,9 @@ import SwiftUI
 final class ScrollControlsState {
     var progress = ScrollProgress()
     var isFinishing = false
+    var stitchingProgress: Double?
+    var isCancellingStitch = false
+    var canRetryStitch = false
     var finishAcceptedOnly = false
     var isAutoScrolling = false
     var needsAccessibilityPrompt = false
@@ -18,6 +21,7 @@ struct ScrollCaptureToolbar: View {
     let size: CGSize
     let finish: () -> Void
     let cancel: () -> Void
+    let cancelStitch: () -> Void
     let undo: () -> Void
     let toggleAutoScroll: () -> Void
     let togglePreview: () -> Void
@@ -36,8 +40,8 @@ struct ScrollCaptureToolbar: View {
     }
 
     private var finishTitle: String {
-        state.finishAcceptedOnly ? L10n.t("完成已拼接部分", "Finish Captured Portion")
-            : L10n.t("完成长截图", "Finish Scrolling Capture")
+        if state.finishAcceptedOnly { return L10n.t("完成已拼接部分", "Finish Captured Portion") }
+        return state.canRetryStitch ? L10n.t("重试拼接", "Retry Stitch") : L10n.t("完成长截图", "Finish Scrolling Capture")
     }
 
     var body: some View {
@@ -58,19 +62,33 @@ struct ScrollCaptureToolbar: View {
                           isDisabled: !state.progress.canUndo || state.isFinishing,
                           size: CGSize(width: 26, height: 28), action: undo)
             Divider().frame(height: 18)
-            Text(status)
-                .font(AirType.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(status)
-            AirIconButton(icon: "xmark", title: L10n.t("取消", "Cancel"),
-                          isDisabled: state.isFinishing, size: CGSize(width: 26, height: 28), action: cancel)
-            AirPrimaryCTA(title: finishTitle, icon: "checkmark", height: 28, compact: true,
-                          iconOnly: !state.finishAcceptedOnly, action: finish)
-            .disabled(state.progress.frames == 0 || state.isFinishing)
-            .help(finishTitle)
+            if state.isFinishing {
+                ExportProgressIndicator(progress: .processing(fraction: state.stitchingProgress),
+                                        message: state.isCancellingStitch ? L10n.t("正在取消拼接", "Cancelling stitch") : status)
+                    .frame(maxWidth: .infinity)
+            } else {
+                Text(status)
+                    .font(AirType.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(status)
+            }
+            if state.isFinishing {
+                AirIconButton(icon: "xmark", title: L10n.t("取消拼接，保留采集段", "Cancel Stitch, Keep Segments"),
+                              isDisabled: state.isCancellingStitch, size: CGSize(width: 26, height: 28), action: cancelStitch)
+            } else {
+                AirIconButton(icon: "xmark", title: L10n.t("取消长截图", "Cancel Scrolling Capture"),
+                              size: CGSize(width: 26, height: 28), action: cancel)
+            }
+            if !state.isFinishing {
+                AirPrimaryCTA(title: finishTitle, icon: state.canRetryStitch ? "arrow.clockwise" : "checkmark",
+                              height: 28, compact: true,
+                              iconOnly: !state.finishAcceptedOnly && !state.canRetryStitch, action: finish)
+                    .disabled(state.progress.frames == 0)
+                    .help(finishTitle)
+            }
         }
         .padding(.horizontal, 7)
         .frame(width: size.width, height: size.height)
@@ -106,19 +124,28 @@ struct ScrollPreviewPanel: View {
     let size: CGSize
     let close: () -> Void
     let moveSeam: (Int) -> Void
+    let setSeam: (Int, ScrollSeamPreview.ID) -> Void
+    let undo: () -> Void
     let setSeamPreviewEnabled: (Bool) -> Void
     @State private var showSeam = false
 
     var body: some View {
         VStack(spacing: 5) {
             ScrollCapturePreview(progress: state.progress, showSeam: $showSeam,
-                                 previewHeight: size.height - (showSeam ? 68 : 42), onClose: close)
+                                 previewHeight: size.height - (showSeam ? 68 : 42),
+                                 onClose: close, setSeam: setSeam, isFinishing: state.isFinishing)
             if showSeam {
-                HStack {
+                HStack(spacing: 4) {
+                    Text(L10n.t("拖动接缝线", "Drag the Seam"))
+                        .font(AirType.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                     AirIconButton(icon: "arrow.up", title: L10n.t("接缝上移 4 px", "Move Seam Up 4 px"),
                                   isDisabled: !canMoveSeam(-4), size: CGSize(width: 24, height: 22)) { moveSeam(-4) }
                     AirIconButton(icon: "arrow.down", title: L10n.t("接缝下移 4 px", "Move Seam Down 4 px"),
                                   isDisabled: !canMoveSeam(4), size: CGSize(width: 24, height: 22)) { moveSeam(4) }
+                    AirIconButton(icon: "arrow.uturn.backward", title: L10n.t("撤回上一段", "Undo Last Segment"),
+                                  isDisabled: !state.progress.canUndo, size: CGSize(width: 24, height: 22), action: undo)
                 }
                 .frame(height: 21)
                 .disabled(state.isFinishing)

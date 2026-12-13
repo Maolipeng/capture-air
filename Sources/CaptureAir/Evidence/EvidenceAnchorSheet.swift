@@ -87,6 +87,7 @@ struct EvidenceAnchorSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+        .airWorkspace()
         .onDisappear {
             loadTask?.cancel()
             loadTask = nil

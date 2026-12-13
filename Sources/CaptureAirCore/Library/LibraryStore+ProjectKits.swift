@@ -55,7 +55,7 @@ extension LibraryStore {
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
             defer { sqlite3_finalize(stmt) }
             var kits: [ProjectKit] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
+            try readRows(stmt) {
                 if let kit = readProjectKitRow(stmt) { kits.append(kit) }
             }
             return kits
@@ -250,7 +250,7 @@ extension LibraryStore {
             defer { sqlite3_finalize(stmt) }
             bindText(stmt, 1, kitID.uuidString)
             var results: [ProjectKitItem] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
+            try readRows(stmt) {
                 if let item = readProjectKitItemRow(stmt) { results.append(item) }
             }
             return results

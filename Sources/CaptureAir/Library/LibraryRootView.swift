@@ -4,17 +4,33 @@ import SwiftUI
 
 struct LibraryRootView: View {
     @Bindable var vm: LibraryViewModel
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tabSelection
+    @State private var cleanupPlan: HistoryCleanupPlan?
+    @State private var confirmHistoryCleanup = false
 
     var body: some View {
         HSplitView {
             sidebar
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .airWorkspaceRail()
+                .padding(8)
                 .frame(minWidth: 204, idealWidth: 218, maxWidth: 250, maxHeight: .infinity)
-                .airGlassBar(fallback: .regularMaterial)
 
             VStack(spacing: 0) {
                 if vm.activeTab != .evidence {
                     topBar
                     Divider()
+                }
+                if let message = vm.readError ?? vm.metadataError {
+                    HStack {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                        Spacer()
+                        Button(L10n.t("重试", "Retry")) { vm.reloadAll() }
+                    }
+                    .padding(10)
+                    .airGlassBar()
                 }
                 switch vm.activeTab {
                 case .projectKits: ProjectKitWorkbenchView(vm: vm)
@@ -25,9 +41,9 @@ struct LibraryRootView: View {
                 }
             }
             .frame(minWidth: 640, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(nsColor: .windowBackgroundColor))
         }
         .frame(minWidth: 860, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
+        .airWorkspace()
         .sheet(isPresented: $vm.showCollageSheet) {
             ImageCollageSheet(vm: vm)
         }
@@ -39,16 +55,28 @@ struct LibraryRootView: View {
                 vm.showNewNoteSheet = false
             }
         }
+        .alert(L10n.t("清空未收纳的历史？", "Clear Unreferenced History?"),
+               isPresented: $confirmHistoryCleanup, presenting: cleanupPlan) { plan in
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+            Button(L10n.t("清空历史", "Clear History"), role: .destructive) { vm.clearHistory(confirming: plan) }
+        } message: { plan in
+            let bytes = vm.formatBytes(plan.bytes)
+            Text(L10n.t("将永久删除 \(plan.count) 项，预计释放 \(bytes)。晾衣架和物料集引用的素材会保留。",
+                        "Permanently deletes \(plan.count) items and frees about \(bytes). Items kept by the Stash and project kits are preserved."))
+        }
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.t("本地资料库", "Local Library"))
-                .font(AirType.captionMedium)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.top, 14)
-                .padding(.bottom, 2)
+            HStack(spacing: 8) {
+                AirWorkspaceIcon(symbol: "tray.full", size: 28)
+                Text(L10n.t("本地资料库", "Local Library"))
+                    .font(AirType.panelTitle)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
 
             ForEach(LibraryTab.allCases) { tab in
                 sidebarRow(tab)
@@ -94,20 +122,13 @@ struct LibraryRootView: View {
         case .evidence: vm.evidence.records.count
         }
         return Button {
-            withAnimation(AirTheme.quickSpring) {
+            withAnimation(reduceMotion ? nil : AirTheme.quickSpring) {
                 vm.activeTab = tab
                 vm.reloadAll()
             }
         } label: {
-            HStack(spacing: 9) {
-                Image(systemName: tab.icon)
-                    .font(.system(size: 13.5, weight: active ? .semibold : .regular))
-                    .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
-                    .frame(width: 20)
-                Text(tab.title)
-                    .font(.system(size: 13.5, weight: active ? .semibold : .medium))
-                    .foregroundStyle(active ? Color.primary : Color.primary.opacity(0.84))
-                Spacer()
+            AirWorkspaceNavigationLabel(title: tab.title, symbol: tab.icon,
+                                        active: active, selection: tabSelection) {
                 if tab == .clipboard && vm.clipboardMonitor.isRunning {
                     AirLiveDot(color: .green, pulsing: false)
                 }
@@ -120,19 +141,9 @@ struct LibraryRootView: View {
                         .foregroundStyle(active ? AirTheme.glacialBlue : .secondary)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(
-                            (active ? AirTheme.glacialBlue.opacity(0.16) : Color.primary.opacity(0.06)),
-                            in: Capsule()
-                        )
+                        .background(AirTheme.trayFill(scheme), in: Capsule())
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                active ? AirTheme.glacialBlue.opacity(0.14) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
@@ -148,6 +159,10 @@ struct LibraryRootView: View {
                     .textFieldStyle(.plain)
                     .font(.callout)
                     .onChange(of: vm.searchText) { _, _ in vm.scheduleSearch() }
+                if vm.isLoading {
+                    ProgressView().controlSize(.mini)
+                        .accessibilityLabel(L10n.t("载入中", "Loading"))
+                }
                 if !vm.searchText.isEmpty {
                     Button {
                         vm.searchText = ""
@@ -162,26 +177,16 @@ struct LibraryRootView: View {
             .padding(.horizontal, 9)
             .frame(height: 28)
             .frame(maxWidth: 280)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+            .airWorkspaceWell()
 
             Spacer()
 
             if vm.activeTab == .history {
-                AirPrimaryCTA(
-                    title: L10n.t("多图拼图 (\(vm.selectedAssetIDs.count))", "Collage (\(vm.selectedAssetIDs.count))"),
-                    icon: "rectangle.split.2x2",
-                    height: 28,
-                    compact: true
-                ) {
-                    vm.showCollageSheet = true
+                Button(L10n.t("清空历史", "Clear History")) {
+                    cleanupPlan = vm.prepareHistoryCleanup()
+                    confirmHistoryCleanup = cleanupPlan != nil
                 }
-                .disabled(vm.selectedAssetIDs.count < 2 || vm.selectedAssetIDs.count > 4)
-                .opacity((vm.selectedAssetIDs.count < 2 || vm.selectedAssetIDs.count > 4) ? 0.42 : 1)
-                .help(L10n.t("勾选 2–4 张图片生成横向、纵向或 2×2 对比拼图", "Select 2–4 images to create a horizontal, vertical, or 2×2 collage"))
-
-                Button(L10n.t("清空历史", "Clear History")) { vm.clearHistory() }
-                    .disabled(vm.assets.isEmpty)
+                .disabled(vm.stats.historyCount == 0 && !vm.canUndoHistoryDeletion)
             } else if vm.activeTab == .clipboard {
                 AirPrimaryCTA(title: L10n.t("悬浮窗模式", "Floating Panel"), icon: "macwindow.on.rectangle", height: 28, compact: true) {
                     vm.onOpenFloatingClipboard?()

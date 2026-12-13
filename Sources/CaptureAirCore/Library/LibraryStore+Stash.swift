@@ -88,7 +88,7 @@ extension LibraryStore {
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw lastError() }
             defer { sqlite3_finalize(stmt) }
             var items: [StashEntry] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
+            try readRows(stmt) {
                 if let entry = readStashRow(stmt) { items.append(entry) }
             }
             return items

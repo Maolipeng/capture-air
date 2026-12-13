@@ -5,6 +5,32 @@ import CoreMedia
 import XCTest
 
 final class MediaExporterTests: XCTestCase {
+    func testCancellingGIFDuringEncodingKeepsExistingDestinationAndRemovesStagingFile() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "capture-air-cancel-gif-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let output = folder.appending(path: "existing.gif")
+        let previous = Data("previous export".utf8)
+        try previous.write(to: output)
+        let image = makeTestImage(width: 240, height: 120)
+        let archive = try GIFFrameArchive()
+        let frames = try [archive.store(image, timestamp: 0), archive.store(image, timestamp: 0.2)]
+
+        let task = Task.detached {
+            try MediaExporter.exportGIF(frames: frames, maxLongEdge: 240, loopCount: 0, to: output) { progress in
+                if progress == .processing(fraction: 0.5) {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            }
+        }
+        do {
+            try await task.value
+            XCTFail("Cancelled encoding unexpectedly completed")
+        } catch is CancellationError {}
+        XCTAssertEqual(try Data(contentsOf: output), previous)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["existing.gif"])
+    }
+
     func testGIFEncodingProducesValidHeaderAndScalesLongEdge() throws {
         let f1 = GIFFrame(image: makeTestImage(width: 1200, height: 600, color: (0.9, 0.2, 0.2)), timestamp: 0.0)
         let f2 = GIFFrame(image: makeTestImage(width: 1200, height: 600, color: (0.2, 0.2, 0.9)), timestamp: 0.12)
@@ -291,6 +317,7 @@ final class MediaExporterTests: XCTestCase {
 
         let srcURL = tmpDir.appending(path: "src.mp4")
         let outURL = tmpDir.appending(path: "demo.mp4")
+        let cancelledURL = tmpDir.appending(path: "cancelled.mp4")
 
         // Write a tiny 6-frame 320x240 H.264 MP4 clip.
         let writer = try AVAssetWriter(outputURL: srcURL, fileType: .mp4)
@@ -326,6 +353,24 @@ final class MediaExporterTests: XCTestCase {
         input.markAsFinished()
         await writer.finishWriting()
         XCTAssertEqual(writer.status, .completed)
+
+        let previous = Data("previous export".utf8)
+        try previous.write(to: cancelledURL)
+        let cancellation = Task.detached {
+            try await MediaExporter.exportDemoVideo(
+                sourceURL: srcURL, options: VideoDemoRenderOptions(trimStart: 0, trimEnd: 0.3), to: cancelledURL
+            ) { progress in
+                if progress == .processing(fraction: nil) {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            }
+        }
+        do {
+            _ = try await cancellation.value
+            XCTFail("Cancelled MP4 export unexpectedly completed")
+        } catch is CancellationError {}
+        XCTAssertEqual(try Data(contentsOf: cancelledURL), previous)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: tmpDir.path)), ["src.mp4", "cancelled.mp4"])
 
         let asset = AVURLAsset(url: srcURL)
         let preview = try await MediaExporter.extractCrispFrame(

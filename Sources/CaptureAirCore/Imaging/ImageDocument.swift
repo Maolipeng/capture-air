@@ -73,6 +73,7 @@ public struct ImageDocument: Sendable {
 
     private var undoStack: [Revision] = []
     private var redoStack: [Revision] = []
+    private var continuousStart: Revision?
     public init(
         id: UUID = UUID(),
         sourceImage: CGImage,
@@ -169,8 +170,10 @@ public struct ImageDocument: Sendable {
         )
     }
 
-    public var canUndo: Bool { !undoStack.isEmpty }
-    public var canRedo: Bool { !redoStack.isEmpty }
+    public var canUndo: Bool { !undoStack.isEmpty || hasContinuousChange }
+    public var canRedo: Bool { !hasContinuousChange && !redoStack.isEmpty }
+    private var hasContinuousChange: Bool { continuousStart.map { $0.state != state } ?? false }
+    private var revision: Revision { Revision(state: state, image: sourceImage, hasPixelMutation: hasPixelMutation) }
     public var fullBounds: CGRect { CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height) }
 
     public func topmostLayer(at point: CGPoint, tolerance: CGFloat) -> AnnotationLayer? {
@@ -184,11 +187,40 @@ public struct ImageDocument: Sendable {
         applyEdit(next, image: sourceImage)
     }
 
-    mutating func applyEdit(_ next: State, image: CGImage, marksPixelMutation: Bool = false) {
-        let changesPixels = image !== sourceImage
-        undoStack.append(Revision(state: state, image: sourceImage, hasPixelMutation: hasPixelMutation))
+    public mutating func mutateContinuously(_ body: (inout State) -> Void) {
+        var next = state
+        body(&next)
+        guard next != state else { return }
+        if continuousStart == nil { continuousStart = revision }
+        state = next
+        version += 1
+    }
+
+    public mutating func finishContinuousEdit() {
+        guard let start = continuousStart else { return }
+        continuousStart = nil
+        if start.state != state { recordUndo(start) }
+    }
+
+    public mutating func cancelContinuousEdit() {
+        guard let start = continuousStart else { return }
+        continuousStart = nil
+        if start.state != state {
+            state = start.state
+            version += 1
+        }
+    }
+
+    private mutating func recordUndo(_ revision: Revision) {
+        undoStack.append(revision)
         if undoStack.count > 80 { undoStack.removeFirst() }
         redoStack.removeAll()
+    }
+
+    mutating func applyEdit(_ next: State, image: CGImage, marksPixelMutation: Bool = false) {
+        finishContinuousEdit()
+        let changesPixels = image !== sourceImage
+        recordUndo(revision)
         state = next
         sourceImage = image
         if changesPixels || marksPixelMutation { hasPixelMutation = true }
@@ -214,6 +246,7 @@ public struct ImageDocument: Sendable {
 
     @discardableResult
     public mutating func undo() -> Bool {
+        finishContinuousEdit()
         guard let previous = undoStack.popLast() else { return false }
         redoStack.append(Revision(state: state, image: sourceImage, hasPixelMutation: hasPixelMutation))
         state = previous.state
@@ -225,6 +258,7 @@ public struct ImageDocument: Sendable {
 
     @discardableResult
     public mutating func redo() -> Bool {
+        finishContinuousEdit()
         guard let next = redoStack.popLast() else { return false }
         undoStack.append(Revision(state: state, image: sourceImage, hasPixelMutation: hasPixelMutation))
         state = next.state
@@ -242,11 +276,12 @@ public struct ImageDocument: Sendable {
         mutate { $0.layers.removeAll { $0.id == id } }
     }
 
-    public mutating func updateLayer(_ layer: AnnotationLayer) {
-        mutate { s in
-            if let idx = s.layers.firstIndex(where: { $0.id == layer.id }) {
-                s.layers[idx] = layer
-            }
+    public mutating func updateLayer(_ layer: AnnotationLayer, continuously: Bool = false) {
+        guard let index = state.layers.firstIndex(where: { $0.id == layer.id }) else { return }
+        if continuously {
+            mutateContinuously { $0.layers[index] = layer }
+        } else {
+            mutate { $0.layers[index] = layer }
         }
     }
 

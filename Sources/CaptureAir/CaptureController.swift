@@ -19,6 +19,7 @@ final class CaptureController: NSObject {
     let onboarding = OnboardingWindowController()
     let desktopIcons = DesktopIconManager()
     let feedback = CaptureFeedback()
+    @ObservationIgnored private var displayLayout = CaptureDisplayLayout.current
     @ObservationIgnored private(set) lazy var recording = RecordingCaptureWorkflow(
         preferences: preferences, desktopIcons: desktopIcons, feedback: feedback
     )
@@ -84,7 +85,9 @@ final class CaptureController: NSObject {
         self.libraryStore = store
         self.clipboardMonitor = store.map { ClipboardMonitor(store: $0) }
         super.init()
-        _ = delivery
+        NotificationCenter.default.addObserver(self, selector: #selector(screenParametersDidChange),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        delivery.restorePendingSaves()
         recording.canStart = { [weak self] in self?.isCapturing == false }
         recording.onError = CaptureFeedback.showAlert
         recording.onFinished = { [weak self] media in
@@ -228,11 +231,11 @@ final class CaptureController: NSObject {
         }
     }
 
-    func start(_ mode: CaptureMode, initialSelection: CGRect? = nil) {
+    func start(_ mode: CaptureMode, initialSelection: CGRect? = nil, preferredScreen: NSScreen? = nil) {
         guard !isCapturing, !recording.isActive, !(mode.usesLiveArea && isMirrorActive) else { return }
         cancelDelay()
         captureLifecycle.start(
-            mode, initialSelection: initialSelection, recording: recording,
+            mode, initialSelection: initialSelection, preferredScreen: preferredScreen, recording: recording,
             kitBadge: { [weak self] in self?.activeProjectKit.map { "\($0.name) · \($0.itemCount)" } },
             onSessionReady: { [weak self] in self?.sessionCoordinator.connect($0) }
         )
@@ -296,6 +299,10 @@ final class CaptureController: NSObject {
                 CaptureFeedback.showAlert(L10n.t("无法打开图片", "Couldn't Open Image"), hint)
             }
         }
+    }
+
+    func openEditorDrafts() {
+        editor.showDrafts()
     }
 
     func openQuickTranslate() {
@@ -509,6 +516,7 @@ final class CaptureController: NSObject {
     }
 
     func flushScreenshotArchive() {
+        editor.saveOpenDrafts()
         delivery.flushScreenshotArchive()
         libraryPanels?.cancelEvidenceTasksOnTerminate()
     }
@@ -518,9 +526,24 @@ final class CaptureController: NSObject {
         captureLifecycle.close(restorePreviousApp: restorePreviousApp)
     }
 
+    @objc private func screenParametersDidChange() {
+        let updated = CaptureDisplayLayout.current
+        guard !updated.screens.isEmpty, updated != displayLayout else { return }
+        let captureChanged = !updated.sharesCaptureGeometry(with: displayLayout)
+        displayLayout = updated
+        if captureChanged, isCapturing {
+            finish()
+            feedback.showToast(L10n.t("显示器布局已变化，请重新发起截图。", "The display layout changed. Start the capture again."))
+        }
+        delivery.screenParametersDidChange()
+        feedback.screenParametersDidChange()
+        recording.screenParametersDidChange()
+        pins.screenParametersDidChange()
+    }
+
     func showToast(_ message: String) { feedback.showToast(message) }
 
-    private func displayKey(for screen: NSScreen) -> String? {
+    func displayKey(for screen: NSScreen) -> String? {
         guard let id = ScreenCapture.displayID(for: screen) else { return nil }
         return ScreenCapture.displayUUID(for: id) ?? "\(id)"
     }

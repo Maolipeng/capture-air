@@ -32,7 +32,7 @@ struct LibraryClipboardView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(.quaternary.opacity(0.25))
+            .airGlassBar()
 
             if vm.clipboardItems.isEmpty {
                 ContentUnavailableView(
@@ -51,9 +51,7 @@ struct LibraryClipboardView: View {
                                 .frame(width: 64, height: 48)
                                 .clipShape(RoundedRectangle(cornerRadius: 5))
                         } else {
-                            Image(systemName: "text.alignleft")
-                                .frame(width: 40, height: 40)
-                                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                            AirWorkspaceIcon(symbol: "text.alignleft", size: 40)
                         }
 
                         VStack(alignment: .leading, spacing: 3) {
@@ -116,6 +114,7 @@ struct LibraryClipboardView: View {
                     }
                     .padding(.vertical, 4)
                 }
+                .scrollContentBackground(.hidden)
             }
         }
     }

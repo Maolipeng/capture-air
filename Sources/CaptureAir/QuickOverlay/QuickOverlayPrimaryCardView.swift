@@ -8,6 +8,8 @@ struct QuickOverlayPrimaryCardView: View {
     let onTogglePinOpen: () -> Void
     let onPreview: () -> Void
     let onDragDelivered: () -> Void
+    let onDragChanged: (Bool) -> Void
+    let onMenuChanged: (Bool) -> Void
     let onEdit: () -> Void
     let onPin: () -> Void
     let onStash: () -> Void
@@ -15,54 +17,74 @@ struct QuickOverlayPrimaryCardView: View {
     let onEvidence: () -> Void
     let onCopy: () -> Void
     let onSave: () -> Void
+    let onReviewSave: () -> Void
     let onClose: () -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
+    @State private var dragging = false
+    @State private var thumbnailFocused = false
+    @State private var showMore = false
     @State private var labelDraft = ""
     @State private var savedPreview: String?
     @FocusState private var labelFocused: Bool
 
     var body: some View {
         let height: CGFloat = item.kitContext != nil ? QuickOverlayLayout.primaryKitHeight : QuickOverlayLayout.primaryHeight
-        AirFloatingChrome(cornerRadius: 15, padding: 10) {
+        AirFloatingChrome(cornerRadius: 15, padding: 10, readable: true) {
             VStack(spacing: 8) {
                 ZStack(alignment: .topTrailing) {
                     ZStack(alignment: .bottomLeading) {
-                        DraggableThumbnailView(image: item.image, dragFile: item.dragFile, onPreview: onPreview, onDragDelivered: onDragDelivered) { command in
-                            switch command {
-                            case .copy: onCopy()
-                            case .save: onSave()
-                            case .edit: onEdit()
-                            case .close: onClose()
+                        DraggableThumbnailView(
+                            image: item.image, dragFile: item.dragFile, onPreview: onPreview,
+                            onDragDelivered: onDragDelivered, onDragChanged: { active in
+                                dragging = active
+                                onDragChanged(active)
+                            },
+                            onFocusChanged: { thumbnailFocused = $0 },
+                            onCommand: { command in
+                                switch command {
+                                case .copy: onCopy()
+                                case .save: onSave()
+                                case .edit: onEdit()
+                                case .close: onClose()
+                                }
+                            }
+                        )
+                        .frame(height: 116)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay { QuickOverlayThumbnailRim(radius: 9, hovered: hovered, dragging: dragging, focused: thumbnailFocused) }
+
+                        Group {
+                            if hovered || dragging {
+                                Label(dragging ? L10n.t("拖到目标窗口后松开", "Drop into the target window")
+                                      : L10n.t("拖动截图到其他应用", "Drag to another app"), systemImage: "arrow.up.forward.app")
+                            } else {
+                                Text(item.subtitle).monospacedDigit()
                             }
                         }
-                            .frame(height: 116)
-                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(hovered ? AirTheme.glacialBlue.opacity(0.65) : Color.primary.opacity(0.12), lineWidth: 1)
-                            )
-
-                        if hovered {
-                            Label(L10n.t("拖出即发（自动收起）", "Drag to send (auto-closes)"), systemImage: "arrow.up.forward.app")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(Color.black.opacity(0.62), in: Capsule())
-                                .padding(6)
-                                .allowsHitTesting(false)
-                                .transition(.opacity)
-                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.black.opacity(0.70), in: Capsule())
+                        .padding(6)
+                        .allowsHitTesting(false)
                     }
 
                     HStack(spacing: 4) {
-                        AirIconButton(icon: "eye", title: L10n.t("预览大图", "Preview Full Image"), size: CGSize(width: 22, height: 22), iconSize: 12, action: onPreview)
+                        if item.pendingReceipt?.canRetry == true {
+                            AirIconButton(icon: "exclamationmark.circle", title: L10n.t("查看保存失败", "Review Failed Save"),
+                                          size: CGSize(width: 22, height: 22), iconSize: 12,
+                                          foregroundInk: .white, action: onReviewSave)
+                        }
+                        AirIconButton(icon: "eye", title: L10n.t("预览大图", "Preview Full Image"), size: CGSize(width: 22, height: 22),
+                                      iconSize: 12, foregroundInk: .white, action: onPreview)
                         Button(action: onTogglePinOpen) {
                             Image(systemName: item.isPinnedOpen ? "lock.circle.fill" : "lock.open.fill")
                                 .font(.system(size: item.isPinnedOpen ? 17 : 12.5))
-                                .foregroundStyle(item.isPinnedOpen ? AirTheme.glacialBlue : .white)
+                                .foregroundStyle(item.isPinnedOpen ? AirTheme.iceAction : .white)
                                 .frame(width: 22, height: 22)
                                 .background(Color.black.opacity(item.isPinnedOpen ? 0.72 : 0.48), in: Circle())
                         }
@@ -78,22 +100,24 @@ struct QuickOverlayPrimaryCardView: View {
                         .buttonStyle(AirPressButtonStyle())
                         .help(L10n.t("关闭", "Close"))
                     }
+                    .padding(3)
+                    .background(.black.opacity(0.74), in: Capsule())
                     .padding(6)
                 }
 
                 HStack(spacing: 4) {
-                    Text(item.subtitle)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    AirIconButton(icon: "doc.on.doc", title: L10n.t("复制 (⌘C)", "Copy (⌘C)"), size: CGSize(width: 24, height: 24), action: onCopy)
-                    AirIconButton(icon: "square.and.arrow.down", title: L10n.t("保存 (⌘S)", "Save (⌘S)"), size: CGSize(width: 24, height: 24), action: onSave)
-                    AirIconButton(icon: "slider.horizontal.3", title: L10n.t("编辑 (⌘E)", "Edit (⌘E)"), size: CGSize(width: 24, height: 24), action: onEdit)
-                    AirIconButton(icon: "pin", title: L10n.t("置顶", "Pin"), size: CGSize(width: 24, height: 24), action: onPin)
-                    AirIconButton(icon: "tray.and.arrow.down", title: L10n.t("收纳到晾衣架", "Save to Stash"), size: CGSize(width: 24, height: 24), action: onStash)
-                    AirIconButton(icon: "text.viewfinder", title: L10n.t("识别文字", "OCR Text"), size: CGSize(width: 24, height: 24), action: onOCR)
-                    AirIconButton(icon: "checkmark.shield", title: L10n.t("本地存证", "Archive as Evidence"), size: CGSize(width: 24, height: 24), action: onEvidence)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 2) {
+                        quickAction("doc.on.doc", L10n.t("复制", "Copy"), shortcut: "⌘C", action: onCopy)
+                        quickAction("slider.horizontal.3", L10n.t("编辑", "Edit"), shortcut: "⌘E", action: onEdit)
+                        quickAction("square.and.arrow.down", L10n.t("保存", "Save"), shortcut: "⌘S", action: onSave)
+                    }
+                    .padding(2)
+                    .airWorkspaceWell()
+
+                    AirIconButton(icon: "ellipsis", title: L10n.t("更多操作", "More Actions"), isSelected: showMore,
+                                  size: CGSize(width: 26, height: 26)) { showMore.toggle() }
+                        .popover(isPresented: $showMore, arrowEdge: .bottom) { moreActions }
                 }
 
                 if let kitContext = item.kitContext {
@@ -132,7 +156,7 @@ struct QuickOverlayPrimaryCardView: View {
                                 commitLabel(kitContext)
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(AirTheme.glacialBlue)
+                            .tint(AirTheme.controlTint)
                             .controlSize(.mini)
                             .disabled(labelDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
@@ -150,8 +174,48 @@ struct QuickOverlayPrimaryCardView: View {
             onLabelEditingChanged(focused)
         }
         .onHover { flag in
-            withAnimation(AirTheme.gentleEase) { hovered = flag }
+            withAnimation(reduceMotion ? nil : AirTheme.gentleEase) { hovered = flag }
         }
+        .onChange(of: showMore) { _, showing in onMenuChanged(showing) }
+        .onDisappear { if showMore { onMenuChanged(false) } }
+    }
+
+    private func quickAction(_ icon: String, _ title: String, shortcut: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 5)
+                .frame(height: 24)
+                .fixedSize()
+        }
+        .buttonStyle(AirPressButtonStyle())
+        .help("\(title) (\(shortcut))")
+    }
+
+    private var moreActions: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            moreAction("pin", L10n.t("置顶贴图", "Pin to Screen"), action: onPin)
+            moreAction("tray.and.arrow.down", L10n.t("收纳到晾衣架", "Save to Stash"), action: onStash)
+            moreAction("text.viewfinder", L10n.t("识别文字", "Recognize Text"), action: onOCR)
+            moreAction("checkmark.shield", L10n.t("本地存证", "Archive as Evidence"), action: onEvidence)
+        }
+        .padding(7)
+        .frame(width: 184)
+    }
+
+    private func moreAction(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            showMore = false
+            action()
+        } label: {
+            Label(title, systemImage: icon)
+                .font(AirType.control)
+                .labelStyle(.titleAndIcon)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(7)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(AirPressButtonStyle())
     }
 
     private func commitLabel(_ ctx: QuickOverlayKitContext) {
@@ -160,5 +224,33 @@ struct QuickOverlayPrimaryCardView: View {
         savedPreview = ctx.onSaveLabel(trimmed) ?? trimmed
         labelFocused = false
         onLabelCommitted()
+    }
+}
+
+struct QuickOverlayThumbnailRim: View {
+    let radius: CGFloat
+    let hovered: Bool
+    let dragging: Bool
+    let focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return shape
+            .strokeBorder(
+                LinearGradient(colors: dragging ? [.white.opacity(0.9), AirTheme.glacialBlue, .white.opacity(0.7)]
+                               : [Color.primary.opacity(hovered ? 0.3 : 0.14), .clear, Color.primary.opacity(0.16)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                lineWidth: dragging ? 1.75 : 1
+            )
+            .overlay {
+                if focused && !dragging {
+                    shape.strokeBorder(.black.opacity(0.84), lineWidth: 4)
+                    shape.strokeBorder(AirTheme.iceAction, lineWidth: 1.8)
+                }
+            }
+            .shadow(color: dragging ? AirTheme.glacialBlue.opacity(0.6) : .clear, radius: 3)
+            .allowsHitTesting(false)
+            .animation(reduceMotion ? nil : AirTheme.gentleEase, value: dragging)
     }
 }

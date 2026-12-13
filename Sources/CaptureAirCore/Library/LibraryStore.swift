@@ -36,6 +36,7 @@ public final class LibraryStore: @unchecked Sendable {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         try openAndMigrate()
+        try? purgeExpiredHistoryDeletions()
         if reconcileOnInit {
             reconcileStorage()
         }
@@ -75,7 +76,14 @@ public final class LibraryStore: @unchecked Sendable {
                     ocr_text TEXT,
                     created_at REAL NOT NULL
                 );
-                CREATE INDEX IF NOT EXISTS idx_assets_created ON assets(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_assets_page ON assets(created_at DESC, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_assets_kind_page ON assets(kind, created_at DESC, id DESC);
+                DROP INDEX IF EXISTS idx_assets_created;
+                DROP INDEX IF EXISTS idx_assets_kind_created;
+                CREATE TABLE IF NOT EXISTS history_pending_deletions (
+                    asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+                    expires_at REAL NOT NULL
+                );
 
                 CREATE TABLE IF NOT EXISTS clipboard_items (
                     id TEXT PRIMARY KEY,
@@ -105,7 +113,6 @@ public final class LibraryStore: @unchecked Sendable {
             _ = try? executeLocked("ALTER TABLE assets ADD COLUMN auxiliary_byte_size INTEGER NOT NULL DEFAULT -1;")
             _ = try? executeLocked("ALTER TABLE clipboard_items ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;")
             _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_clipboard_pinned_created ON clipboard_items(is_pinned DESC, created_at DESC);")
-            _ = try? executeLocked("CREATE INDEX IF NOT EXISTS idx_assets_kind_created ON assets(kind, created_at DESC);")
 
             try executeLocked("""
                 CREATE TABLE IF NOT EXISTS project_kits (
@@ -139,6 +146,21 @@ public final class LibraryStore: @unchecked Sendable {
     }
 
     /// Supplies the shared connection for synchronous database work while holding the store lock.
+    // Called under the connection lock. Only the current read may be interrupted.
+    func readRows(_ statement: OpaquePointer?, consume: () -> Void) throws {
+        try Task.checkCancellation()
+        sqlite3_progress_handler(db, 2000, { _ in Task.isCancelled ? 1 : 0 }, nil)
+        defer { sqlite3_progress_handler(db, 0, nil, nil) }
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW: consume()
+            case SQLITE_DONE: return
+            case SQLITE_INTERRUPT: throw CancellationError()
+            default: throw lastError()
+            }
+        }
+    }
+
     func withDatabase<T>(_ body: (OpaquePointer?) throws -> T) rethrows -> T {
         try withLock { try body(db) }
     }

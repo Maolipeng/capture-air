@@ -85,6 +85,9 @@ enum QuickCaptureSwitchAction {
 @MainActor
 @Observable
 final class CaptureModeDockState {
+    @ObservationIgnored var editingToolbarInWindow: (() -> CGRect?)?
+    var isCompact = false
+    var menuOpenRequest = 0
     var activeTab: QuickCaptureTab? = .region
     var secondaryLabel: String? = nil
     var visibleTabs: [QuickCaptureTab] = QuickCaptureTab.allCases
@@ -136,27 +139,41 @@ final class CaptureModeDockState {
 }
 
 struct CaptureModeDock: View {
+    static let glassCornerRadius: CGFloat = 18
+
     let state: CaptureModeDockState
+    let usesGlass: Bool
     let onAction: (QuickCaptureSwitchAction) -> Void
     let onDragDelta: (CGSize) -> Void
     let onSizeChanged: (CGSize) -> Void
+    var onDragEnded: () -> Void = {}
 
     @Namespace private var activePillNS
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredTab: QuickCaptureTab?
+    @State private var tabFrames: [QuickCaptureTab: CGRect] = [:]
+    @GestureState private var drag: LensDrag?
+
+    private struct LensDrag {
+        let location: CGPoint
+        let direction: CGFloat
+    }
+
+    private let tabCoordinateSpace = "CaptureModeTabs"
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: usesGlass ? Self.glassCornerRadius : 15, style: .continuous)
         HStack(spacing: 5) {
             // Tactile 6-dot drag grip so the user can reposition the dock anywhere on screen.
-            DragGripHandle(onDragDelta: onDragDelta)
+            CaptureBarGrip(onDragDelta: onDragDelta, onDragEnded: onDragEnded, isDock: true)
+                .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased, control: true) : .clear, in: Capsule())
                 .help(L10n.t("拖动移动模式切换条", "Drag to reposition mode bar"))
 
-            ForEach(state.visibleTabs) { tab in
-                tabButton(tab)
-            }
+            tabs
 
-            if let badge = state.activeProjectKitBadge {
+            if !state.isCompact, let badge = state.activeProjectKitBadge {
                 HStack(spacing: 5) {
                     AirLiveDot(color: .green, size: 6.5, pulsing: true)
                     Text(badge)
@@ -176,145 +193,25 @@ struct CaptureModeDock: View {
                 .frame(width: 1, height: 22)
                 .padding(.horizontal, 4)
 
-            Menu {
-                let hiddenPrimary = QuickCaptureTab.allCases.filter { !state.visibleTabs.contains($0) }
-                if !hiddenPrimary.isEmpty {
-                    Section(L10n.t("已折叠的常用模式", "Hidden Modes")) {
-                        ForEach(hiddenPrimary) { tab in
-                            Button { onAction(.tab(tab)) } label: {
-                                Label("\(tab.title) (\(tab.shortcutDigit))", systemImage: tab.icon)
-                            }
-                        }
-                    }
-                    Divider()
-                }
-                Section(L10n.t("更多捕捉模式", "More Capture Modes")) {
-                    Button { onAction(.window) } label: {
-                        Label(L10n.t("窗口截图", "Capture Window"), systemImage: "macwindow")
-                    }
-                    Button { onAction(.fullScreen) } label: {
-                        Label(L10n.t("全屏截图", "Capture Full Screen"), systemImage: "rectangle.dashed")
-                    }
-                    Button { onAction(.recordFullScreen) } label: {
-                        Label(L10n.t("全屏录屏", "Record Full Screen"), systemImage: "record.circle.fill")
-                    }
-                    Button { onAction(.recordWindow) } label: {
-                        Label(L10n.t("录制指定窗口 (MP4)", "Record Window (MP4)"), systemImage: "macwindow.badge.plus")
-                    }
-                    Button { onAction(.recordWindowGIF) } label: {
-                        Label(L10n.t("录制指定窗口 (GIF)", "Record Window (GIF)"), systemImage: "photo.on.rectangle.angled")
-                    }
-                    Button { onAction(.delayRegion3s) } label: {
-                        Label(L10n.t("延时 3 秒 · 区域截图", "3s Delayed Area Capture"), systemImage: "timer")
-                    }
-                }
-                Divider()
-                Section(L10n.t("选区辅助", "Area Selection")) {
-                    Picker(L10n.t("选区比例", "Aspect Ratio"), selection: Binding(
-                        get: { state.selectionAspect }, set: { onAction(.selectionAspect($0)) }
-                    )) {
-                        ForEach(CaptureSelectionAspect.allCases, id: \.self) { aspect in
-                            Text(aspect.title).tag(aspect)
-                        }
-                    }
-                    Toggle(L10n.t("吸附窗口边缘", "Snap to Window Edges"), isOn: Binding(
-                        get: { state.selectionSnapping }, set: { onAction(.selectionSnapping($0)) }
-                    ))
-                }
-                Divider()
-                Section(L10n.t("测量与工具", "Inspect & Measure")) {
-                    Button { onAction(.colorPicker) } label: {
-                        Label(L10n.t("屏幕取色", "Color Picker"), systemImage: "eyedropper")
-                    }
-                    Button { onAction(.measure) } label: {
-                        Label(L10n.t("像素测量", "Pixel Ruler & Spacing"), systemImage: "ruler")
-                    }
-                }
-                Divider()
-                Section(L10n.t("演示与实时镜像", "Present & Mirror")) {
-                    Button { onAction(.whiteboard) } label: {
-                        Label(L10n.t("开启演示画板", "Screen Whiteboard"), systemImage: "scribble.variable")
-                    }
-                    Button { onAction(.mirrorRegion) } label: {
-                        Label(L10n.t("区域实时镜像", "Live Area Mirror"), systemImage: "rectangle.on.rectangle")
-                    }
-                    Button { onAction(.mirrorWindow) } label: {
-                        Label(L10n.t("窗口实时镜像", "Live Window Mirror"), systemImage: "macwindow.on.rectangle")
-                    }
-                }
-                Divider()
-                Section(L10n.t("窗口与设置", "Workspace & Settings")) {
-                    Button { onAction(.openLibrary) } label: {
-                        Label(L10n.t("资料库与历史 (⌘L)", "Library & History (⌘L)"), systemImage: "tray.full")
-                    }
-                    Button { onAction(.openSettings) } label: {
-                        Label(L10n.t("切换条与偏好设置…", "Preferences…"), systemImage: "gearshape")
-                    }
-                }
-            } label: {
-                Group {
-                    if let label = state.secondaryLabel {
-                        HStack(spacing: 5) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text(label)
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 11)
-                        .frame(height: 36)
-                        .foregroundStyle(AirTheme.activePillInk(scheme))
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(AirTheme.activePillFill(scheme))
-                                .overlay {
-                                    if AirGlassRuntime.shared.isLiquidGlassActive {
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.85)
-                                    }
-                                }
-                                .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.14), radius: 2, y: 1)
-                        )
-                    } else {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.system(size: 15.5, weight: .medium))
-                            .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme))
-                            .frame(width: 36, height: 36)
-                    }
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(L10n.t("更多模式：窗口截图、取色、像素测量、演示画板与设置", "More modes: Window, Color Picker, Ruler, Whiteboard & Settings"))
+            CaptureModeMenu(state: state, usesGlass: usesGlass, onAction: onAction)
 
-            AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 34, height: 34), iconSize: 14) {
+            AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 34, height: 34), iconSize: 14,
+                          foregroundInk: usesGlass ? .white : nil) {
                 onAction(.cancel)
             }
+            .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased, control: true) : .clear, in: Circle())
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, usesGlass ? 8 : 10)
         .padding(.vertical, 7)
         .background {
-            if !AirGlassRuntime.shared.isLiquidGlassActive {
-                shape.fill(AirTheme.floatingSurfaceFill(scheme))
+            if usesGlass {
+                shape.fill(AirTheme.neutralGlassBacking(.dark).opacity(contrast == .increased ? 0.30 : 0.12))
+            } else {
+                shape
+                    .fill(AirTheme.floatingSurfaceFill(scheme))
+                    .strokeBorder(AirTheme.floatingBorder(scheme), lineWidth: 1)
             }
         }
-        .overlay(
-            shape.strokeBorder(
-                AirGlassRuntime.shared.isLiquidGlassActive
-                    ? AnyShapeStyle(LinearGradient(
-                        colors: [
-                            Color.white.opacity(scheme == .dark ? 0.36 : 0.72),
-                            Color.white.opacity(scheme == .dark ? 0.10 : 0.18)
-                        ],
-                        startPoint: .top, endPoint: .bottom
-                    ))
-                    : AnyShapeStyle(AirTheme.floatingBorder(scheme)),
-                lineWidth: 1
-            )
-            .allowsHitTesting(false)
-        )
         .fixedSize()
         .onGeometryChange(for: CGSize.self, of: { $0.size }, action: onSizeChanged)
         .opacity(state.isDimmed ? 0.22 : 1.0)
@@ -323,57 +220,149 @@ struct CaptureModeDock: View {
         .accessibilityLabel(L10n.t("捕捉模式切换", "Capture Mode Switcher"))
     }
 
-    private func tabButton(_ tab: QuickCaptureTab) -> some View {
-        let isActive = state.activeTab == tab
+    @ViewBuilder
+    private var tabs: some View {
+        let track = CaptureModeTrack(tabs: state.visibleTabs, frames: tabFrames)
+        let candidate = drag.flatMap { track.tab(at: $0.location) }
+        HStack(spacing: usesGlass ? 4 : 5) {
+            ForEach(state.visibleTabs) { tab in
+                tabButton(tab, previewing: candidate)
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(tabCoordinateSpace)) }) {
+                        tabFrames[tab] = $0
+                    }
+            }
+        }
+        .background(alignment: .topLeading) {
+            if usesGlass, #available(macOS 26.0, *) {
+                glassSelectionLens(in: track, candidate: candidate)
+            }
+        }
+        .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased) : .clear, in: Capsule())
+        .animation(usesGlass || reduceMotion ? nil : AirTheme.quickSpring, value: candidate ?? state.activeTab)
+        .contentShape(Rectangle())
+        .coordinateSpace(name: tabCoordinateSpace)
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 5, coordinateSpace: .named(tabCoordinateSpace))
+                .updating($drag) { value, drag, transaction in
+                    transaction.animation = nil
+                    // Once horizontal scrubbing begins, tolerate diagonal movement.
+                    guard drag != nil || abs(value.translation.width) >= abs(value.translation.height) else { return }
+                    let prediction = value.predictedEndLocation.x - value.location.x
+                    drag = LensDrag(location: value.location, direction: tanh(prediction / 80))
+                }
+                .onEnded { value in
+                    guard drag != nil || abs(value.translation.width) >= abs(value.translation.height),
+                          let tab = track.tab(at: value.location), tab != state.activeTab else { return }
+                    withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) {
+                        onAction(.tab(tab))
+                    }
+                }
+        )
+    }
+
+    @available(macOS 26.0, *)
+    private func glassSelectionLens(in track: CaptureModeTrack, candidate: QuickCaptureTab?) -> some View {
+        let liveLens = candidate == nil ? nil : drag.flatMap { track.lens(at: $0.location.x) }
+        let frame = liveLens ?? state.activeTab.flatMap { tabFrames[$0] } ?? .zero
+        let lifted = liveLens != nil && !reduceMotion
+        let direction = lifted ? drag?.direction ?? 0 : 0
+        let shape = Capsule()
+        let rim = LinearGradient(
+            stops: [
+                .init(color: .white.opacity(lifted ? 0.44 : 0.52), location: 0),
+                .init(color: .clear, location: 0.30),
+                .init(color: .clear, location: 0.70),
+                .init(color: .white.opacity(lifted ? 0.34 : 0.38), location: 1)
+            ],
+            startPoint: UnitPoint(x: 0.10, y: 0.20),
+            endPoint: UnitPoint(x: 0.90, y: 0.80)
+        )
+        let bevel = LinearGradient(
+            stops: [
+                .init(color: .white.opacity(lifted ? 0.36 : 0.25), location: 0),
+                .init(color: .clear, location: 0.36),
+                .init(color: .clear, location: 0.60),
+                .init(color: .black.opacity(lifted ? 0.40 : 0.30), location: 1)
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+
+        return Color.clear
+            .frame(width: lifted ? frame.width + 4 + abs(direction) * 6 : frame.width, height: lifted ? 38 : 34)
+            .glassEffect(.clear, in: shape)
+            .overlay {
+                shape.fill(LinearGradient(colors: [AirTheme.iceHighlight.opacity(lifted ? 0.23 : 0.14),
+                    .clear, AirTheme.iceHighlight.opacity(0.065)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.strokeBorder(rim, lineWidth: contrast == .increased ? 1.5 : 1)
+                CaptureModeLensReflection(direction: direction, lift: lifted ? 1 : 0)
+                    .animation(reduceMotion || lifted ? nil : .easeOut(duration: 0.24), value: lifted)
+                shape.inset(by: 1).strokeBorder(bevel, lineWidth: 1.5)
+            }
+            .offset(y: lifted ? -1 : 0)
+            .background {
+                shape
+                    .strokeBorder(.black.opacity(lifted ? 0.42 : 0.28), lineWidth: 1.5)
+                    .blur(radius: lifted ? 1.8 : 1.1)
+                    .offset(y: lifted ? 2.5 : 1)
+            }
+            .position(x: frame.midX + (lifted ? tanh(((drag?.location.x ?? frame.midX) - frame.midX) / 30) * 4 : 0),
+                      y: frame.midY)
+            .opacity(frame.isEmpty ? 0 : 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .animation(reduceMotion || liveLens != nil ? nil : AirTheme.smoothSpring, value: state.activeTab)
+            .animation(reduceMotion || liveLens != nil ? nil : AirTheme.smoothSpring, value: liveLens != nil)
+    }
+
+    private func tabButton(_ tab: QuickCaptureTab, previewing candidate: QuickCaptureTab? = nil) -> some View {
+        let isActive = (candidate ?? state.activeTab) == tab
         let isHovered = hoveredTab == tab
-        let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
         let pillShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Button {
-            withAnimation(AirTheme.quickSpring) {
-                onAction(.tab(tab))
-            }
+            onAction(.tab(tab))
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: tab.icon)
                     .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
                     .frame(width: 18, height: 18)
-                ZStack {
+                if !state.isCompact {
                     // Reserve semibold width so CJK labels like "长图" never shift or wrap when activated.
-                    Text(tab.title)
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .hidden()
-                    Text(tab.title)
-                        .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                    ZStack {
+                        Text(tab.title)
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .hidden()
+                        Text(tab.title)
+                            .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
             }
-            .foregroundStyle(isActive ? AirTheme.activePillInk(scheme) : AirTheme.floatingAdaptiveInk(scheme, emphasized: isHovered))
-            .padding(.horizontal, 13)
+            .foregroundStyle(usesGlass
+                ? Color.white.opacity(isActive || isHovered ? 1 : 0.96)
+                : (isActive ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme)))
+            .padding(.horizontal, state.isCompact ? 8 : (usesGlass ? 12 : 13))
             .frame(height: 36)
             .background {
-                if isActive {
+                if isActive, !usesGlass {
                     pillShape
-                        .fill(AirTheme.activePillFill(scheme))
-                        .overlay {
-                            if useGlass {
-                                pillShape.strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.85)
-                            }
-                        }
+                        .fill(AirTheme.selectedPillFill(scheme))
                         .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.15), radius: 2, y: 1)
                         .matchedGeometryEffect(id: "ActiveModePill", in: activePillNS)
-                } else if isHovered {
+                } else if isHovered, !isActive, drag == nil {
                     pillShape
-                        .fill(useGlass
-                            ? Color.white.opacity(scheme == .dark ? 0.16 : 0.36)
+                        .fill(usesGlass
+                            ? Color.white.opacity(0.08)
                             : Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
                 }
             }
             .contentShape(pillShape)
         }
         .buttonStyle(AirPressButtonStyle())
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(state.activeTab == tab ? .isSelected : [])
         .onHover { hovering in
             withAnimation(AirTheme.gentleEase) {
                 hoveredTab = hovering ? tab : (hoveredTab == tab ? nil : hoveredTab)
@@ -383,8 +372,64 @@ struct CaptureModeDock: View {
     }
 }
 
-private struct DragGripHandle: View {
+struct CaptureModeTrack {
+    private let tabs: [(tab: QuickCaptureTab, frame: CGRect)]
+
+    init(tabs: [QuickCaptureTab], frames: [QuickCaptureTab: CGRect]) {
+        self.tabs = tabs.compactMap { tab in
+            guard let frame = frames[tab], !frame.isEmpty else { return nil }
+            return (tab, frame)
+        }
+        .sorted { $0.frame.midX < $1.frame.midX }
+    }
+
+    func tab(at point: CGPoint) -> QuickCaptureTab? {
+        guard let first = tabs.first?.frame, let last = tabs.last?.frame,
+              first.union(last).insetBy(dx: -14, dy: -14).contains(point) else { return nil }
+        if let hit = tabs.first(where: { ($0.frame.minX...$0.frame.maxX).contains(point.x) }) { return hit.tab }
+        return tabs.min { abs($0.frame.midX - point.x) < abs($1.frame.midX - point.x) }?.tab
+    }
+
+    func lens(at pointerX: CGFloat) -> CGRect? {
+        guard let first = tabs.first?.frame, let last = tabs.last?.frame else { return nil }
+        let x = min(max(pointerX, first.midX), last.midX)
+        guard let index = tabs.firstIndex(where: { $0.frame.midX >= x }), index > 0 else {
+            return first
+        }
+        let left = tabs[index - 1].frame
+        let right = tabs[index].frame
+        let progress = (x - left.midX) / (right.midX - left.midX)
+        let eased = progress * progress * (3 - 2 * progress)
+        let width = left.width + (right.width - left.width) * eased
+        return CGRect(x: x - width / 2, y: left.minY, width: width, height: left.height)
+    }
+}
+
+private struct CaptureModeLensReflection: View, Animatable {
+    nonisolated var direction: CGFloat
+    nonisolated var lift: CGFloat
+
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(direction, lift) }
+        set { (direction, lift) = (newValue.first, newValue.second) }
+    }
+
+    var body: some View {
+        let leadingEdge = 0.50 + direction * 0.32
+        let centerX = 0.25 + (leadingEdge - 0.25) * lift
+        let strength = 0.28 + (0.18 + abs(direction) * 0.20) * lift
+        return Capsule().strokeBorder(
+            RadialGradient(colors: [.white.opacity(strength), .clear],
+                           center: UnitPoint(x: centerX, y: 0.06), startRadius: 1, endRadius: 26 - 6 * lift),
+            lineWidth: 1.35
+        )
+    }
+}
+
+struct CaptureBarGrip: View {
     let onDragDelta: (CGSize) -> Void
+    let onDragEnded: () -> Void
+    var isDock = false
     @Environment(\.colorScheme) private var scheme
     @State private var lastTranslation: CGSize = .zero
 
@@ -392,8 +437,8 @@ private struct DragGripHandle: View {
         Image(systemName: "line.3.horizontal")
             .rotationEffect(.degrees(90))
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(0.48))
-            .frame(width: 22, height: 36)
+            .foregroundStyle(AirTheme.floatingInk(scheme).opacity(isDock ? 0.86 : 0.46))
+            .frame(width: isDock ? 22 : 20, height: isDock ? 36 : 34)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 1)
@@ -407,6 +452,7 @@ private struct DragGripHandle: View {
                     }
                     .onEnded { _ in
                         lastTranslation = .zero
+                        onDragEnded()
                     }
             )
     }

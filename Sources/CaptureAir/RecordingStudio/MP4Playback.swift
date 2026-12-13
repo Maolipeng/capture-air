@@ -5,6 +5,7 @@ import CaptureAirCore
 final class MP4Playback {
     let player: AVPlayer
     var renderOptions: (() -> VideoDemoRenderOptions?)?
+    var onTimeChange: ((Double) -> Void)?
 
     private let sourceURL: URL
     private let duration: Double
@@ -12,6 +13,8 @@ final class MP4Playback {
     private var timeObserverToken: Any?
     private var lastSkippedCutEnd: Double = -1
     private var resolvedVideoSize: CGSize?
+    private var pendingScrubTime: CMTime?
+    private var isScrubSeeking = false
 
     init(sourceURL: URL, duration: Double, fallbackSize: CGSize) {
         self.sourceURL = sourceURL
@@ -49,6 +52,28 @@ final class MP4Playback {
         }
     }
 
+    func scrub(to seconds: Double) {
+        if player.rate != 0 { player.pause() }
+        pendingScrubTime = CMTime(seconds: seconds, preferredTimescale: 600)
+        seekNextScrubTime()
+    }
+
+    private func seekNextScrubTime() {
+        guard !isScrubSeeking, let time = pendingScrubTime else { return }
+        pendingScrubTime = nil
+        isScrubSeeking = true
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isScrubSeeking = false
+                if finished, self.pendingScrubTime == nil {
+                    self.onTimeChange?(CMTimeGetSeconds(self.player.currentTime()))
+                }
+                self.seekNextScrubTime()
+            }
+        }
+    }
+
     private func installPlaybackObserver() {
         let interval = CMTime(value: 1, timescale: 30)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
@@ -59,7 +84,9 @@ final class MP4Playback {
     }
 
     private func handlePlaybackTick(at seconds: Double) {
-        guard player.rate > 0, seconds.isFinite, let options = renderOptions?() else {
+        guard seconds.isFinite else { return }
+        if !isScrubSeeking { onTimeChange?(seconds) }
+        guard player.rate > 0, let options = renderOptions?() else {
             lastSkippedCutEnd = -1
             return
         }

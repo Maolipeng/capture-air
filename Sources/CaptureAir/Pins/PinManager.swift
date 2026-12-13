@@ -87,6 +87,17 @@ final class PinManager: NSObject, NSWindowDelegate {
         }
     }
 
+    func screenParametersDidChange() {
+        for entry in panels.values {
+            let panel = entry.panel
+            guard let screen = panel.screen ?? NSScreen.captureMouseScreen else { continue }
+            panel.setFrame(CapturePanelPlacement.clamped(panel.frame, to: screen.visibleFrame), display: true)
+            if let frame = entry.expandedFrame {
+                entry.expandedFrame = CapturePanelPlacement.clamped(frame, to: screen.visibleFrame)
+            }
+        }
+    }
+
     func closeAll() {
         let all = Array(panels.values)
         for entry in all {
@@ -221,6 +232,13 @@ private final class PinImageView: NSImageView {
         self.imageScaling = .scaleProportionallyUpOrDown
         setAccessibilityLabel(L10n.t("置顶截图", "Pinned Screenshot"))
         setupHoverBar()
+        AirGlassRuntime.shared.observeMaterial(of: self) { pin in
+            let alpha = pin.hoverBar?.alphaValue ?? 0
+            pin.hoverBar?.removeFromSuperview()
+            pin.setupHoverBar()
+            pin.hoverBar?.alphaValue = alpha
+            pin.needsLayout = true
+        }
     }
 
     required init?(coder: NSCoder) { nil }

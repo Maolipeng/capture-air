@@ -7,16 +7,19 @@ struct ScrollCapturePreview: View {
     @Binding var showSeam: Bool
     var previewHeight: CGFloat = 232
     var onClose: (() -> Void)?
+    let setSeam: (Int, ScrollSeamPreview.ID) -> Void
+    let isFinishing: Bool
     @State private var followsLatest = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 if onClose != nil { AirPanelDragGrip(height: 20) }
-                Text(showSeam ? L10n.t("接缝检查", "Seam Inspect") : L10n.t("实时预览", "Live Preview"))
+                Text(showSeam ? L10n.t("最近接缝", "Latest Seam") : L10n.t("实时预览", "Live Preview"))
                     .font(AirType.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(progress.phase == .overlapLost ? AirTheme.adaptiveAmber : .secondary)
                     .lineLimit(1)
+                    .help(progress.status)
                 Spacer(minLength: 4)
                 if !followsLatest && !showSeam {
                         AirIconButton(icon: progress.latestEdge == .top ? "arrow.up.to.line" : "arrow.down.to.line",
@@ -36,11 +39,11 @@ struct ScrollCapturePreview: View {
 
             Group {
                 if showSeam {
-                    if let seam = progress.seamPreview {
-                        Image(decorative: seam, scale: 1)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let preview = progress.seamPreview, let row = progress.seam, let range = progress.seamRange {
+                        ScrollSeamGuide(preview: preview, row: row, range: range, enabled: !isFinishing) {
+                            setSeam($0, preview.id)
+                        }
+                        .id(preview.id)
                     } else {
                         placeholder(L10n.t("正在读取最近接缝…", "Loading the latest seam…"))
                     }
@@ -71,6 +74,86 @@ struct ScrollCapturePreview: View {
             .font(AirType.caption)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct ScrollSeamGuide: View {
+    let preview: ScrollSeamPreview
+    let row: Int
+    let range: ClosedRange<Int>
+    let enabled: Bool
+    let commit: (Int) -> Void
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var draft: Int?
+    @State private var dragging = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            let fit = min(geometry.size.width / CGFloat(preview.image.width),
+                          geometry.size.height / CGFloat(preview.image.height))
+            let width = CGFloat(preview.image.width) * fit
+            let height = CGFloat(preview.image.height) * fit
+            let rows = max(1, preview.endRow - preview.startRow)
+            let guideY = height * CGFloat((draft ?? row) - preview.startRow) / CGFloat(rows)
+
+            ZStack(alignment: .topLeading) {
+                Image(decorative: preview.image, scale: 1)
+                    .resizable()
+                    .frame(width: width, height: height)
+                Rectangle()
+                    .fill(.black.opacity(0.6))
+                    .frame(height: 3)
+                    .offset(y: guideY - 1.5)
+                Rectangle()
+                    .fill(AirTheme.iceAction)
+                    .frame(height: 1)
+                    .offset(y: guideY - 0.5)
+                Image(systemName: "arrow.up.and.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(AirTheme.floatingInk(scheme))
+                    .frame(width: 24, height: 22)
+                    .airGlassSurface(in: Capsule(), variant: .regular, includeBehindWindowBacking: false,
+                                     shadowRadius: 4, shadowY: 1)
+                    .position(x: width / 2, y: min(max(guideY, 11), height - 11))
+
+                if enabled && range.lowerBound < range.upperBound && height > 0 {
+                    AirDragSurface(onMove: { origin, point in
+                        dragging = true
+                        let originalY = height * CGFloat(row - preview.startRow) / CGFloat(rows)
+                        let y = abs(origin.y - originalY) <= 12 ? originalY + point.y - origin.y : point.y
+                        let normalized = min(max(y / height, 0), 1)
+                        let target = preview.startRow + Int((CGFloat(rows) * normalized).rounded())
+                        draft = min(range.upperBound, max(range.lowerBound, target))
+                    }, onEnd: {
+                        dragging = false
+                        if let draft, draft != row {
+                            commit(draft)
+                        } else {
+                            draft = nil
+                        }
+                    })
+                    .accessibilityHidden(true)
+                }
+            }
+            .frame(width: width, height: height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .help(L10n.t("上下拖动接缝线，松开后应用", "Drag the seam line and release to apply"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.t("最近拼接接缝", "Latest Stitch Seam"))
+        .accessibilityValue("\(draft ?? row) px")
+        .accessibilityAdjustableAction { direction in
+            guard enabled else { return }
+            switch direction {
+            case .increment: commit(min(range.upperBound, row + 4))
+            case .decrement: commit(max(range.lowerBound, row - 4))
+            @unknown default: break
+            }
+        }
+        .onChange(of: row) { _, _ in
+            if !dragging { draft = nil }
+        }
     }
 }
 

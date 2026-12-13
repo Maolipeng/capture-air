@@ -22,7 +22,6 @@ struct ProjectKitListView: View {
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(AirTheme.glacialBlue)
                 .controlSize(.small)
                 .popover(isPresented: $state.showNewKitPopover, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -38,7 +37,6 @@ struct ProjectKitListView: View {
                                 .controlSize(.small)
                             Button(L10n.t("创建并开始采集", "Create & Collect")) { state.createKit(in: vm) }
                                 .buttonStyle(.borderedProminent)
-                                .tint(AirTheme.glacialBlue)
                                 .controlSize(.small)
                                 .disabled(state.newKitName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
@@ -132,17 +130,12 @@ struct ProjectKitListView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(
-                isSelected ? AirTheme.glacialBlue.opacity(scheme == .dark ? 0.20 : 0.12) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(isSelected ? AirTheme.glacialBlue.opacity(0.42) : Color.clear, lineWidth: 1)
-            )
+            .airSelectionLens(active: isSelected, in: RoundedRectangle(cornerRadius: 9, style: .continuous),
+                              scheme: scheme, fallback: AirTheme.trayFill(scheme))
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .contextMenu {
             if isCollecting {
                 Button(L10n.t("暂停 / 结束采集", "Pause Collection")) { vm.setActiveProjectKit(nil) }

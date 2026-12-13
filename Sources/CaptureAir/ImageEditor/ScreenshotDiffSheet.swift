@@ -58,6 +58,7 @@ struct ScreenshotDiffSheet: View {
         }
         .padding(16)
         .frame(width: 920, height: 660)
+        .airWorkspace()
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -188,7 +189,7 @@ struct ScreenshotDiffSheet: View {
                     .padding(12)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .airWorkspaceWell(cornerRadius: 10)
 
         case .overlay:
             ZStack {
@@ -204,7 +205,7 @@ struct ScreenshotDiffSheet: View {
                 .padding(12)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .airWorkspaceWell(cornerRadius: 10)
 
         case .curtain:
             DiffCurtainCompareView(
@@ -213,7 +214,7 @@ struct ScreenshotDiffSheet: View {
                 ratio: $curtainRatio
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .airWorkspaceWell(cornerRadius: 10)
 
         case .sideBySide:
             HStack(spacing: 12) {
@@ -227,7 +228,7 @@ struct ScreenshotDiffSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .padding(10)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .airWorkspaceWell(cornerRadius: 10)
 
                 VStack(spacing: 6) {
                     Text(L10n.t("当前图", "Current"))
@@ -239,7 +240,7 @@ struct ScreenshotDiffSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .padding(10)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .airWorkspaceWell(cornerRadius: 10)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -282,7 +283,7 @@ struct ScreenshotDiffSheet: View {
             Spacer()
             Button(L10n.t("关闭", "Close")) { model.showDiffSheet = false }
                 .buttonStyle(.borderedProminent)
-                .tint(AirTheme.glacialBlue)
+                .tint(AirTheme.controlTint)
         }
     }
 

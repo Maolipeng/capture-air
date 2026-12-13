@@ -3,14 +3,42 @@ import CaptureAirCore
 import Observation
 import SwiftUI
 
+private final class CaptureReceiptPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { !styleMask.contains(.nonactivatingPanel) }
+    var onEscape: (() -> Void)?
+    var routeKey: ((NSEvent) -> Bool)?
+
+    override func cancelOperation(_ sender: Any?) { onEscape?() }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, routeKey?(event) == true { return }
+        super.sendEvent(event)
+    }
+}
+
 @MainActor
 @Observable
 final class CaptureFeedback {
     private(set) var countdownSeconds: Int?
+    private(set) var activeReceipt: CaptureDeliveryReceipt?
+    private(set) var pendingReceipts: [CaptureDeliveryReceipt] = []
+    private var expandedPendingReceipts = false
+    private var keyboardPendingID: UUID?
+    private var routesPendingReturn = false
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var countdownPanel: NSPanel?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var toastPanel: NSPanel?
+    @ObservationIgnored private var passiveReceiptPanel: CaptureReceiptPanel?
+    @ObservationIgnored private var keyboardReceiptPanel: CaptureReceiptPanel?
+    @ObservationIgnored private var receiptScreenID: CGDirectDisplayID?
+    @ObservationIgnored private weak var receiptReturnWindow: NSWindow?
+    @ObservationIgnored private weak var receiptReturnResponder: NSResponder?
+    @ObservationIgnored private var receiptReturnApp: NSRunningApplication?
+    @ObservationIgnored private var receiptDismissTask: Task<Void, Never>?
+    private var keyboardReceipt = false
+    private var receiptPanel: CaptureReceiptPanel? { keyboardReceipt ? keyboardReceiptPanel : passiveReceiptPanel }
 
     func startCountdown(seconds: Int, onElapsed: @escaping @MainActor () -> Void) {
         cancelCountdown()
@@ -81,18 +109,28 @@ final class CaptureFeedback {
         countdownPanel?.orderOut(nil)
     }
 
-    func showToast(_ message: String) {
+    func showToast(_ message: String, revealURL: URL? = nil) {
         toastTask?.cancel()
         let screen = NSScreen.captureMouseScreen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         let view = NSHostingView(rootView:
-            AirFloatingChrome(cornerRadius: 22, padding: 9) {
+            AirFloatingChrome(cornerRadius: 22, padding: 9, readable: true) {
                 HStack(spacing: 7) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(AirTheme.glacialBlue)
                         .font(.system(size: 13))
                     Text(message)
                         .font(.system(size: 12.5, weight: .medium))
+                        .lineLimit(1)
+                    if let revealURL {
+                        Button { [weak self] in
+                            NSWorkspace.shared.activateFileViewerSelecting([revealURL])
+                            self?.toastPanel?.orderOut(nil)
+                        } label: {
+                            Label(L10n.t("在 Finder 中显示", "Show in Finder"), systemImage: "folder")
+                        }
+                        .controlSize(.small)
+                    }
                 }
                 .padding(.horizontal, 8)
             }
@@ -104,22 +142,218 @@ final class CaptureFeedback {
             p.backgroundColor = .clear
             p.isOpaque = false
             p.hasShadow = true
-            p.ignoresMouseEvents = true
             p.hidesOnDeactivate = false
             p.level = AirTheme.WindowPriority.hud
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             toastPanel = p
             return p
         }()
+        panel.ignoresMouseEvents = revealURL == nil
         panel.setFrame(rect, display: true)
         panel.contentView = view
         panel.orderFrontRegardless()
 
         toastTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1.8))
+            try? await Task.sleep(for: .seconds(revealURL == nil ? 1.8 : 6))
             guard let self, !Task.isCancelled else { return }
             self.toastPanel?.orderOut(nil)
         }
+    }
+
+    func showCaptureReceipt(_ receipt: CaptureDeliveryReceipt, focus: Bool = false) {
+        receiptDismissTask?.cancel()
+        trackPendingReceipt(receipt, newest: true)
+        activeReceipt = receipt
+        expandedPendingReceipts = false
+        if focus { prepareReceiptFocus() }
+        renderReceiptPanel(reposition: true, requestFocus: focus)
+        if !receipt.hasWarning {
+            receiptDismissTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                self?.dismissReceipt()
+            }
+        }
+    }
+
+    func screenParametersDidChange() {
+        guard let panel = receiptPanel, panel.isVisible else { return }
+        panel.setFrameOrigin(receiptFrame(for: panel.frame.size, reposition: false).origin)
+    }
+
+    func restorePendingReceipts(_ receipts: [CaptureDeliveryReceipt]) {
+        for receipt in receipts { trackPendingReceipt(receipt, newest: false) }
+        if activeReceipt == nil, !pendingReceipts.isEmpty { renderReceiptPanel() }
+    }
+
+    private func trackPendingReceipt(_ receipt: CaptureDeliveryReceipt, newest: Bool) {
+        guard receipt.canRetry, !pendingReceipts.contains(where: { $0.id == receipt.id }) else { return }
+        pendingReceipts.insert(receipt, at: newest ? 0 : pendingReceipts.endIndex)
+        receipt.onSaveRecovered = { [weak self, id = receipt.id] in
+            self?.pendingReceipts.removeAll { $0.id == id }
+            self?.renderReceiptPanel()
+        }
+    }
+
+    private func receiptFrame(for size: CGSize, reposition: Bool) -> CGRect {
+        let screen = NSScreen.captureScreen(preferred: reposition ? nil : receiptScreenID)
+        receiptScreenID = screen.flatMap { ScreenCapture.displayID(for: $0) }
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        return CapturePanelPlacement.clamped(
+            CGRect(x: visible.midX - size.width / 2, y: visible.minY + 68, width: size.width, height: size.height), to: visible
+        )
+    }
+
+    private func renderReceiptPanel(reposition: Bool = false, requestFocus: Bool = false) {
+        guard activeReceipt != nil || !pendingReceipts.isEmpty else {
+            receiptPanel?.orderOut(nil)
+            receiptPanel?.contentView = nil
+            expandedPendingReceipts = false
+            releaseReceiptFocus()
+            return
+        }
+        let host = NSHostingView(rootView: receiptPanelContent)
+        let rect = receiptFrame(for: host.fittingSize, reposition: reposition)
+        let panel = receiptPanel ?? {
+            let mask: NSWindow.StyleMask = keyboardReceipt ? [.borderless] : [.borderless, .nonactivatingPanel]
+            let panel = CaptureReceiptPanel(contentRect: rect, styleMask: mask, backing: .buffered, defer: false)
+            panel.backgroundColor = .clear
+            panel.isOpaque = false
+            panel.hasShadow = true
+            panel.hidesOnDeactivate = false
+            panel.level = AirTheme.WindowPriority.hud
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            panel.becomesKeyOnlyIfNeeded = true
+            panel.onEscape = { [weak self] in self?.dismissReceipt() }
+            panel.routeKey = { [weak self] in self?.handlePendingKey($0) == true }
+            if keyboardReceipt { keyboardReceiptPanel = panel }
+            else { passiveReceiptPanel = panel }
+            return panel
+        }()
+        panel.setFrame(rect, display: true)
+        panel.contentView = host
+        if keyboardReceipt, requestFocus || panel.isKeyWindow {
+            panel.becomesKeyOnlyIfNeeded = false
+            AirTheme.presentWindow(panel, level: AirTheme.WindowPriority.hud, joinAllSpaces: true)
+        } else {
+            panel.orderFrontRegardless()
+        }
+    }
+
+    @ViewBuilder
+    private var receiptPanelContent: some View {
+        if let activeReceipt {
+            CaptureDeliveryReceiptView(
+                receipt: activeReceipt,
+                keyboardNavigation: keyboardReceipt,
+                showPending: pendingReceipts.contains { $0.id != activeReceipt.id } ? { [weak self] in
+                    self?.showPendingReceipts()
+                } : nil,
+                close: { [weak self] in self?.dismissReceipt() }
+            )
+        } else {
+            PendingCaptureReceiptsView(
+                receipts: pendingReceipts, expanded: expandedPendingReceipts,
+                keyboardNavigation: keyboardReceipt,
+                keyboardSelection: Binding(get: { [weak self] in self?.keyboardPendingID }, set: { [weak self] in
+                    self?.keyboardPendingID = $0
+                }),
+                toggle: { [weak self] in
+                    guard let self else { return }
+                    if expandedPendingReceipts { dismissReceipt() }
+                    else { showPendingReceipts() }
+                },
+                open: { [weak self] in self?.showCaptureReceipt($0, focus: true) },
+                remove: { [weak self] receipt in
+                    guard let self, !receipt.isRetrying else { return }
+                    Task {
+                        do {
+                            try await receipt.discardRetry()
+                            pendingReceipts.removeAll { $0.id == receipt.id }
+                            renderReceiptPanel()
+                        } catch is CancellationError {
+                        } catch {
+                            Self.showAlert(L10n.t("无法移出待保存截图", "Couldn’t Remove Pending Screenshot"),
+                                           MediaExportFile.failureMessage(error))
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private func dismissReceipt() {
+        receiptDismissTask?.cancel()
+        activeReceipt = nil
+        expandedPendingReceipts = false
+        releaseReceiptFocus()
+        renderReceiptPanel()
+    }
+
+    private func releaseReceiptFocus() {
+        guard keyboardReceipt else { return }
+        let shouldRestoreFocus = NSApp.isActive && (NSApp.keyWindow == nil || NSApp.keyWindow === keyboardReceiptPanel)
+        keyboardReceiptPanel?.orderOut(nil)
+        keyboardReceiptPanel?.contentView = nil
+        keyboardReceipt = false
+        if shouldRestoreFocus {
+            if let window = receiptReturnWindow, window.isVisible {
+                window.makeKey()
+                window.makeFirstResponder(receiptReturnResponder)
+            } else {
+                receiptReturnApp?.activate()
+            }
+        }
+        receiptReturnWindow = nil
+        receiptReturnResponder = nil
+        receiptReturnApp = nil
+    }
+
+    func showPendingReceipts() {
+        guard !pendingReceipts.isEmpty else { return }
+        receiptDismissTask?.cancel()
+        prepareReceiptFocus()
+        activeReceipt = nil
+        expandedPendingReceipts = true
+        keyboardPendingID = pendingReceipts.first?.id
+        routesPendingReturn = true
+        renderReceiptPanel(requestFocus: true)
+    }
+
+    private func handlePendingKey(_ event: NSEvent) -> Bool {
+        guard expandedPendingReceipts, keyboardReceipt, !pendingReceipts.isEmpty,
+              event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
+        let index = pendingReceipts.firstIndex(where: { $0.id == keyboardPendingID }) ?? 0
+        switch event.keyCode {
+        case 48:
+            routesPendingReturn = false
+            keyboardPendingID = nil
+            return false
+        case 125, 126:
+            routesPendingReturn = true
+            let next = index + (event.keyCode == 125 ? 1 : -1)
+            keyboardPendingID = pendingReceipts[min(max(0, next), pendingReceipts.count - 1)].id
+            return true
+        case 36, 76:
+            guard routesPendingReturn else { return false }
+            let selected = pendingReceipts[index]
+            DispatchQueue.main.async { [weak self] in self?.showCaptureReceipt(selected, focus: true) }
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func prepareReceiptFocus() {
+        if !keyboardReceipt {
+            receiptReturnWindow = NSApp.keyWindow
+            receiptReturnResponder = NSApp.keyWindow?.firstResponder
+            let front = NSWorkspace.shared.frontmostApplication
+            if front?.isEqual(NSRunningApplication.current) == false { receiptReturnApp = front }
+            passiveReceiptPanel?.orderOut(nil)
+            passiveReceiptPanel?.contentView = nil
+        }
+        keyboardReceipt = true
     }
 
     static func showAlert(_ title: String, _ message: String) {

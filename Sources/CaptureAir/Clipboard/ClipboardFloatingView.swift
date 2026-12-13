@@ -160,7 +160,7 @@ struct ClipboardFloatingView: View {
             }
             .controlSize(.small)
             .buttonStyle(.borderedProminent)
-            .tint(AirTheme.glacialBlue)
+            .tint(AirTheme.controlTint)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)

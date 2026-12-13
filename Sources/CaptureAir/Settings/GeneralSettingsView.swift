@@ -10,25 +10,25 @@ struct GeneralSettingsView: View {
         VStack(spacing: 14) {
             AirInspectorSection(title: L10n.t("外观、语言与启动", "Appearance, Language & Startup"), icon: "paintbrush") {
                 SettingsRow(L10n.t("应用外观", "Appearance")) {
-                    Picker(L10n.t("应用外观", "Appearance"), selection: $preferences.appearance) {
-                        ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                    AirSegmentedControl(options: AppearanceMode.allCases, selection: preferences.appearance, title: \.title) {
+                        preferences.appearance = $0
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 220)
+                    .accessibilityLabel(L10n.t("应用外观", "Appearance"))
                 }
+                .settingsSearchTarget(.appearance)
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsRow(L10n.t("界面材质", "Surface Material")) {
-                        Picker(L10n.t("界面材质", "Surface Material"), selection: $preferences.surfaceStyle) {
-                            ForEach(AirGlassRuntime.isSystemSupported ? VisualSurfaceStyle.allCases : [.auto, .classic]) {
-                                Text($0.title).tag($0)
-                            }
+                        AirSegmentedControl(
+                            options: AirGlassRuntime.isSystemSupported ? VisualSurfaceStyle.allCases : [.auto, .classic],
+                            selection: preferences.surfaceStyle,
+                            title: \.title
+                        ) {
+                            preferences.surfaceStyle = $0
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 240)
+                        .accessibilityLabel(L10n.t("界面材质", "Surface Material"))
                     }
+                    .settingsSearchTarget(.material)
                     SurfaceMaterialPreviewStrip()
                     Text(AirGlassRuntime.shared.statusSummary)
                         .font(AirType.caption)
@@ -42,6 +42,7 @@ struct GeneralSettingsView: View {
                     .labelsHidden()
                     .frame(width: 180)
                 }
+                .settingsSearchTarget(.language)
                 if preferences.appLanguage != initialLanguage {
                     HStack(spacing: 8) {
                         Text(L10n.t("切换语言后重启应用即可完全生效。", "Relaunch to apply the new language everywhere."))
@@ -57,37 +58,37 @@ struct GeneralSettingsView: View {
                 Divider()
                 Toggle(L10n.t("登录 macOS 时自动启动拾屏", "Launch Capture Air at login"), isOn: $preferences.launchAtLogin)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.launchAtLogin)
                 if let err = preferences.loginItemError {
                     Text(err).font(AirType.caption).foregroundStyle(AirTheme.adaptiveAmber)
                 }
                 Divider()
                 Toggle(L10n.t("截图完成后显示角落快捷拖拽浮窗", "Show corner quick-drag overlay after capture"), isOn: $preferences.quickOverlayEnabled)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.quickOverlay)
                 if preferences.quickOverlayEnabled {
                     SettingsRow(L10n.t("浮窗停留时间", "Overlay Stay Duration")) {
-                        Picker(L10n.t("浮窗停留时间", "Overlay Stay Duration"), selection: $preferences.quickOverlayDuration) {
-                            ForEach(QuickOverlayDuration.allCases) { Text($0.title).tag($0) }
+                        AirSegmentedControl(options: QuickOverlayDuration.allCases, selection: preferences.quickOverlayDuration, title: \.title) {
+                            preferences.quickOverlayDuration = $0
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 280)
+                        .accessibilityLabel(L10n.t("浮窗停留时间", "Overlay Stay Duration"))
                     }
                 }
                 Divider()
                 Toggle(L10n.t("复制图片或保存后关闭编辑器", "Close editor after copying or saving an image"), isOn: $preferences.closeEditorAfterCopyOrSave)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.closeEditor)
             }
 
             AirInspectorSection(title: L10n.t("屏幕取色偏好", "Color Picker"), icon: "eyedropper") {
                 SettingsRow(L10n.t("默认复制颜色格式", "Default Copy Format")) {
-                    Picker(L10n.t("默认复制颜色格式", "Default Copy Format"), selection: $preferences.colorFormat) {
-                        ForEach(ColorCopyFormat.allCases) { Text($0.title).tag($0) }
+                    AirSegmentedControl(options: ColorCopyFormat.allCases, selection: preferences.colorFormat, title: \.title) {
+                        preferences.colorFormat = $0
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 210)
+                    .accessibilityLabel(L10n.t("默认复制颜色格式", "Default Copy Format"))
                 }
             }
+            .settingsSearchTarget(.colorPicker)
         }
     }
 
@@ -111,8 +112,8 @@ private struct SurfaceMaterialPreviewStrip: View {
         ZStack {
             LinearGradient(
                 colors: scheme == .dark
-                    ? [Color(red: 0.10, green: 0.24, blue: 0.48), Color(red: 0.28, green: 0.14, blue: 0.46), Color(red: 0.08, green: 0.34, blue: 0.42)]
-                    : [Color(red: 0.42, green: 0.72, blue: 1.0), Color(red: 0.68, green: 0.56, blue: 0.98), Color(red: 0.38, green: 0.84, blue: 0.78)],
+                    ? [Color(red: 0.12, green: 0.17, blue: 0.20), Color(red: 0.11, green: 0.24, blue: 0.27)]
+                    : [Color(red: 0.89, green: 0.92, blue: 0.95), Color(red: 0.73, green: 0.86, blue: 0.89)],
                 startPoint: .topLeading, endPoint: .bottomTrailing
             )
             Circle()
@@ -120,7 +121,7 @@ private struct SurfaceMaterialPreviewStrip: View {
                 .frame(width: 58, height: 58)
                 .offset(x: -76, y: -12)
             Circle()
-                .fill(Color.cyan.opacity(scheme == .dark ? 0.32 : 0.45))
+                .fill(AirTheme.glacialBlue.opacity(scheme == .dark ? 0.25 : 0.16))
                 .frame(width: 66, height: 66)
                 .offset(x: 82, y: 14)
 
@@ -134,15 +135,7 @@ private struct SurfaceMaterialPreviewStrip: View {
                 .foregroundStyle(AirTheme.activePillInk(scheme))
                 .padding(.horizontal, 9)
                 .frame(height: 24)
-                .background {
-                    pillShape
-                        .fill(AirTheme.activePillFill(scheme))
-                        .overlay {
-                            if useGlass {
-                                pillShape.strokeBorder(AirTheme.glassSelectedBorder(scheme), lineWidth: 0.8)
-                            }
-                        }
-                }
+                .airSelectionLens(active: true, in: pillShape, scheme: scheme)
 
                 HStack(spacing: 4) {
                     Image(systemName: "scroll")

@@ -5,6 +5,37 @@ import SwiftUI
 struct CaptureAndRecordingSettingsView: View {
     @Bindable var preferences: AppPreferences
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func dockRow(_ tab: QuickCaptureTab) -> some View {
+        let index = preferences.dockOrder.firstIndex(of: tab) ?? 0
+        return HStack(spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { preferences.isDockTabVisible(tab) },
+                set: { preferences.setDockTab(tab, visible: $0) }
+            )) {
+                Label(tab.title, systemImage: tab.icon)
+            }
+            .toggleStyle(.checkbox)
+            .disabled(preferences.visibleCaptureModeTabs == [tab])
+            Spacer()
+            Text(tab.shortcutDigit).foregroundStyle(.secondary).monospacedDigit()
+            ForEach([-1, 1], id: \.self) { delta in
+                AirIconButton(icon: delta < 0 ? "chevron.up" : "chevron.down",
+                              title: (delta < 0 ? L10n.t("上移", "Move up") : L10n.t("下移", "Move down")) + " " + tab.title,
+                              isDisabled: !preferences.dockOrder.indices.contains(index + delta),
+                              size: CGSize(width: 24, height: 24)) {
+                    guard let current = preferences.dockOrder.firstIndex(of: tab),
+                          preferences.dockOrder.indices.contains(current + delta) else { return }
+                    withAnimation(reduceMotion ? nil : AirTheme.quickSpring) {
+                        preferences.dockOrder.swapAt(current, current + delta)
+                    }
+                }
+            }
+        }
+        .font(AirType.control)
+    }
+
     var body: some View {
         VStack(spacing: 14) {
             AirInspectorSection(title: L10n.t("截图行为", "Screenshot Behavior"), icon: "camera.viewfinder") {
@@ -32,6 +63,7 @@ struct CaptureAndRecordingSettingsView: View {
                     .frame(width: 160)
                 }
             }
+            .settingsSearchTarget(.screenshot)
 
             AirInspectorSection(title: L10n.t("截图模式切换条与多屏", "Mode Bar & Multi-Display"), icon: "dock.rectangle") {
                 Toggle(L10n.t("截图时显示快捷模式切换条", "Show quick mode bar while capturing"), isOn: $preferences.showCaptureModeDock)
@@ -63,16 +95,14 @@ struct CaptureAndRecordingSettingsView: View {
                         Text(L10n.t("主切换条显示的模式（取消勾选后自动收纳进「更多 ▾」）", "Primary bar modes (unchecked modes move to the More menu)"))
                             .font(AirType.caption)
                             .foregroundStyle(.secondary)
-                        HStack(spacing: 14) {
-                            ForEach(QuickCaptureTab.allCases) { tab in
-                                Toggle(tab.title, isOn: Binding(
-                                    get: { preferences.isDockTabVisible(tab) },
-                                    set: { preferences.setDockTab(tab, visible: $0) }
-                                ))
-                                .toggleStyle(.checkbox)
-                                .font(AirType.control)
-                            }
+                        ForEach(preferences.dockOrder) { tab in
+                            dockRow(tab)
                         }
+                        Button(L10n.t("恢复默认顺序", "Reset Order")) {
+                            preferences.dockOrder = QuickCaptureTab.allCases
+                        }
+                        .controlSize(.small)
+                        .disabled(preferences.dockOrder == QuickCaptureTab.allCases)
                     }
                 }
                 Divider()
@@ -84,14 +114,17 @@ struct CaptureAndRecordingSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .settingsSearchTarget(.modeBar)
 
             AirInspectorSection(title: L10n.t("屏幕录制默认项", "Recording Defaults"), icon: "record.circle") {
                 Toggle(L10n.t("默认录制系统声音", "Record system audio by default"), isOn: $preferences.recordSystemAudio)
                     .font(AirType.rowTitle)
+                    .settingsSearchTarget(.recordingAudio)
                 if #available(macOS 15.0, *) {
                     Divider()
                     Toggle(L10n.t("默认录制麦克风旁白", "Record microphone by default"), isOn: $preferences.recordMicrophone)
                         .font(AirType.rowTitle)
+                        .settingsSearchTarget(.microphone)
                     if preferences.recordMicrophone {
                         let mics = AudioInputDevice.availableMicrophones()
                         SettingsRow(L10n.t("默认麦克风设备", "Default Microphone")) {
@@ -122,6 +155,7 @@ struct CaptureAndRecordingSettingsView: View {
                 Toggle(L10n.t("录制期间自动隐藏桌面图标（停录自动恢复）", "Hide desktop icons while recording (auto-restores)"), isOn: $preferences.recordHideDesktopIcons)
                     .font(AirType.rowTitle)
             }
+            .settingsSearchTarget(.recording)
         }
     }
 }

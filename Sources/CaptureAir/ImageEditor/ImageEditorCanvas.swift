@@ -7,15 +7,23 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     var previewLayer: AnnotationLayer?
     private var dragStart: CGPoint?
     private var dragPoints: [CGPoint] = []
+    private var groupOrigins: [UUID: AnnotationLayer] = [:]
+    private(set) var groupPreview: [UUID: AnnotationLayer] = [:]
     private var movingLayerOrig: AnnotationLayer?
-    private var resizingLayerHandle: AnnotationLayer.ControlHandle?
+    private var dragBaseImage: CGImage?
+    private(set) var dragForeground: [AnnotationLayer] = []
+    private var draggedLayer: AnnotationLayer?
+    private(set) var resizingLayerHandle: AnnotationLayer.ControlHandle?
     private let textEditor = AnnotationTextEditor()
+    private var pendingEffect: AnnotationLayer?
     var cachedComposite: CGImage?
     var cachedOriginal: CGImage?
     private var cachedVersion: Int = -1
     private var lastIsCropping = false
     var cropDrag: (horizontal: NSRectEdge?, vertical: NSRectEdge?, origin: CGPoint, rect: CGRect)?
     var bandStart: CGFloat?
+    private(set) var selectionPointer: CGPoint?
+    private var selectionTrackingArea: NSTrackingArea?
 
     private var isSpaceHeld = false
     private var isPanning = false
@@ -37,9 +45,56 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil {
+            finishLayerDrag()
+            if pendingEffect != nil {
+                model.cancelPixelPreview()
+                pendingEffect = nil
+                cachedVersion = -1
+            }
+        }
         Task { @MainActor [weak self] in
             guard let self, let scroll = self.enclosingScrollView else { return }
             self.handleViewportChanged(scroll.contentView.bounds.size)
+        }
+    }
+
+    override func updateTrackingAreas() {
+        if let selectionTrackingArea { removeTrackingArea(selectionTrackingArea) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited],
+            owner: self
+        )
+        addTrackingArea(area)
+        selectionTrackingArea = area
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        updateSelectionPointer(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateSelectionPointer(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        updateSelectionPointer(nil)
+    }
+
+    private func updateSelectionPointer(_ point: CGPoint?) {
+        let previous = selectionPointer
+        selectionPointer = point
+        guard AirGlassRuntime.shared.isLiquidGlassActive, !model.showOriginalPreview,
+              cropDrag == nil, resizingLayerHandle == nil else { return }
+
+        if let draft = model.cropDraft, !model.isRemovingBand {
+            let frame = cropViewRect(draft, in: imageViewRect)
+            AirSelectionChrome.invalidateHover(on: frame, in: self, from: previous, to: point)
+        } else if !model.isCropping,
+                  let layer = model.document.state.layers.first(where: { $0.id == model.selectedLayerID }) {
+            let frame = toViewRect(layer.boundingBox)
+            AirSelectionChrome.invalidateHover(on: frame, in: self, from: previous, to: point)
         }
     }
 
@@ -54,8 +109,18 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         if model.showOriginalPreview {
             return cachedOriginal ?? model.document.sourceImage
         }
-        return cachedComposite ?? model.document.sourceImage
+        return dragBaseImage ?? cachedComposite ?? model.document.sourceImage
     }
+
+    var committedEffect: AnnotationLayer? {
+        dragBaseImage == nil ? pendingEffect : nil
+    }
+
+    var livePreviewLayer: AnnotationLayer? {
+        dragBaseImage == nil ? previewLayer : (draggedLayer ?? movingLayerOrig)
+    }
+
+    var layerBeingDragged: AnnotationLayer? { draggedLayer }
 
     func handleViewportChanged(_ viewportSize: CGSize) {
         guard viewportSize.width >= 120, viewportSize.height >= 120 else { return }
@@ -69,7 +134,11 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
     }
 
     private func refreshCachedImagesIfNeeded() {
-        if cachedVersion != model.document.version {
+        if dragBaseImage == nil, cachedVersion != model.document.version {
+            if pendingEffect != nil {
+                model.cancelPixelPreview()
+                pendingEffect = nil
+            }
             cachedComposite = model.renderPreviewImage()
             cachedOriginal = model.renderOriginalPreviewImage()
             cachedVersion = model.document.version
@@ -83,7 +152,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             cropDrag = nil
             bandStart = nil
         }
-        let versionChanged = cachedVersion != model.document.version
+        let versionChanged = dragBaseImage == nil && cachedVersion != model.document.version
         refreshCachedImagesIfNeeded()
         let img = activeImage
         let viewport = enclosingScrollView?.contentView.bounds.size ?? NSSize(width: 840, height: 640)
@@ -188,6 +257,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         )
         clip.scroll(to: nextOrigin)
         scroll.reflectScrolledClipView(clip)
+        updateSelectionPointer(convert(windowPoint, from: nil))
     }
 
     override func magnify(with event: NSEvent) {
@@ -205,6 +275,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             }
         }
         super.scrollWheel(with: event)
+        updateSelectionPointer(convert(event.locationInWindow, from: nil))
     }
 
     private func beginPan(with event: NSEvent) {
@@ -212,6 +283,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         isPanning = true
         panStartScreen = NSEvent.mouseLocation
         panStartClipOrigin = clip.bounds.origin
+        updateSelectionPointer(nil)
         NSCursor.closedHand.set()
     }
 
@@ -255,6 +327,7 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        finishLayerDrag()
         if isSpaceHeld {
             beginPan(with: event)
             return
@@ -262,9 +335,11 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         if model.showOriginalPreview { return }
 
         let pt = convert(event.locationInWindow, from: nil)
+        updateSelectionPointer(pt)
         if finishText(commit: true) { return }
         if let draft = model.cropDraft {
             beginCropDrag(at: pt, draft: draft)
+            if cropDrag != nil { needsDisplay = true }
             return
         }
 
@@ -279,11 +354,18 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         let px = toSourcePixel(pt)
         let hitTolerance = 16 / max(0.01, scaleToView)
 
-        // First: check control handles on the currently selected layer (in ANY tool!)
-        if let selID = model.selectedLayerID,
+        if model.tool == .move, event.modifierFlags.contains(.shift),
+           let hit = model.document.topmostLayer(at: px, tolerance: hitTolerance) {
+            model.toggleLayer(hit)
+            needsDisplay = true
+            return
+        }
+
+        if model.selectedLayerIDs.count == 1, let selID = model.selectedLayerID,
            let selected = model.document.state.layers.first(where: { $0.id == selID }),
            let handle = selected.hitTestHandle(px, tolerance: hitTolerance) {
             movingLayerOrig = selected
+            prepareLayerDragPreview(selected)
             resizingLayerHandle = handle
             dragStart = px
             needsDisplay = true
@@ -304,9 +386,19 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             || (hitLayer != nil && hitLayer?.id == model.selectedLayerID)
 
         if wantsDirectLayerDrag, let hitLayer {
+            if !model.selectedLayerIDs.contains(hitLayer.id) { model.selectedLayerID = hitLayer.id }
+            if model.selectedLayerIDs.count > 1, let bottom = model.selectedLayers.first {
+                groupOrigins = Dictionary(model.selectedLayers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                movingLayerOrig = bottom
+                prepareLayerDragPreview(bottom)
+                needsDisplay = true
+                dragStart = px
+                return
+            }
             model.selectedLayerID = hitLayer.id
             model.color = hitLayer.color
             movingLayerOrig = hitLayer
+            prepareLayerDragPreview(hitLayer)
             resizingLayerHandle = hitLayer.hitTestHandle(px, tolerance: hitTolerance)
             dragStart = px
             needsDisplay = true
@@ -363,22 +455,55 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         }
         if model.isCropping {
             if cropDrag != nil || bandStart != nil { autoscroll(with: event) }
-            updateCropDrag(at: convert(event.locationInWindow, from: nil))
+            let point = convert(event.locationInWindow, from: nil)
+            selectionPointer = point
+            updateCropDrag(at: point)
             return
         }
         guard let start = dragStart else { return }
         let pt = convert(event.locationInWindow, from: nil)
         let end = toSourcePixel(pt)
 
-        if let orig = movingLayerOrig {
-            if let handle = resizingLayerHandle {
-                let updated = orig.resized(handle: handle, to: end, shiftSnap: event.modifierFlags.contains(.shift))
-                model.document.updateLayer(updated)
-            } else {
-                let moved = orig.translated(dx: end.x - start.x, dy: end.y - start.y)
-                model.document.updateLayer(moved)
+        if !groupOrigins.isEmpty {
+            if dragBaseImage != nil {
+                let moved = groupOrigins.mapValues { $0.translated(dx: end.x - start.x, dy: end.y - start.y) }
+                for (id, layer) in moved {
+                    let previous = groupPreview[id] ?? groupOrigins[id] ?? layer
+                    let pad = max(24, layer.strokeWidth * scaleToView + 10)
+                    let dirty = previous.boundingBox.union(layer.boundingBox)
+                    setNeedsDisplay(toViewRect(dirty).insetBy(dx: -pad, dy: -pad))
+                }
+                groupPreview = moved
+                draggedLayer = movingLayerOrig.flatMap { moved[$0.id] }
+                return
+            }
+            model.document.mutateContinuously { state in
+                for index in state.layers.indices {
+                    guard let original = groupOrigins[state.layers[index].id] else { continue }
+                    state.layers[index] = original.translated(dx: end.x - start.x, dy: end.y - start.y)
+                }
             }
             syncWithModel()
+            return
+        }
+        if let orig = movingLayerOrig {
+            let updated: AnnotationLayer
+            if let handle = resizingLayerHandle {
+                updated = orig.resized(handle: handle, to: end, shiftSnap: event.modifierFlags.contains(.shift))
+            } else {
+                updated = orig.translated(dx: end.x - start.x, dy: end.y - start.y)
+            }
+            if dragBaseImage == nil {
+                model.document.updateLayer(updated, continuously: true)
+                syncWithModel()
+            } else {
+                let previous = draggedLayer ?? orig
+                guard updated != previous else { return }
+                draggedLayer = updated
+                let padding = max(24, updated.strokeWidth * scaleToView + 10)
+                let changed = toViewRect(updated.boundingBox.union(previous.boundingBox))
+                setNeedsDisplay(changed.insetBy(dx: -padding, dy: -padding))
+            }
             return
         }
 
@@ -398,24 +523,41 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             endPan()
             return
         }
+        let point = convert(event.locationInWindow, from: nil)
+        selectionPointer = visibleRect.contains(point) ? point : nil
         if model.isCropping {
-            updateCropDrag(at: convert(event.locationInWindow, from: nil))
+            updateCropDrag(at: point)
             cropDrag = nil
             bandStart = nil
             return
         }
         if let previewLayer {
+            let base = pendingEffect == nil && cachedVersion == model.document.version ? cachedComposite : nil
             model.document.appendLayer(previewLayer)
+            if let base { settleEffectIfPossible(previewLayer, over: base) }
             self.previewLayer = nil
             syncWithModel()
         }
         dragStart = nil
         dragPoints.removeAll()
-        movingLayerOrig = nil
-        resizingLayerHandle = nil
+        if movingLayerOrig != nil {
+            finishLayerDrag()
+            syncWithModel()
+        }
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, movingLayerOrig != nil {
+            finishLayerDrag(cancel: true)
+            dragStart = nil
+            syncWithModel()
+            return
+        }
+        if event.keyCode == 53, model.selectedLayerIDs.count > 1 {
+            model.selectedLayerIDs = []
+            needsDisplay = true
+            return
+        }
         if event.keyCode == 49 && !textEditor.isEditing { // Space to pan
             if !isSpaceHeld {
                 isSpaceHeld = true
@@ -437,16 +579,96 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
             return
         }
         if !textEditor.isEditing, [123, 124, 125, 126].contains(event.keyCode),
-           let selID = model.selectedLayerID,
-           let layer = model.document.state.layers.first(where: { $0.id == selID }) {
+           model.selectedLayerID != nil {
             let step: CGFloat = (event.modifierFlags.contains(.shift) ? 10 : 1) * model.document.sourceScale
             let dx: CGFloat = event.keyCode == 123 ? -step : event.keyCode == 124 ? step : 0
             let dy: CGFloat = event.keyCode == 126 ? -step : event.keyCode == 125 ? step : 0
-            model.document.updateLayer(layer.translated(dx: dx, dy: dy))
+            model.editSelection { $0 = $0.translated(dx: dx, dy: dy) }
             syncWithModel()
             return
         }
         super.keyDown(with: event)
+    }
+
+    private func finishLayerDrag(cancel: Bool = false) {
+        guard movingLayerOrig != nil else { return }
+        let preview = draggedLayer
+        let base = dragBaseImage
+        movingLayerOrig = nil
+        let moved = groupPreview
+        groupPreview = [:]
+        groupOrigins.removeAll()
+        dragBaseImage = nil
+        dragForeground = []
+        draggedLayer = nil
+        resizingLayerHandle = nil
+        if !moved.isEmpty {
+            if !cancel {
+                model.document.mutate { state in
+                    for i in state.layers.indices {
+                        if let layer = moved[state.layers[i].id] { state.layers[i] = layer }
+                    }
+                }
+            }
+        } else if let preview {
+            if !cancel {
+                model.document.updateLayer(preview)
+                if let base { settleEffectIfPossible(preview, over: base) }
+            }
+        } else if cancel {
+            model.document.cancelContinuousEdit()
+        } else {
+            model.document.finishContinuousEdit()
+        }
+        needsDisplay = true
+    }
+
+    // Keep the released patch visible over the exact drag base until the full bitmap is ready.
+    private func settleEffectIfPossible(_ layer: AnnotationLayer, over base: CGImage) {
+        guard window != nil, model.document.supportsPixelEffectPreview,
+              model.document.state.layers.last == layer else { return }
+        pendingEffect = layer
+        cachedComposite = base
+        let version = model.document.version
+        cachedVersion = version
+        let task = model.preparePixelPreview()
+        Task { [weak self] in
+            guard let image = await task.value, let self, !task.isCancelled,
+                  self.model.document.version == version, self.pendingEffect == layer else { return }
+            self.cachedComposite = image
+            self.pendingEffect = nil
+            let patch = self.toViewRect(layer.boundingBox)
+            let pad = max(4, 2 * self.scaleToView)
+            self.setNeedsDisplay(patch.insetBy(dx: -pad, dy: -pad))
+        }
+    }
+
+    private func prepareLayerDragPreview(_ layer: AnnotationLayer) {
+        // Keep lower layers in a static bitmap and replay upper vectors in the dirty region.
+        // Global masks, transforms and sampled foreground effects use the full renderer.
+        let state = model.document.state
+        guard let index = state.layers.firstIndex(where: { $0.id == layer.id }), state.quarterTurns == 0,
+              !state.beautify.enabled, !state.watermark.enabled, !state.retro.enabled else { return }
+        switch layer.shape {
+        case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .solidRedact, .blur, .mosaic:
+            let foreground = state.layers.dropFirst(index + 1)
+            guard foreground.allSatisfy({ upper in
+                switch upper.shape {
+                case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .solidRedact: true
+                default: false
+                }
+            }) else { return }
+            if index == 0 {
+                dragBaseImage = model.renderOriginalPreviewImage()
+            } else {
+                let base = ImageDocument(sourceImage: model.document.sourceImage,
+                                         sourceScale: model.document.sourceScale,
+                                         cropRect: state.cropRect, layers: Array(state.layers.prefix(index)))
+                dragBaseImage = try? base.renderComposite()
+            }
+            if dragBaseImage != nil { dragForeground = Array(foreground) }
+        default: break
+        }
     }
 
     override func keyUp(with event: NSEvent) {

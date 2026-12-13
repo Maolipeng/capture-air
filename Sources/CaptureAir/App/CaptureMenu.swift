@@ -38,6 +38,11 @@ struct CaptureMenu: View {
             Divider()
         }
 
+        if !controller.feedback.pendingReceipts.isEmpty {
+            Button(L10n.t("待保存截图…", "Pending Screenshot Saves…")) { controller.feedback.showPendingReceipts() }
+            Divider()
+        }
+
         if controller.isWhiteboardActive {
             Button(controller.whiteboard.state.isClickThrough ? L10n.t("画板：恢复绘制模式", "Whiteboard: Resume Drawing") : L10n.t("画板：切回桌面操作", "Whiteboard: Click-Through Desktop")) {
                 controller.whiteboard.toggleClickThrough()
@@ -78,6 +83,7 @@ struct CaptureMenu: View {
             }
             Button(L10n.t("重用上次选区    \(controller.shortcuts.hint(for: .reuseLastSelection))", "Reuse Last Area    \(controller.shortcuts.hint(for: .reuseLastSelection))")) { controller.startReuseLastSelection() }
                 .disabled(!controller.canReuseLastSelection())
+            SavedCaptureRegionsMenu(controller: controller)
 
             Menu(L10n.t("全屏与延时截图", "Full Screen & Delayed")) {
                 Button(L10n.t("立即全屏截图", "Capture Full Screen")) { controller.start(.fullScreen) }
@@ -178,6 +184,7 @@ struct CaptureMenu: View {
 
         Divider()
 
+        Button(L10n.t("编辑草稿…", "Editor Drafts…")) { controller.openEditorDrafts() }
         Button(L10n.t("设置…", "Settings…")) { controller.showSettings() }
             .keyboardShortcut(",", modifiers: .command)
         Menu(L10n.t("上手引导与权限", "Guide & Permissions")) {

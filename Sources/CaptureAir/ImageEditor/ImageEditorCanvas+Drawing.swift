@@ -37,7 +37,9 @@ extension EditorDocumentView {
         // Subtle studio artboard shadow so white screenshots stand out cleanly from the canvas.
         context.saveGState()
         let shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.50 : 0.16).cgColor
-        context.setShadow(offset: CGSize(width: 0, height: -6), blur: 20, color: shadowColor)
+        if !drawRect.insetBy(dx: 20, dy: 20).contains(dirtyRect) {
+            context.setShadow(offset: CGSize(width: 0, height: -6), blur: 20, color: shadowColor)
+        }
         context.setFillColor(needsChecker ? NSColor.clear.cgColor : (isDark ? NSColor(white: 0.14, alpha: 1).cgColor : NSColor.white.cgColor))
         context.fill(drawRect)
         context.restoreGState()
@@ -67,7 +69,7 @@ extension EditorDocumentView {
         if model.showOriginalPreview { return }
 
         // Draw live drag preview overlay & selection outline.
-        if let previewLayer {
+        if committedEffect != nil || livePreviewLayer != nil {
             context.saveGState()
             let crop = model.document.state.cropRect
             let pad = beautifyPaddingPixels
@@ -83,23 +85,58 @@ extension EditorDocumentView {
                 y: drawRect.minY + (pad - crop.minY) * scaleToView
             )
             context.scaleBy(x: scaleToView, y: scaleToView)
-            ImageDocument.draw(layer: previewLayer, stepIndex: model.document.state.layers.count + 1,
-                               in: context, sourceImage: model.document.sourceImage)
+            let previewScale = scaleToView * (window?.backingScaleFactor ?? 1)
+            if let effect = committedEffect {
+                ImageDocument.draw(layer: effect, stepIndex: 0, in: context,
+                                   sourceImage: model.document.sourceImage, previewScale: previewScale)
+            }
+            if let previewLayer = livePreviewLayer {
+                ImageDocument.draw(layer: previewLayer, stepIndex: model.document.state.layers.count + 1,
+                                   in: context, sourceImage: model.document.sourceImage, previewScale: previewScale)
+            }
+            for upper in dragForeground {
+                ImageDocument.draw(layer: groupPreview[upper.id] ?? upper, stepIndex: 0, in: context,
+                                   sourceImage: model.document.sourceImage, previewScale: previewScale)
+            }
             context.restoreGState()
         }
 
-        if let selID = model.selectedLayerID,
-           let layer = model.document.state.layers.first(where: { $0.id == selID }) {
+        if model.selectedLayerIDs.count > 1 {
+            for layer in model.selectedLayers {
+                let rect = toViewRect((groupPreview[layer.id] ?? layer).boundingBox)
+                if AirGlassRuntime.shared.isLiquidGlassActive {
+                    AirSelectionChrome.drawOutline(rect, in: context, dashed: true)
+                } else {
+                    NSColor.systemBlue.setStroke()
+                    NSBezierPath(rect: rect).stroke()
+                }
+            }
+        } else if let selID = model.selectedLayerID,
+           let layer = layerBeingDragged ?? model.document.state.layers.first(where: { $0.id == selID }) {
             let box = toViewRect(layer.boundingBox)
-            NSColor.systemBlue.setStroke()
-            let path = NSBezierPath(rect: box)
-            path.lineWidth = 1.5
-            path.setLineDash([4, 3], count: 2, phase: 0)
-            path.stroke()
+            let usesGlass = AirGlassRuntime.shared.isLiquidGlassActive
+            if usesGlass {
+                let draggedPoint = layer.controlHandles.first(where: { $0.handle == resizingLayerHandle }).map {
+                    toViewRect(CGRect(origin: $0.point, size: .zero)).origin
+                }
+                let rimLight = AirSelectionChrome.highlight(near: draggedPoint ?? selectionPointer,
+                                                            on: box, dragging: draggedPoint != nil)
+                AirSelectionChrome.drawOutline(box, in: context, dashed: true, highlight: rimLight)
+            } else {
+                NSColor.systemBlue.setStroke()
+                let path = NSBezierPath(rect: box)
+                path.lineWidth = 1.5
+                path.setLineDash([4, 3], count: 2, phase: 0)
+                path.stroke()
+            }
 
             let handleR: CGFloat = 5.0
             for item in layer.controlHandles {
                 let viewPt = toViewRect(CGRect(origin: item.point, size: .zero)).origin
+                if usesGlass {
+                    AirSelectionChrome.drawHandle(at: viewPt, in: context, active: item.handle == resizingLayerHandle)
+                    continue
+                }
                 let hRect = CGRect(x: viewPt.x - handleR, y: viewPt.y - handleR, width: handleR * 2, height: handleR * 2)
                 let circle = NSBezierPath(ovalIn: hRect)
                 NSColor.white.setFill()
@@ -141,18 +178,43 @@ extension EditorDocumentView {
         context.addRect(frame)
         context.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
         context.fillPath(using: .evenOdd)
-        context.setStrokeColor(NSColor.systemBlue.cgColor)
-        context.setLineWidth(2)
-        context.stroke(frame)
-        context.setFillColor(NSColor.white.cgColor)
-        let corners = [CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
-                       CGPoint(x: frame.minX, y: frame.maxY), CGPoint(x: frame.maxX, y: frame.maxY)]
-        let edgeCenters = [CGPoint(x: frame.midX, y: frame.minY), CGPoint(x: frame.midX, y: frame.maxY),
-                           CGPoint(x: frame.minX, y: frame.midY), CGPoint(x: frame.maxX, y: frame.midY)]
-        for point in corners + edgeCenters {
-            let handle = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
-            context.fill(handle)
-            context.stroke(handle)
+        let usesGlass = AirGlassRuntime.shared.isLiquidGlassActive
+        if usesGlass {
+            let draggedPoint = cropDrag.map { drag in
+                let x: CGFloat = switch drag.horizontal {
+                case .minX: frame.minX
+                case .maxX: frame.maxX
+                default: selectionPointer?.x ?? frame.midX
+                }
+                let y: CGFloat = switch drag.vertical {
+                case .minY: frame.minY
+                case .maxY: frame.maxY
+                default: selectionPointer?.y ?? frame.midY
+                }
+                return CGPoint(x: x, y: y)
+            }
+            let rimLight = AirSelectionChrome.highlight(near: draggedPoint ?? selectionPointer,
+                                                        on: frame, dragging: draggedPoint != nil)
+            AirSelectionChrome.drawOutline(frame, in: context, highlight: rimLight)
+        } else {
+            context.setStrokeColor(NSColor.systemBlue.cgColor)
+            context.setLineWidth(2)
+            context.stroke(frame)
+            context.setFillColor(NSColor.white.cgColor)
+        }
+        let xPositions: [(NSRectEdge?, CGFloat)] = [(.minX, frame.minX), (nil, frame.midX), (.maxX, frame.maxX)]
+        let yPositions: [(NSRectEdge?, CGFloat)] = [(.minY, frame.minY), (nil, frame.midY), (.maxY, frame.maxY)]
+        for (horizontal, x) in xPositions {
+            for (vertical, y) in yPositions where horizontal != nil || vertical != nil {
+                if usesGlass {
+                    let active = cropDrag.map { $0.horizontal == horizontal && $0.vertical == vertical } ?? false
+                    AirSelectionChrome.drawHandle(at: CGPoint(x: x, y: y), in: context, active: active)
+                } else {
+                    let handle = CGRect(x: x - 4, y: y - 4, width: 8, height: 8)
+                    context.fill(handle)
+                    context.stroke(handle)
+                }
+            }
         }
     }
 

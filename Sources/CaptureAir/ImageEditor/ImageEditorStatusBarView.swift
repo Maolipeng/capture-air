@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ImageEditorStatusBarView: View {
     @Bindable var model: ImageEditorModel
+    @State private var compact = false
     @Namespace private var zoomPillNS
     @Environment(\.colorScheme) private var scheme
 
@@ -14,9 +15,27 @@ struct ImageEditorStatusBarView: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 3)
                 .background(AirTheme.trayFill(scheme), in: Capsule())
-            Text(L10n.t("\(model.document.state.layers.count) 个标注图层", "\(model.document.state.layers.count) layers"))
-                .font(AirType.caption)
-                .foregroundStyle(.secondary)
+            if model.selectedLayerIDs.count > 1 {
+                Menu {
+                    Button(L10n.t("组合标注", "Group Annotations")) { model.groupSelection() }
+                        .disabled(model.selectionUnitCount < 2)
+                    Button(L10n.t("取消组合", "Ungroup Annotations")) { model.ungroupSelection() }
+                        .disabled(!model.canUngroup)
+                    Divider()
+                    Button(L10n.t("取消选择", "Deselect")) { model.selectedLayerIDs = [] }
+                } label: {
+                    let count = model.selectedLayerIDs.count
+                    Label(L10n.t("已选 \(count) 项", "\(count) selected"), systemImage: "square.on.square")
+                        .font(AirType.captionMedium)
+                        .foregroundStyle(AirTheme.glacialBlue)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            } else {
+                Text(L10n.t("\(model.document.state.layers.count) 个标注图层", "\(model.document.state.layers.count) layers"))
+                    .font(AirType.caption)
+                    .foregroundStyle(.secondary)
+            }
             if let msg = model.statusMessage {
                 Text("·  \(msg)")
                     .font(AirType.captionMedium)
@@ -24,6 +43,13 @@ struct ImageEditorStatusBarView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
+
+            if let url = model.lastSavedURL {
+                let title = L10n.t("在 Finder 中显示", "Show in Finder")
+                AirIconButton(icon: "folder", title: title, size: CGSize(width: 26, height: 26)) {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            }
 
             if model.hasEditsToCompare {
                 AirIconButton(
@@ -40,6 +66,19 @@ struct ImageEditorStatusBarView: View {
                 }
             }
 
+            zoomControls
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .airToolGroup(scheme, radius: 18)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 5)
+        .airGlassBar(fallback: .bar)
+        .onGeometryChange(for: Bool.self, of: { $0.size.width < 700 }) { compact = $0 }
+    }
+
+    private var zoomControls: some View {
+        HStack(spacing: 6) {
             HStack(spacing: 2) {
                 zoomModePill(id: "fit", title: L10n.t("适应", "Fit"), active: model.zoomMode == .fitWindow, helpText: L10n.t("完整适应窗口 (⌘0)", "Fit to Window (⌘0)")) {
                     model.setZoomMode(.fitWindow)
@@ -62,7 +101,7 @@ struct ImageEditorStatusBarView: View {
                 .keyboardShortcut("1", modifiers: .command)
             }
             .padding(2.5)
-            .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .fixedSize()
 
             HStack(spacing: 5) {
                 AirIconButton(icon: "minus.magnifyingglass", title: L10n.t("缩小 (⌘-)", "Zoom Out (⌘-)"), size: CGSize(width: 26, height: 26)) {
@@ -70,15 +109,17 @@ struct ImageEditorStatusBarView: View {
                 }
                 .keyboardShortcut("-", modifiers: .command)
 
-                Slider(
-                    value: Binding(
-                        get: { model.zoom },
-                        set: { model.setCustomZoom($0) }
-                    ),
-                    in: PreviewZoomCalculator.minZoom...PreviewZoomCalculator.maxZoom
-                )
-                .controlSize(.small)
-                .frame(width: 100)
+                if !compact {
+                    Slider(
+                        value: Binding(
+                            get: { model.zoom },
+                            set: { model.setCustomZoom($0) }
+                        ),
+                        in: PreviewZoomCalculator.minZoom...PreviewZoomCalculator.maxZoom
+                    )
+                    .controlSize(.small)
+                    .frame(width: 100)
+                }
 
                 AirIconButton(icon: "plus.magnifyingglass", title: L10n.t("放大 (⌘+)", "Zoom In (⌘+)"), size: CGSize(width: 26, height: 26)) {
                     model.stepZoom(zoomingIn: true)
@@ -97,16 +138,12 @@ struct ImageEditorStatusBarView: View {
                     Text("\(Int((model.zoom * 100).rounded()))%")
                         .font(AirType.captionMedium.monospacedDigit())
                         .frame(width: 50, height: 24)
-                        .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help(L10n.t("缩放比例预设（支持触控板双指捏合、⌘+滚轮缩放与空格拖动画布）", "Zoom Presets (Pinch, ⌘+Scroll to zoom, Space+Drag to pan)"))
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .airGlassBar(fallback: .bar)
     }
 
     private func zoomModePill(id: String, title: String, active: Bool, helpText: String, action: @escaping () -> Void) -> some View {

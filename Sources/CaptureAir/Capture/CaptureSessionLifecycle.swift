@@ -19,10 +19,10 @@ final class CaptureSessionLifecycle {
     }
 
     func start(
-        _ mode: CaptureMode, initialSelection: CGRect?, recording: RecordingCaptureWorkflow,
+        _ mode: CaptureMode, initialSelection: CGRect?, preferredScreen: NSScreen? = nil, recording: RecordingCaptureWorkflow,
         kitBadge: @escaping () -> String?, onSessionReady: @escaping (CaptureSession) -> Void
     ) {
-        guard !isActive, let screen = NSScreen.captureMouseScreen else { return }
+        guard !isActive, let screen = preferredScreen ?? NSScreen.captureMouseScreen else { return }
         let front = NSWorkspace.shared.frontmostApplication
         let previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
         let reuseArea = initialSelection != nil && (mode == .recordRegion || mode == .recordGIF)
@@ -59,6 +59,15 @@ final class CaptureSessionLifecycle {
                 } else {
                     let snapshots = try await ScreenCapture.snapshotAllDisplays(preferredScreen: screen, includeWindows: true, includeCursor: includeCursor)
                     try Task.checkCancellation()
+                    if preferredScreen != nil, let initialSelection {
+                        guard let primary = snapshots.first,
+                              primary.displayID == ScreenCapture.displayID(for: screen),
+                              CGRect(origin: .zero, size: primary.screenFrame.size).contains(initialSelection) else {
+                            isActive = false
+                            feedback.showToast(L10n.t("原显示器已变更，无法复用此选区。", "This area can no longer be reused on the original display."))
+                            return
+                        }
+                    }
                     let overlay = CaptureSession(
                         snapshots: snapshots, mode: mode, previousApp: previousApp,
                         defaultScale: preferences.copyScale, colorFormat: preferences.colorFormat,

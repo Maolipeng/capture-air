@@ -26,9 +26,12 @@ struct CaptureCanvasRenderer {
     let topBadgeY: CGFloat
     let topSafeInset: CGFloat
     var showGuides: Bool = false
+    var drag: CaptureCanvas.Drag?
+    var selectionPointer: CGPoint?
 
     private var scaleX: CGFloat { geometry.scaleX }
     private var scaleY: CGFloat { geometry.scaleY }
+    private var usesGlass: Bool { AirGlassRuntime.shared.isLiquidGlassActive }
 
     private func toPixel(_ point: CGPoint) -> CGPoint { geometry.toPixel(point) }
     private func toPixel(_ rect: CGRect) -> CGRect { geometry.toPixel(rect) }
@@ -88,13 +91,35 @@ struct CaptureCanvasRenderer {
                 }
             }
 
-            AirTheme.selectionBlue.setStroke()
-            let path = NSBezierPath(rect: outline.insetBy(dx: 0.5, dy: 0.5))
-            path.lineWidth = 1.5
-            path.stroke()
+            let frame = outline.insetBy(dx: 0.5, dy: 0.5)
+            let handles = stage == .editing ? geometry.handlePoints(of: outline) : []
+            let activeHandle: CaptureSelectionGeometry.HandleKind? = if case .resize(let handle, _) = drag {
+                handle
+            } else {
+                nil
+            }
+            if usesGlass {
+                let draggedPoint: CGPoint? = switch drag {
+                case .select: mousePosition
+                case .resize: handles.first { $0.0 == activeHandle }?.1
+                default: nil
+                }
+                let rimLight = AirSelectionChrome.highlight(near: draggedPoint ?? selectionPointer,
+                                                            on: frame, dragging: draggedPoint != nil)
+                AirSelectionChrome.drawOutline(frame, in: context, highlight: rimLight)
+            } else {
+                AirTheme.selectionBlue.setStroke()
+                let path = NSBezierPath(rect: frame)
+                path.lineWidth = 1.5
+                path.stroke()
+            }
 
             if stage == .editing {
-                for (_, pt) in geometry.handlePoints(of: outline) {
+                for (handle, pt) in handles {
+                    if usesGlass {
+                        AirSelectionChrome.drawHandle(at: pt, in: context, active: handle == activeHandle)
+                        continue
+                    }
                     let dot = CGRect(x: pt.x - 4, y: pt.y - 4, width: 8, height: 8)
                     context.saveGState()
                     context.setShadow(offset: CGSize(width: 0, height: 1), blur: 3,
@@ -178,7 +203,7 @@ struct CaptureCanvasRenderer {
             if case .stepNumber = layer.shape { stepCounter += 1 }
             if layer.id == editingTextLayerID { continue }
             ImageDocument.draw(layer: layer, stepIndex: stepCounter, in: context, sourceImage: document.sourceImage)
-            if layer.id == selectedLayerID {
+            if layer.id == selectedLayerID, !usesGlass {
                 context.saveGState()
                 context.setStrokeColor(CGColor(srgbRed: 0.15, green: 0.56, blue: 1.0, alpha: 0.95))
                 context.setLineWidth(max(2.0, 1.8 * document.sourceScale))
@@ -198,6 +223,28 @@ struct CaptureCanvasRenderer {
             }
         }
         context.restoreGState()
+
+        if usesGlass, let layer = allLayers.first(where: { $0.id == selectedLayerID && $0.id != editingTextLayerID }) {
+            let activeHandle: AnnotationLayer.ControlHandle? = if case .resizeLayer(let handle, _) = drag {
+                handle
+            } else {
+                nil
+            }
+            context.saveGState()
+            context.clip(to: clipRect)
+            let box = toView(layer.boundingBox.insetBy(dx: -4, dy: -4))
+            let draggedPoint = layer.controlHandles.first(where: { $0.handle == activeHandle }).map {
+                toView(CGRect(origin: $0.point, size: .zero)).origin
+            }
+            let rimLight = AirSelectionChrome.highlight(near: draggedPoint ?? selectionPointer,
+                                                        on: box, dragging: draggedPoint != nil)
+            AirSelectionChrome.drawOutline(box, in: context, dashed: true, highlight: rimLight)
+            for item in layer.controlHandles {
+                let point = toView(CGRect(origin: item.point, size: .zero)).origin
+                AirSelectionChrome.drawHandle(at: point, in: context, active: item.handle == activeHandle)
+            }
+            context.restoreGState()
+        }
     }
 
     private func drawTransparencyGrid(in rect: CGRect, context: CGContext) {
@@ -378,7 +425,7 @@ struct CaptureCanvasRenderer {
         let lensRect = CGRect(x: originX + 2, y: originY + 2, width: lensSide, height: lensSide)
 
         context.saveGState()
-        NSColor(srgbRed: 0.08, green: 0.11, blue: 0.17, alpha: 0.94).setFill()
+        AirTheme.deepHudFill.setFill()
         NSBezierPath(roundedRect: cardRect, xRadius: 8, yRadius: 8).fill()
 
         let px = toPixel(point)
@@ -447,7 +494,7 @@ struct CaptureCanvasRenderer {
         AirTheme.deepHudFill.setFill()
         pill.fill()
         NSGraphicsContext.current?.cgContext.restoreGState()
-        NSColor(srgbRed: 0.55, green: 0.76, blue: 1.0, alpha: 0.28).setStroke()
+        NSColor(white: 0.94, alpha: 0.28).setStroke()
         pill.lineWidth = 1
         pill.stroke()
         clipped.draw(at: CGPoint(x: left + 10, y: y + 5), withAttributes: attributes)

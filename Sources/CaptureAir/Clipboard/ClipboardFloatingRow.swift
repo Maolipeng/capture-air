@@ -210,5 +210,6 @@ struct ClipboardTextEditSheet: View {
         }
         .padding(16)
         .frame(width: 400, height: 260)
+        .airWorkspace()
     }
 }

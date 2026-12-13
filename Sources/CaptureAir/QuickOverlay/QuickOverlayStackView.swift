@@ -9,7 +9,10 @@ struct QuickOverlayStackView: View {
     let onDismissItem: (UUID) -> Void
     let onPreview: (UUID) -> Void
     let onDragDelivered: (UUID) -> Void
+    let onDragChanged: (UUID, Bool) -> Void
+    let onMenuChanged: (UUID, Bool) -> Void
     let onTogglePinOpen: (UUID) -> Void
+    let onReviewSave: (CaptureDeliveryReceipt) -> Void
     let onStashAll: () -> Void
     let onDismissAll: () -> Void
 
@@ -53,7 +56,9 @@ struct QuickOverlayStackView: View {
                     onPreview: { onPreview(item.id) },
                     onEdit: { onDismissItem(item.id); item.onEdit() },
                     onPin: { onDismissItem(item.id); item.onPin() },
+                    onReviewSave: { if let receipt = item.pendingReceipt { onReviewSave(receipt) } },
                     onDragDelivered: { onDragDelivered(item.id) },
+                    onDragChanged: { onDragChanged(item.id, $0) },
                     onClose: { onDismissItem(item.id) }
                 )
             }
@@ -66,15 +71,26 @@ struct QuickOverlayStackView: View {
                     onTogglePinOpen: { onTogglePinOpen(newest.id) },
                     onPreview: { onPreview(newest.id) },
                     onDragDelivered: { onDragDelivered(newest.id) },
+                    onDragChanged: { onDragChanged(newest.id, $0) },
+                    onMenuChanged: { onMenuChanged(newest.id, $0) },
                     onEdit: { onDismissItem(newest.id); newest.onEdit() },
                     onPin: { onDismissItem(newest.id); newest.onPin() },
-                    onStash: { newest.onStash(); onDismissItem(newest.id) },
+                    onStash: { if newest.onStash() { onDismissItem(newest.id) } else { newest.isPinnedOpen = true } },
                     onOCR: { onDismissItem(newest.id); newest.onOCR() },
                     onEvidence: { onDismissItem(newest.id); newest.onEvidence() },
-                    onCopy: { newest.onCopy(); onDismissItem(newest.id) },
-                    onSave: { newest.onSave(); onDismissItem(newest.id) },
+                    onCopy: { if newest.onCopy() { onDismissItem(newest.id) } else { newest.isPinnedOpen = true } },
+                    onSave: {
+                        if let receipt = newest.pendingReceipt, receipt.canRetry {
+                            onReviewSave(receipt)
+                        } else {
+                            newest.onSave()
+                            onDismissItem(newest.id)
+                        }
+                    },
+                    onReviewSave: { if let receipt = newest.pendingReceipt { onReviewSave(receipt) } },
                     onClose: { onDismissItem(newest.id) }
                 )
+                .id(newest.id)
             }
         }
         .onHover(perform: onHoverChanged)

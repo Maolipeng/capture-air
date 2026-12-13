@@ -185,6 +185,7 @@ final class AIPanelController {
 
 private struct AIPanelView: View {
     @Bindable var model: AIPanelModel
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -192,12 +193,15 @@ private struct AIPanelView: View {
             Divider()
             HSplitView {
                 sendPreviewColumn
+                    .airWorkspaceRail()
+                    .padding(8)
                     .frame(minWidth: 320, idealWidth: 360)
                 responseColumn
                     .frame(minWidth: 380)
             }
         }
         .frame(minWidth: 720, minHeight: 500)
+        .airWorkspace()
         .sheet(isPresented: $model.showProviderSettings) {
             AIProviderSettingsSheet(model: model)
         }
@@ -257,17 +261,17 @@ private struct AIPanelView: View {
                                 .foregroundStyle(active ? AirTheme.glacialBlue : .primary.opacity(0.8))
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4)
-                                .background(
-                                    active ? AirTheme.glacialBlue.opacity(0.16) : Color.primary.opacity(0.05),
-                                    in: Capsule()
-                                )
+                                .background(active ? .clear : Color.primary.opacity(0.035), in: Capsule())
+                                .airSelectionLens(active: active, in: Capsule(), scheme: scheme,
+                                                  fallback: AirTheme.trayFill(scheme))
                                 .buttonStyle(AirPressButtonStyle())
                             }
                         }
                     }
                     TextEditor(text: $model.promptText)
                         .frame(height: 82)
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+                        .scrollContentBackground(.hidden)
+                        .airWorkspaceWell()
                 }
 
                 AirInspectorSection(title: L10n.t("待发送内容核对（点击确认发送前不会联网）", "Review Payload (Nothing Sent Until Confirmed)"), icon: "eye") {
@@ -306,7 +310,8 @@ private struct AIPanelView: View {
                     TextEditor(text: $model.textContext)
                         .frame(minHeight: 116)
                         .font(.system(.callout, design: .default))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+                        .scrollContentBackground(.hidden)
+                        .airWorkspaceWell()
                 }
 
                 if !model.hasAPIKey {
@@ -317,7 +322,6 @@ private struct AIPanelView: View {
             }
             .padding(14)
         }
-        .airGlassBar(fallback: .regularMaterial)
     }
 
     private var responseColumn: some View {
@@ -364,8 +368,7 @@ private struct AIPanelView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
                 }
-                .background(.background, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.12)))
+                .airWorkspaceCard(cornerRadius: 10)
             }
         }
         .padding(12)
@@ -390,6 +393,7 @@ private struct AIProviderSettingsSheet: View {
                 Stepper(L10n.t("超时时间：\(Int(model.provider.timeoutSeconds)) 秒", "Timeout: \(Int(model.provider.timeoutSeconds))s"), value: $model.provider.timeoutSeconds, in: 10...180, step: 5)
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
             HStack {
                 if !model.provider.isValidHTTPS {
@@ -407,5 +411,6 @@ private struct AIProviderSettingsSheet: View {
         }
         .padding(16)
         .frame(width: 480)
+        .airWorkspace()
     }
 }

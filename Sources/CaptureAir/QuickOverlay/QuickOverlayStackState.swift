@@ -16,13 +16,14 @@ final class QuickOverlayItem: Identifiable {
     let dragFile: QuickOverlayDragFile
     let subtitle: String
     let kitContext: QuickOverlayKitContext?
+    let pendingReceipt: CaptureDeliveryReceipt?
     var isPinnedOpen = false
     let onEdit: () -> Void
     let onPin: () -> Void
-    let onStash: () -> Void
+    let onStash: () -> Bool
     let onOCR: () -> Void
     let onEvidence: () -> Void
-    let onCopy: () -> Void
+    let onCopy: () -> Bool
     let onSave: () -> Void
 
     init(
@@ -30,18 +31,20 @@ final class QuickOverlayItem: Identifiable {
         dragFile: QuickOverlayDragFile,
         subtitle: String,
         kitContext: QuickOverlayKitContext?,
+        pendingReceipt: CaptureDeliveryReceipt? = nil,
         onEdit: @escaping () -> Void,
         onPin: @escaping () -> Void,
-        onStash: @escaping () -> Void,
+        onStash: @escaping () -> Bool,
         onOCR: @escaping () -> Void,
         onEvidence: @escaping () -> Void = {},
-        onCopy: @escaping () -> Void = {},
+        onCopy: @escaping () -> Bool,
         onSave: @escaping () -> Void = {}
     ) {
         self.image = image
         self.dragFile = dragFile
         self.subtitle = subtitle
         self.kitContext = kitContext
+        self.pendingReceipt = pendingReceipt
         self.onEdit = onEdit
         self.onPin = onPin
         self.onStash = onStash

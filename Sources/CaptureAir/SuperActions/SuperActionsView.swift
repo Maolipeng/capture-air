@@ -12,11 +12,14 @@ struct SuperActionsView: View {
     var body: some View {
         HSplitView {
             sidebar
+                .airWorkspaceRail()
+                .padding(8)
                 .frame(minWidth: 230, idealWidth: 260, maxWidth: 320)
 
             detailPane
                 .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
         }
+        .airWorkspace()
         .onAppear {
             if vm.availableShortcuts.isEmpty {
                 vm.refreshShortcuts()
@@ -66,6 +69,7 @@ struct SuperActionsView: View {
                     .disabled(vm.workflows.count <= 1)
                 }
             }
+            .scrollContentBackground(.hidden)
             Divider()
             HStack(spacing: 6) {
                 Button(L10n.t("新建", "New")) { vm.createNewWorkflow() }

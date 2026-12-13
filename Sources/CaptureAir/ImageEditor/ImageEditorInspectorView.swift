@@ -3,6 +3,11 @@ import SwiftUI
 
 struct ImageEditorInspectorView: View {
     @Bindable var model: ImageEditorModel
+    var preferences: AppPreferences?
+    let focusRequest: Int
+    let onClose: () -> Void
+    @FocusState private var firstControlFocused: Bool
+    @State private var editingSlider: PartialKeyPath<ImageDocument.State>?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -15,6 +20,12 @@ struct ImageEditorInspectorView: View {
                     ))
                     .toggleStyle(.switch)
                     .controlSize(.small)
+                    .focusable()
+                    .focused($firstControlFocused)
+                    .onKeyPress(keys: [.space, .return]) { _ in
+                        model.document.mutate { $0.beautify.enabled.toggle() }
+                        return .handled
+                    }
 
                     if model.document.state.beautify.enabled {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 4), spacing: 7) {
@@ -45,28 +56,19 @@ struct ImageEditorInspectorView: View {
                         sliderRow(
                             label: L10n.t("留白", "Padding"),
                             valueText: "\(Int(model.document.state.beautify.padding)) pt",
-                            value: Binding(
-                                get: { Double(model.document.state.beautify.padding) },
-                                set: { v in model.document.mutate { $0.beautify.padding = CGFloat(v) } }
-                            ),
+                            property: \.beautify.padding,
                             range: 16...120
                         )
                         sliderRow(
                             label: L10n.t("圆角", "Corner Radius"),
                             valueText: "\(Int(model.document.state.beautify.cornerRadius)) pt",
-                            value: Binding(
-                                get: { Double(model.document.state.beautify.cornerRadius) },
-                                set: { v in model.document.mutate { $0.beautify.cornerRadius = CGFloat(v) } }
-                            ),
+                            property: \.beautify.cornerRadius,
                             range: 0...32
                         )
                         sliderRow(
                             label: L10n.t("阴影", "Shadow"),
                             valueText: "\(Int(model.document.state.beautify.shadowRadius)) pt",
-                            value: Binding(
-                                get: { Double(model.document.state.beautify.shadowRadius) },
-                                set: { v in model.document.mutate { $0.beautify.shadowRadius = CGFloat(v) } }
-                            ),
+                            property: \.beautify.shadowRadius,
                             range: 0...48
                         )
                     }
@@ -99,20 +101,14 @@ struct ImageEditorInspectorView: View {
                         sliderRow(
                             label: L10n.t("不透明度", "Opacity"),
                             valueText: "\(Int(model.document.state.watermark.opacity * 100))%",
-                            value: Binding(
-                                get: { Double(model.document.state.watermark.opacity) },
-                                set: { v in model.document.mutate { $0.watermark.opacity = CGFloat(v) } }
-                            ),
+                            property: \.watermark.opacity,
                             range: 0.10...0.90
                         )
 
                         sliderRow(
                             label: L10n.t("字号大小", "Size"),
                             valueText: "\(Int(model.document.state.watermark.scale * 100))%",
-                            value: Binding(
-                                get: { Double(model.document.state.watermark.scale) },
-                                set: { v in model.document.mutate { $0.watermark.scale = CGFloat(v) } }
-                            ),
+                            property: \.watermark.scale,
                             range: 0.6...2.0
                         )
 
@@ -136,16 +132,16 @@ struct ImageEditorInspectorView: View {
                         sliderRow(
                             label: L10n.t("强度", "Intensity"),
                             valueText: "\(Int(model.document.state.retro.intensity * 100))%",
-                            value: Binding(
-                                get: { Double(model.document.state.retro.intensity) },
-                                set: { v in model.document.mutate { $0.retro.intensity = CGFloat(v) } }
-                            ),
+                            property: \.retro.intensity,
                             range: 0.2...1.0
                         )
                     }
                 }
 
                 AirInspectorSection(title: L10n.t("导出与交付", "Export & Share"), icon: "square.and.arrow.up") {
+                    if let preferences {
+                        EditorExportPresetsView(model: model, preferences: preferences)
+                    }
                     Picker(L10n.t("格式", "Format"), selection: $model.exportFormat) {
                         ForEach(ExportFormat.allCases) { Text($0.title).tag($0) }
                     }
@@ -167,9 +163,12 @@ struct ImageEditorInspectorView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
 
+                    ImageEditorExportSummary(model: model)
+
                     HStack(spacing: 8) {
                         Button(L10n.t("另存为…", "Save As…")) { model.saveAs() }
                             .frame(maxWidth: .infinity)
+                            .disabled(model.exportJob.isRunning)
                         Button(L10n.t("复制路径", "Copy Path")) { model.copyTempPath() }
                             .frame(maxWidth: .infinity)
                     }
@@ -179,6 +178,7 @@ struct ImageEditorInspectorView: View {
                         Label(L10n.t("保存并复制 Markdown", "Save & Copy Markdown"), systemImage: "doc.richtext")
                             .frame(maxWidth: .infinity)
                     }
+                    .disabled(model.exportJob.isRunning)
                 }
 
                 if let redactionStyle = model.selectedRedactionStyle {
@@ -198,9 +198,9 @@ struct ImageEditorInspectorView: View {
                                 .foregroundStyle(active ? AirTheme.activePillInk(scheme) : .secondary)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 24)
-                                .background(
-                                    active ? AirTheme.activePillFill(scheme) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .airSelectionLens(
+                                    active: active, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous),
+                                    scheme: scheme
                                 )
                             }
                             .buttonStyle(.plain)
@@ -223,17 +223,58 @@ struct ImageEditorInspectorView: View {
             }
             .padding(14)
         }
+        .onChange(of: focusRequest, initial: true) { _, request in
+            if request != 0 {
+                DispatchQueue.main.async { firstControlFocused = true }
+            }
+        }
+        .onKeyPress(.escape) { onClose(); return .handled }
+        .onDisappear {
+            if editingSlider != nil { model.document.finishContinuousEdit() }
+        }
     }
 
-    private func sliderRow(label: String, valueText: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+    private func sliderRow(label: String, valueText: String,
+                           property: WritableKeyPath<ImageDocument.State, CGFloat>, range: ClosedRange<Double>) -> some View {
+        sliderRow(label: label, valueText: valueText, value: Binding(
+            get: { Double(model.document.state[keyPath: property]) },
+            set: { value in
+                if editingSlider == property {
+                    model.document.mutateContinuously { $0[keyPath: property] = CGFloat(value) }
+                } else {
+                    model.document.mutate { $0[keyPath: property] = CGFloat(value) }
+                }
+            }
+        ), range: range) { editing in
+            if editing {
+                model.document.finishContinuousEdit()
+                editingSlider = property
+            } else if editingSlider == property {
+                model.document.finishContinuousEdit()
+                editingSlider = nil
+            }
+        }
+    }
+
+    private func sliderRow(label: String, valueText: String, value: Binding<Double>, range: ClosedRange<Double>,
+                           onEditingChanged: @escaping (Bool) -> Void = { _ in }) -> some View {
         VStack(spacing: 4) {
             HStack {
                 Text(label).font(AirType.caption).foregroundStyle(.secondary)
                 Spacer()
                 Text(valueText).font(AirType.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-            Slider(value: value, in: range)
+            Slider(value: value, in: range, onEditingChanged: onEditingChanged)
+                .accessibilityLabel(label)
+                .accessibilityValue(valueText)
                 .controlSize(.small)
+                .focusable()
+                .onKeyPress(keys: [.leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
+                    let step = (range.upperBound - range.lowerBound) / 40
+                    let next = value.wrappedValue + (key.key == .leftArrow ? -step : step)
+                    value.wrappedValue = min(range.upperBound, max(range.lowerBound, next))
+                    return .handled
+                }
         }
     }
 }

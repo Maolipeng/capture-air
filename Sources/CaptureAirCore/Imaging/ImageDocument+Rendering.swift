@@ -48,6 +48,50 @@ extension ImageDocument {
     /// Renders the final image at the requested export scale.
     @MainActor
     public func renderComposite(scale: ExportScale = .original2x, includeDecorations: Bool = true) throws -> CGImage {
+        var result = try renderLayers { layer, step, context in
+            Self.draw(layer: layer, stepIndex: step, in: context, sourceImage: sourceImage)
+        }
+        let colorSpace = Self.compatibleColorSpace(for: sourceImage)
+        if state.quarterTurns != 0 {
+            result = try Self.rotate(result, quarterTurns: state.quarterTurns, colorSpace: colorSpace)
+        }
+
+        if includeDecorations && state.retro.enabled {
+            result = Self.applyRetro(result, intensity: state.retro.intensity) ?? result
+        }
+
+        if includeDecorations && state.watermark.enabled && !state.watermark.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            result = try Self.applyWatermark(result, style: state.watermark, colorSpace: colorSpace)
+        }
+
+        if includeDecorations && state.beautify.enabled {
+            result = try Self.applyBeautify(result, style: state.beautify, scale: sourceScale, colorSpace: colorSpace)
+        }
+
+        return try scaledForExport(result, scale: scale)
+    }
+
+    /// Only these documents can bypass AppKit and the decoration pass entirely.
+    package var supportsPixelEffectPreview: Bool {
+        state.quarterTurns == 0 && !state.retro.enabled && !state.watermark.enabled
+            && !state.beautify.enabled && !state.layers.isEmpty && state.layers.allSatisfy {
+                switch $0.shape {
+                case .blur, .mosaic: true
+                default: false
+                }
+            }
+    }
+
+    package func renderPixelEffectPreview() throws -> CGImage {
+        guard supportsPixelEffectPreview else { throw CaptureError.unableToRender }
+        try Task.checkCancellation()
+        return try renderLayers { layer, _, context in
+            try Task.checkCancellation()
+            Self.drawPixelEffect(layer, in: context, sourceImage: sourceImage, previewScale: nil)
+        }
+    }
+
+    private func renderLayers(_ drawLayer: (AnnotationLayer, Int, CGContext) throws -> Void) throws -> CGImage {
         let pixelCrop = state.cropRect.integral.intersection(fullBounds)
         guard pixelCrop.width >= 1, pixelCrop.height >= 1,
               let cropped = sourceImage.cropping(to: pixelCrop) else {
@@ -88,35 +132,19 @@ extension ImageDocument {
             if case .stepNumber = layer.shape {
                 stepCounter += 1
             }
-            Self.draw(layer: layer, stepIndex: stepCounter, in: context, sourceImage: sourceImage)
+            try drawLayer(layer, stepCounter, context)
         }
         context.restoreGState()
 
-        guard var result = context.makeImage() else { throw CaptureError.unableToRender }
-
-        if state.quarterTurns != 0 {
-            result = try Self.rotate(result, quarterTurns: state.quarterTurns, colorSpace: colorSpace)
-        }
-
-        if includeDecorations && state.retro.enabled {
-            result = Self.applyRetro(result, intensity: state.retro.intensity) ?? result
-        }
-
-        if includeDecorations && state.watermark.enabled && !state.watermark.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            result = try Self.applyWatermark(result, style: state.watermark, colorSpace: colorSpace)
-        }
-
-        if includeDecorations && state.beautify.enabled {
-            result = try Self.applyBeautify(result, style: state.beautify, scale: sourceScale, colorSpace: colorSpace)
-        }
-
-        if scale == .standard1x && sourceScale > 1.05 {
-            let targetW = max(1, Int((CGFloat(result.width) / sourceScale).rounded()))
-            let targetH = max(1, Int((CGFloat(result.height) / sourceScale).rounded()))
-            result = try Self.resize(result, width: targetW, height: targetH, colorSpace: colorSpace)
-        }
-
+        guard let result = context.makeImage() else { throw CaptureError.unableToRender }
         return result
+    }
+
+    package func scaledForExport(_ image: CGImage, scale: ExportScale) throws -> CGImage {
+        guard scale == .standard1x, sourceScale > 1.05 else { return image }
+        let width = max(1, Int((CGFloat(image.width) / sourceScale).rounded()))
+        let height = max(1, Int((CGFloat(image.height) / sourceScale).rounded()))
+        return try Self.resize(image, width: width, height: height, colorSpace: Self.compatibleColorSpace(for: sourceImage))
     }
 
     /// Samples a single pixel from sourceImage at source-pixel coordinates (top-left origin).
@@ -145,7 +173,8 @@ extension ImageDocument {
     }
 
     @MainActor
-    package static func draw(layer: AnnotationLayer, stepIndex: Int, in context: CGContext, sourceImage: CGImage?) {
+    package static func draw(layer: AnnotationLayer, stepIndex: Int, in context: CGContext,
+                             sourceImage: CGImage?, previewScale: CGFloat? = nil) {
         context.saveGState()
         defer { context.restoreGState() }
         context.setStrokeColor(layer.color.cgColor)
@@ -281,19 +310,8 @@ extension ImageDocument {
             context.setFillColor(layer.color.cgColor)
             context.fill(rect)
 
-        case .blur(let rect, let radius):
-            guard let sourceImage, let blurred = makeBlurredPixels(from: sourceImage, rect: rect, radius: radius) else { return }
-            context.interpolationQuality = .high
-            context.translateBy(x: rect.minX, y: rect.maxY)
-            context.scaleBy(x: 1, y: -1)
-            context.draw(blurred, in: CGRect(origin: .zero, size: rect.size))
-
-        case .mosaic(let rect, let blockSize):
-            guard let sourceImage, let pixels = makeMosaicPixels(from: sourceImage, rect: rect, blockSize: blockSize) else { return }
-            context.interpolationQuality = .none
-            context.translateBy(x: rect.minX, y: rect.maxY)
-            context.scaleBy(x: 1, y: -1)
-            context.draw(pixels, in: CGRect(origin: .zero, size: rect.size))
+        case .blur, .mosaic:
+            drawPixelEffect(layer, in: context, sourceImage: sourceImage, previewScale: previewScale)
 
         case .text(let content, let origin, let fontSize):
             NSGraphicsContext.saveGraphicsState()
@@ -337,25 +355,95 @@ extension ImageDocument {
         }
     }
 
+    private static func drawPixelEffect(_ layer: AnnotationLayer, in context: CGContext,
+                                        sourceImage: CGImage?, previewScale: CGFloat?) {
+        let rect: CGRect
+        let pixels: CGImage?
+        let quality: CGInterpolationQuality
+        switch layer.shape {
+        case .blur(let area, let radius):
+            rect = area
+            pixels = sourceImage.flatMap { blurredPixels(from: $0, rect: area, radius: radius, previewScale: previewScale) }
+            quality = .high
+        case .mosaic(let area, let blockSize):
+            rect = area
+            pixels = sourceImage.flatMap { makeMosaicPixels(from: $0, rect: area, blockSize: blockSize) }
+            quality = .none
+        default: return
+        }
+
+        context.saveGState()
+        defer { context.restoreGState() }
+        guard let pixels else {
+            // A failed redaction must stay opaque, including in exports and analysis.
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.fill(rect.integral)
+            return
+        }
+        context.interpolationQuality = quality
+        context.translateBy(x: rect.minX, y: rect.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(pixels, in: CGRect(origin: .zero, size: rect.size))
+    }
+
     private final class PixelEffectCache: @unchecked Sendable {
         static let shared = PixelEffectCache()
-        private let cache: NSCache<NSString, CGImage> = {
-            let c = NSCache<NSString, CGImage>()
+        private final class Entry {
+            weak var source: CGImage?
+            let result: CGImage
+
+            init(source: CGImage, result: CGImage) {
+                self.source = source
+                self.result = result
+            }
+        }
+
+        private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
+        private init() {
+            pressure.setEventHandler { [weak self] in
+                self?.removeAll()
+                ImageDocument.sharedCIContext.clearCaches()
+            }
+            pressure.activate()
+        }
+
+        private let cache: NSCache<NSString, Entry> = {
+            let c = NSCache<NSString, Entry>()
             c.countLimit = 48
             c.totalCostLimit = 32 * 1024 * 1024
             return c
         }()
 
-        func image(forKey key: String) -> CGImage? {
-            cache.object(forKey: key as NSString)
+        // A released drag can redraw several times while the full-size bitmap is settling.
+        // Keep just the last patch so transient positions cannot evict export-quality pixels.
+        private let liveBlur: NSCache<NSString, Entry> = {
+            let cache = NSCache<NSString, Entry>()
+            cache.countLimit = 1
+            return cache
+        }()
+
+        func preview(key: String, source: CGImage, render: () -> CGImage?) -> CGImage? {
+            if let entry = liveBlur.object(forKey: key as NSString), entry.source === source {
+                return entry.result
+            }
+            guard let result = render() else { return nil }
+            liveBlur.setObject(Entry(source: source, result: result), forKey: key as NSString)
+            return result
         }
 
-        func store(_ image: CGImage, forKey key: String) {
+        func image(forKey key: String, source: CGImage) -> CGImage? {
+            // An allocator can reuse a previous document's image address.
+            guard let entry = cache.object(forKey: key as NSString), entry.source === source else { return nil }
+            return entry.result
+        }
+
+        func store(_ image: CGImage, forKey key: String, source: CGImage) {
             let cost = max(1, image.bytesPerRow * image.height)
-            cache.setObject(image, forKey: key as NSString, cost: cost)
+            cache.setObject(Entry(source: source, result: image), forKey: key as NSString, cost: cost)
         }
 
         func removeAll() {
+            liveBlur.removeAllObjects()
             cache.removeAllObjects()
         }
     }
@@ -365,23 +453,50 @@ extension ImageDocument {
     }
 
     public static func makeBlurredPixels(from image: CGImage, rect: CGRect, radius: CGFloat) -> CGImage? {
+        blurredPixels(from: image, rect: rect, radius: radius, previewScale: nil)
+    }
+
+    private static func blurredPixels(from image: CGImage, rect: CGRect, radius: CGFloat,
+                                      previewScale: CGFloat?) -> CGImage? {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let clamped = rect.integral.intersection(bounds)
         guard clamped.width >= 2, clamped.height >= 2 else { return nil }
         let blurRadius = max(6, radius)
-        let cacheKey = "b:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Int(blurRadius.rounded()))"
-        if let cached = PixelEffectCache.shared.image(forKey: cacheKey) {
+        if let previewScale {
+            // A soft preview needs fewer samples than the final, full-resolution blur.
+            let scale = min(1, max(0.1, previewScale), 640 / max(clamped.width, clamped.height),
+                            max(0.125, 12 / blurRadius))
+            if scale < 1 {
+                let key = "\(clamped):\(blurRadius.bitPattern):\(scale.bitPattern)"
+                return PixelEffectCache.shared.preview(key: key, source: image) {
+                    guard let cropped = image.cropping(to: clamped) else { return nil }
+                    let size = CGSize(width: max(2, (clamped.width * scale).rounded()),
+                                      height: max(2, (clamped.height * scale).rounded()))
+                    // Keep the resize and blur in a single Core Image render graph.
+                    let input = CIImage(cgImage: cropped).clampedToExtent()
+                        .transformed(by: CGAffineTransform(scaleX: size.width / clamped.width,
+                                                           y: size.height / clamped.height))
+                    let output = input.applyingGaussianBlur(sigma: blurRadius * scale)
+                    return sharedCIContext.createCGImage(output, from: CGRect(origin: .zero, size: size))
+                }
+            }
+        }
+        let cacheKey = "b:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(blurRadius.bitPattern)"
+        if let cached = PixelEffectCache.shared.image(forKey: cacheKey, source: image) {
             return cached
         }
-        guard let cropped = image.cropping(to: clamped) else { return nil }
-        let ci = CIImage(cgImage: cropped)
+        guard let cropped = image.cropping(to: clamped), let rendered = gaussianBlur(cropped, radius: blurRadius) else { return nil }
+        PixelEffectCache.shared.store(rendered, forKey: cacheKey, source: image)
+        return rendered
+    }
+
+    private static func gaussianBlur(_ image: CGImage, radius: CGFloat) -> CGImage? {
+        let ci = CIImage(cgImage: image)
         guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
         filter.setValue(ci.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(blurRadius, forKey: kCIInputRadiusKey)
-        guard let output = filter.outputImage?.cropped(to: ci.extent),
-              let rendered = sharedCIContext.createCGImage(output, from: ci.extent) else { return nil }
-        PixelEffectCache.shared.store(rendered, forKey: cacheKey)
-        return rendered
+        filter.setValue(radius, forKey: kCIInputRadiusKey)
+        guard let output = filter.outputImage?.cropped(to: ci.extent) else { return nil }
+        return sharedCIContext.createCGImage(output, from: ci.extent)
     }
 
     public static func makeMosaicPixels(from image: CGImage, rect: CGRect, blockSize: CGFloat) -> CGImage? {
@@ -389,8 +504,8 @@ extension ImageDocument {
         let clamped = rect.integral.intersection(bounds)
         guard clamped.width >= 1, clamped.height >= 1 else { return nil }
         let step = max(6, blockSize)
-        let cacheKey = "m:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(Int(step.rounded()))"
-        if let cached = PixelEffectCache.shared.image(forKey: cacheKey) {
+        let cacheKey = "m:\(ObjectIdentifier(image).hashValue):\(Int(clamped.minX)),\(Int(clamped.minY)),\(Int(clamped.width)),\(Int(clamped.height)):\(step.bitPattern)"
+        if let cached = PixelEffectCache.shared.image(forKey: cacheKey, source: image) {
             return cached
         }
         guard let cropped = image.cropping(to: clamped) else { return nil }
@@ -401,7 +516,7 @@ extension ImageDocument {
         ctx.interpolationQuality = .medium
         ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: w, height: h))
         guard let rendered = ctx.makeImage() else { return nil }
-        PixelEffectCache.shared.store(rendered, forKey: cacheKey)
+        PixelEffectCache.shared.store(rendered, forKey: cacheKey, source: image)
         return rendered
     }
 

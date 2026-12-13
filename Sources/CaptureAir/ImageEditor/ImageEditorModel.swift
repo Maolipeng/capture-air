@@ -4,6 +4,15 @@ import EvidenceCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Serialize large bitmap allocations across editors, including superseded drags.
+private actor PixelPreviewRenderer {
+    static let shared = PixelPreviewRenderer()
+
+    func render(_ snapshot: ImageDocument) -> CGImage? {
+        try? snapshot.renderPixelEffectPreview()
+    }
+}
+
 @MainActor
 @Observable
 final class ImageEditorModel {
@@ -22,13 +31,18 @@ final class ImageEditorModel {
     var exportFormat: ExportFormat
     var exportScale: ExportScale
     var jpegQuality: Double = 0.88
+    private(set) var activeExportPresetID: String?
+    private var presetFilenameTemplate: String?
     var zoomMode: PreviewZoomMode = .fitWindow
     var zoom: Double = 1.0
     var showInspector = true
     var showOriginalPreview = false
-    var selectedLayerID: UUID?
+    var selectedLayerIDs: [UUID] = []
+    var copiedStyle: (color: AnnotationColor, width: CGFloat)?
     var pendingSuggestions: [RedactionSuggestion] = []
     var statusMessage: String?
+    let exportJob = ExportJob()
+    private(set) var lastSavedURL: URL?
     var isAnalyzing = false
     @ObservationIgnored var cropDraft: CGRect?
     private(set) var cropPreview: CGImage?
@@ -56,7 +70,12 @@ final class ImageEditorModel {
 
     private let onCopyImage: (CGImage) throws -> Void
     let onPinImage: (CGImage, CGFloat) -> Void
-    let onQuickSave: (CGImage, ExportFormat, String?) -> URL?
+    private let onQuickSave: (CGImage, ExportFormat, CGFloat, String) -> URL?
+    private let exportFilenameTemplate: () -> String
+    private let quickSaveDirectory: () -> URL?
+    private let defaultExportScale: ExportScale
+    private let defaultExportFormat: ExportFormat
+    private let exportNameDate = Date()
     let onRecognize: (CGImage) -> Void
     let onSendToAI: (CGImage) -> Void
     let onOpenSuperActions: (ImageDocument) -> Void
@@ -65,7 +84,7 @@ final class ImageEditorModel {
     let resolveToolColor: (AnnotationTool) -> AnnotationColor
     let onToolColorChanged: (AnnotationTool, AnnotationColor) -> Void
     let onArchiveEvidence: (CGImage, EvidenceSourceKind, String?, Date?) -> Void
-    private let onDidExportImage: (CGImage, ExportAction) -> Void
+    private let onDidExportImage: (CGImage, ExportAction, ImageDocument) -> Void
 
     init(
         document: ImageDocument,
@@ -73,7 +92,7 @@ final class ImageEditorModel {
         defaultFormat: ExportFormat,
         onCopyImage: @escaping (CGImage) throws -> Void,
         onPinImage: @escaping (CGImage, CGFloat) -> Void,
-        onQuickSave: @escaping (CGImage, ExportFormat, String?) -> URL?,
+        onQuickSave: @escaping (CGImage, ExportFormat, CGFloat, String) -> URL?,
         onRecognize: @escaping (CGImage) -> Void,
         onSendToAI: @escaping (CGImage) -> Void,
         onOpenSuperActions: @escaping (ImageDocument) -> Void,
@@ -82,14 +101,20 @@ final class ImageEditorModel {
         resolveToolColor: @escaping (AnnotationTool) -> AnnotationColor = { $0.defaultColor },
         onToolColorChanged: @escaping (AnnotationTool, AnnotationColor) -> Void = { _, _ in },
         onArchiveEvidence: @escaping (CGImage, EvidenceSourceKind, String?, Date?) -> Void = { _, _, _, _ in },
-        onDidExportImage: @escaping (CGImage, ExportAction) -> Void
+        exportFilenameTemplate: @escaping () -> String = { L10n.t("拾屏 {date} {time} {app}", "CaptureAir {date} {time} {app}") },
+        quickSaveDirectory: @escaping () -> URL? = { nil },
+        onDidExportImage: @escaping (CGImage, ExportAction, ImageDocument) -> Void
     ) {
         self.document = document
         self.exportScale = defaultScale
         self.exportFormat = defaultFormat
+        self.defaultExportScale = defaultScale
+        self.defaultExportFormat = defaultFormat
         self.onCopyImage = onCopyImage
         self.onPinImage = onPinImage
         self.onQuickSave = onQuickSave
+        self.exportFilenameTemplate = exportFilenameTemplate
+        self.quickSaveDirectory = quickSaveDirectory
         self.onRecognize = onRecognize
         self.onSendToAI = onSendToAI
         self.onOpenSuperActions = onOpenSuperActions
@@ -119,6 +144,7 @@ final class ImageEditorModel {
     }
 
     func selectTool(_ nextTool: AnnotationTool) {
+        if nextTool != .move, selectedLayerIDs.count > 1 { selectedLayerIDs = [] }
         tool = nextTool
         if nextTool.supportsColor {
             color = resolveToolColor(nextTool)
@@ -130,22 +156,16 @@ final class ImageEditorModel {
         if tool.supportsColor {
             onToolColorChanged(tool, nextColor)
         }
-        // If an annotation is currently selected in Move mode, immediately re-color it live.
-        if let selID = selectedLayerID,
-           var layer = document.state.layers.first(where: { $0.id == selID }) {
-            layer.color = nextColor
-            document.updateLayer(layer)
+        if selectedLayerID != nil {
+            editSelection { $0.color = nextColor }
             statusMessage = L10n.t("已更新所选标注颜色为「\(nextColor.title)」", "Updated selected annotation color to \(nextColor.title)")
         }
     }
 
     func selectStroke(_ nextStroke: StrokePreset) {
         stroke = nextStroke
-        if let selID = selectedLayerID,
-           var layer = document.state.layers.first(where: { $0.id == selID }) {
-            layer.strokeWidth = nextStroke.points * document.sourceScale
-            document.updateLayer(layer)
-        }
+        let width = nextStroke.points * document.sourceScale
+        editSelection { $0.strokeWidth = width }
     }
 
     var hasEditsToCompare: Bool {
@@ -161,6 +181,38 @@ final class ImageEditorModel {
     @ObservationIgnored private var cachedOriginalCrop: CGRect = .null
     @ObservationIgnored private var cachedOriginalSource: CGImage?
     @ObservationIgnored private var cachedOriginalImage: CGImage?
+
+    @ObservationIgnored private var pendingPreview: Task<CGImage?, Never>?
+
+    func preparePixelPreview() -> Task<CGImage?, Never> {
+        cancelPixelPreview()
+        let snapshot = document
+        cachedPreviewImage = nil
+        let task = Task { [weak self] () -> CGImage? in
+            let image = await PixelPreviewRenderer.shared.render(snapshot)
+            guard let self, !Task.isCancelled else { return nil }
+            self.pendingPreview = nil
+            guard self.document.id == snapshot.id, self.document.version == snapshot.version,
+                  self.document.sourceImage === snapshot.sourceImage else { return nil }
+            self.cachedPreviewVersion = snapshot.version
+            self.cachedPreviewImage = image
+            return image
+        }
+        pendingPreview = task
+        return task
+    }
+
+    func cancelPixelPreview() {
+        pendingPreview?.cancel()
+        pendingPreview = nil
+    }
+
+    func previewForEstimate() async throws -> CGImage {
+        if let pendingPreview { _ = await pendingPreview.value }
+        try Task.checkCancellation()
+        guard let image = renderPreviewImage() else { throw CaptureError.unableToRender }
+        return image
+    }
 
     func renderPreviewImage() -> CGImage? {
         if cachedPreviewVersion == document.version, let cachedPreviewImage {
@@ -301,14 +353,16 @@ final class ImageEditorModel {
     }
 
     func copyOutput() {
-        guard let image = try? document.renderComposite(scale: exportScale) else {
+        guard !exportJob.isRunning else { return }
+        let snapshot = document
+        guard let image = try? snapshot.renderComposite(scale: exportScale) else {
             statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
         do {
             try onCopyImage(image)
             statusMessage = L10n.t("已复制到剪贴板（\(image.width) × \(image.height) px）。", "Copied to clipboard (\(image.width) × \(image.height) px).")
-            onDidExportImage(image, .copy)
+            onDidExportImage(image, .copy, snapshot)
         } catch {
             statusMessage = L10n.t("复制失败：\(error.localizedDescription)", "Copy failed: \(error.localizedDescription)")
         }
@@ -324,46 +378,98 @@ final class ImageEditorModel {
     }
 
     func quickSave() {
-        guard let image = try? document.renderComposite(scale: exportScale) else {
+        guard !exportJob.isRunning else { return }
+        if let folder = quickSaveDirectory() {
+            runImageExport(snapshot: document, scale: exportScale, format: exportFormat, quality: jpegQuality,
+                           destination: .folder(folder, basename: suggestedExportBaseName))
+            return
+        }
+        let snapshot = document
+        guard let image = try? snapshot.renderComposite(scale: exportScale) else {
             statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
             return
         }
-        if let url = onQuickSave(image, exportFormat, document.sourceAppName) {
+        if let url = onQuickSave(image, exportFormat, jpegQuality, suggestedExportBaseName) {
+            lastSavedURL = url
             statusMessage = L10n.t("已保存到 \(url.lastPathComponent)", "Saved to \(url.lastPathComponent)")
-            onDidExportImage(image, .save(url))
+            onDidExportImage(image, .save(url), snapshot)
         } else {
             statusMessage = L10n.t("无法写入预设目录，请改用另存为。", "Couldn't write to the default folder. Use Save As instead.")
         }
     }
 
+    var currentFilenameTemplate: String { presetFilenameTemplate ?? exportFilenameTemplate() }
+
+    var suggestedExportBaseName: String {
+        ImageDocument.formatFilename(template: currentFilenameTemplate, date: exportNameDate, appName: document.sourceAppName)
+    }
+
+    func applyExportPreset(_ preset: EditorExportPreset?) {
+        activeExportPresetID = preset?.id
+        presetFilenameTemplate = preset?.filenameTemplate
+        exportFormat = preset?.format ?? defaultExportFormat
+        exportScale = preset?.scale ?? defaultExportScale
+        jpegQuality = preset?.quality ?? 0.88
+    }
+
     func saveAs() {
-        guard let image = try? document.renderComposite(scale: exportScale) else {
-            statusMessage = L10n.t("无法渲染输出图片。", "Unable to render output image.")
-            return
-        }
+        guard !exportJob.isRunning else { return }
+        let snapshot = document
         let panel = NSSavePanel()
         panel.title = L10n.t("导出图片", "Export Image")
         let defaultFormat = exportFormat
         let quality = jpegQuality
+        let scale = exportScale
         panel.allowedContentTypes = [defaultFormat.contentType]
             + ExportFormat.allCases.filter { $0 != defaultFormat }.map(\.contentType)
         panel.isExtensionHidden = false
-        panel.nameFieldStringValue = ImageDocument.formatFilename(
-            template: L10n.t("拾屏 {date} {time} {app}", "CaptureAir {date} {time} {app}"),
-            appName: document.sourceAppName
-        ) + "." + defaultFormat.fileExtension
+        panel.nameFieldStringValue = suggestedExportBaseName + "." + defaultFormat.fileExtension
         panel.canCreateDirectories = true
         AirTheme.presentDialog(panel) { [weak self] result in
-            guard let self, result == .OK, let url = panel.url else { return }
-            do {
-                let format = ExportFormat(fileExtension: url.pathExtension) ?? defaultFormat
-                let data = try ImageDocument.encode(image, format: format, jpegQuality: quality)
-                try data.write(to: url, options: .atomic)
-                self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
-                self.onDidExportImage(image, .save(url))
-            } catch {
-                self.statusMessage = L10n.t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
+            guard let self, result == .OK, let url = panel.url, !self.exportJob.isRunning else { return }
+            let format = ExportFormat(fileExtension: url.pathExtension) ?? defaultFormat
+            self.runImageExport(snapshot: snapshot, scale: scale, format: format, quality: quality, destination: .file(url))
+        }
+    }
+
+    private enum ImageExportDestination: Sendable {
+        case file(URL)
+        case folder(URL, basename: String)
+    }
+
+    private func runImageExport(snapshot: ImageDocument, scale: ExportScale, format: ExportFormat,
+                                quality: Double, destination: ImageExportDestination) {
+        statusMessage = nil
+        let name = switch destination {
+        case .file(let url): url.lastPathComponent
+        case .folder(_, let basename): basename + "." + format.fileExtension
+        }
+        exportJob.start(L10n.t("导出图片", "Export Image"),
+                        target: .init(name: name, type: format.contentType)) { [weak self] replacement, report in
+            guard let self else { throw CancellationError() }
+            let destination = replacement.map(ImageExportDestination.file) ?? destination
+            let source = self.document.version == snapshot.version
+                ? self.renderPreviewImage() : try snapshot.renderComposite()
+            guard let source else { throw CaptureError.unableToRender }
+            let (image, url) = try await ExportJob.work {
+                report(.processing(fraction: nil))
+                try Task.checkCancellation()
+                let image = try snapshot.scaledForExport(source, scale: scale)
+                try Task.checkCancellation()
+                let bytes = try ImageDocument.encode(image, format: format, jpegQuality: quality)
+                report(.finalizing)
+                switch destination {
+                case .file(let url):
+                    try MediaExportFile.write(bytes, to: url)
+                    return (image, url)
+                case .folder(let folder, let basename):
+                    let url = try ScreenshotOutput.save(bytes, in: folder, baseName: basename, extension: format.fileExtension)
+                    return (image, url)
+                }
             }
+            self.lastSavedURL = url
+            self.statusMessage = L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)")
+            self.onDidExportImage(image, .save(url), snapshot)
         }
     }
 
@@ -383,13 +489,16 @@ final class ImageEditorModel {
     }
 
     func copyMarkdownReference() {
-        guard let image = try? document.renderComposite(scale: exportScale),
-              let url = onQuickSave(image, .png, document.sourceAppName) else { return }
+        guard !exportJob.isRunning else { return }
+        let snapshot = document
+        guard let image = try? snapshot.renderComposite(scale: exportScale),
+              let url = onQuickSave(image, .png, jpegQuality, suggestedExportBaseName) else { return }
+        lastSavedURL = url
         let md = "![\(url.deletingPathExtension().lastPathComponent)](\(url.path))"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(md, forType: .string)
         statusMessage = L10n.t("已保存并复制 Markdown 引用。", "Saved and copied Markdown link.")
-        onDidExportImage(image, .markdownReference)
+        onDidExportImage(image, .markdownReference, snapshot)
     }
 
     func pinCurrent() {
@@ -542,22 +651,16 @@ final class ImageEditorModel {
     }
 
     var selectedRedactionStyle: AnnotationLayer.RedactionStyle? {
-        guard let selID = selectedLayerID,
+        guard selectedLayerIDs.count == 1, let selID = selectedLayerID,
               let layer = document.state.layers.first(where: { $0.id == selID }) else { return nil }
         return layer.redactionStyle
     }
 
     func switchSelectedRedactionStyle(_ style: AnnotationLayer.RedactionStyle) {
-        guard let selID = selectedLayerID,
+        guard selectedLayerIDs.count == 1, let selID = selectedLayerID,
               let layer = document.state.layers.first(where: { $0.id == selID }) else { return }
         let updated = layer.withRedactionStyle(style, sourceScale: document.sourceScale)
         document.updateLayer(updated)
         statusMessage = L10n.t("已切换所选脱敏为「\(style.title)」", "Switched redaction style to \(style.title)")
-    }
-
-    func deleteSelectedLayer() {
-        guard let id = selectedLayerID else { return }
-        document.removeLayer(id: id)
-        selectedLayerID = nil
     }
 }

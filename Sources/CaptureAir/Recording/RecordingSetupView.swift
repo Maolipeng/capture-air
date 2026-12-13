@@ -17,14 +17,8 @@ struct RecordingSetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill((options.format == .gif ? AirTheme.glacialBlue : Color.red).opacity(0.14))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: options.format == .gif ? "photo.stack" : "record.circle.fill")
-                        .foregroundStyle(options.format == .gif ? AirTheme.glacialBlue : .red)
-                        .font(.system(size: 20, weight: .semibold))
-                }
+                AirWorkspaceIcon(symbol: options.format == .gif ? "photo.stack" : "record.circle.fill",
+                                 size: 40, color: options.format == .gif ? AirTheme.glacialBlue : .red)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(options.format == .gif
                          ? L10n.t("准备录制 GIF 动图", "GIF Recording Setup")
@@ -147,11 +141,12 @@ struct RecordingSetupView: View {
                 Button(L10n.t("取消", "Cancel"), action: onCancel)
                 Button(L10n.t("开始录制", "Start Recording")) { onStart(options) }
                     .buttonStyle(.borderedProminent)
-                    .tint(options.format == .gif ? AirTheme.glacialBlue : .red)
+                    .tint(options.format == .gif ? AirTheme.controlTint : .red)
             }
         }
         .padding(18)
         .frame(width: 470)
+        .airWorkspace()
         .onAppear {
             microphones = AudioInputDevice.availableMicrophones()
             micAuthStatus = AVCaptureDevice.authorizationStatus(for: .audio)
