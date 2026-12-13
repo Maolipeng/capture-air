@@ -11,12 +11,14 @@
 
 **需要 macOS 14 Sonoma 或更高版本。** M 系列 Mac 请选择 Apple Silicon 版，Intel Mac 请选择通用版。两个版本也可从[官网下载页](https://maolipeng.github.io/capture-air/#download)获取。
 
-| v0.5.0 | LZMA DMG | ZIP |
+| v0.6.0 | LZMA DMG | ZIP |
 | --- | --- | --- |
-| Apple Silicon（M 系列） | [2.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.dmg) | [2.69 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.zip) |
-| 通用版（Apple Silicon + Intel） | [4.30 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.dmg) | [5.53 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.zip) |
+| Apple Silicon（M 系列） | [2.44 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/CaptureAir-v0.6.0-arm64.dmg) | [3.24 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/CaptureAir-v0.6.0-arm64.zip) |
+| 通用版（Apple Silicon + Intel） | [5.17 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/CaptureAir-v0.6.0-universal.dmg) | [6.68 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/CaptureAir-v0.6.0-universal.zip) |
 
-打开 DMG 或解压 ZIP，再将拾屏拖到「应用程序」。[版本说明](https://github.com/Maolipeng/capture-air/releases/tag/v0.5.0) · [SHA-256 校验和](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/SHA256SUMS.txt) · [全部版本](https://github.com/Maolipeng/capture-air/releases)
+本版使用 Apple Development 证书签名，未经 Apple 公证。
+
+打开 DMG 或解压 ZIP，再将拾屏拖到「应用程序」。[版本说明](https://github.com/Maolipeng/capture-air/releases/tag/v0.6.0) · [SHA-256 校验和](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/SHA256SUMS.txt) · [全部版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -73,6 +75,7 @@
   * **macOS 14+**：全部截图、标注、编辑器、长截图、OCR、二维码、智能遮盖、资料库、MP4/GIF 录屏、系统音频、摄像头画中画、点击自动运镜、演示画板、实时镜像、AI 面板与超级动作
   * **macOS 15+**：本机离线翻译（`TranslationSession`）、ScreenCaptureKit 原生麦克风音轨
   * **macOS 15.4+**：剪贴板系统访问策略检测（`NSPasteboard.accessBehavior`）
+  * **macOS 14、15 的经典磨砂模式**同样支持拖动切换捕捉模式和按 Tab 展开更多菜单。
   * **macOS 26+**：支持的工具栏与浮窗可启用液态玻璃。可在「界面材质」切换自动、经典磨砂或液态玻璃。
 * **权限说明（全部按需申请，本地处理）**：
   * **屏幕录制**：首次截图/录屏/镜像时触发系统授权；可从菜单栏「屏幕录制权限…」快速跳转系统设置。

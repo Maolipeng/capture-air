@@ -11,12 +11,14 @@ Capture across displays, annotate with 16 non-destructive tools, stitch scrollin
 
 **macOS 14 Sonoma or later.** Choose Apple Silicon for M-series Macs or Universal for Intel Macs. Both architectures are available on the [official download page](https://maolipeng.github.io/capture-air/#download).
 
-| v0.5.0 | LZMA DMG | ZIP |
+| v0.6.0 | LZMA DMG | ZIP |
 | --- | --- | --- |
-| Apple Silicon (M-series) | [2.12 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.dmg) | [2.69 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-arm64.zip) |
-| Universal (Apple Silicon + Intel) | [4.30 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.dmg) | [5.53 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/CaptureAir-v0.5.0-universal.zip) |
+| Apple Silicon (M-series) | [2.44 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/CaptureAir-v0.6.0-arm64.dmg) | [3.24 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/CaptureAir-v0.6.0-arm64.zip) |
+| Universal (Apple Silicon + Intel) | [5.17 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/CaptureAir-v0.6.0-universal.dmg) | [6.68 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/CaptureAir-v0.6.0-universal.zip) |
 
-Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.5.0) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.5.0/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
+This release uses an Apple Development signature and has not been notarized by Apple.
+
+Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.6.0) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.6.0/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -74,6 +76,7 @@ From the image editor, run a workflow that chains built-in actions, a configured
   * **macOS 14+**: Full capture, annotations, Studio Editor, scrolling capture, Vision OCR, QR, smart redaction, SQLite library, MP4/GIF recording, system audio, webcam PiP, auto-zoom studio, whiteboard, live mirror, AI panel, and Super Actions.
   * **macOS 15+**: On-device offline translation (`TranslationSession`) and native ScreenCaptureKit microphone track.
   * **macOS 15.4+**: System clipboard access behavior detection (`NSPasteboard.accessBehavior`).
+  * **Classic Frosted** on macOS 14 and 15 supports dragging across capture modes and opening the More menu with Tab.
   * **macOS 26+**: Liquid Glass on supported surfaces. Choose **Auto**, **Classic**, or **Liquid Glass** under the app’s surface settings when available.
 * **On-Demand Permissions (100% Local-First)**:
   * **Screen Recording**: Requested on first capture/recording/mirror; quick link in menu bar.
