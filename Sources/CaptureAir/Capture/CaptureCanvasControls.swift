@@ -19,6 +19,8 @@ final class CaptureCanvasControls {
     private var sampledDockFrame: CGRect?
     private var draggingDock = false
     private var toolbar: NSView?
+    private var sampledToolbarFrame: CGRect?
+    private var draggingToolbar = false
     private var editingSelection: CGRect?
 
     init(
@@ -107,6 +109,7 @@ final class CaptureCanvasControls {
         positionModeDock()
         positionToolbar()
         updateDockAppearance()
+        updateToolbarAppearance()
     }
 
     private func configureWidths(editing: Bool) {
@@ -134,7 +137,8 @@ final class CaptureCanvasControls {
             perform: { [weak self] in self?.onToolbarAction($0) }
         ))
         let size = content.fittingSize
-        return makeControlContainer(content: content, cornerRadius: 14, size: size)
+        let radius: CGFloat = AirGlassRuntime.shared.isLiquidGlassActive ? 18 : 14
+        return makeControlContainer(content: content, cornerRadius: radius, size: size)
     }
 
     private func positionToolbar() {
@@ -161,24 +165,26 @@ final class CaptureCanvasControls {
             custom: toolbarCustomOrigin
         )
         if let frame = placement.toolbar(avoiding: modeDockFrame) {
-            toolbar.setFrameOrigin(frame.origin)
+            toolbar.setFrameOrigin(CGPoint(x: frame.origin.x.rounded(), y: frame.origin.y.rounded()))
         } else if let dock = modeDock {
             // A centrally placed dock can split a short display into two unusable strips.
             // Move it temporarily to the nearest edge without persisting that adjustment.
             let y = dock.frame.midY <= area.midY ? area.minY : area.maxY - dock.frame.height
-            dock.setFrameOrigin(CGPoint(x: dock.frame.minX, y: y))
+            dock.setFrameOrigin(CGPoint(x: dock.frame.minX.rounded(), y: y.rounded()))
             if let frame = placement.toolbar(avoiding: dock.frame) {
-                toolbar.setFrameOrigin(frame.origin)
+                toolbar.setFrameOrigin(CGPoint(x: frame.origin.x.rounded(), y: frame.origin.y.rounded()))
             } else if let frame = placement.toolbar(avoiding: nil) {
-                toolbar.setFrameOrigin(frame.origin)
+                toolbar.setFrameOrigin(CGPoint(x: frame.origin.x.rounded(), y: frame.origin.y.rounded()))
             }
         }
     }
 
     private func finishToolbarDrag() {
         guard let toolbar else { return }
+        draggingToolbar = false
         toolbarCustomOrigin = toolbar.frame.origin
         toolbarDragOrigin = nil
+        updateToolbarAppearance()
         if let view { view.window?.invalidateCursorRects(for: view) }
         settle(toolbar)
     }
@@ -196,6 +202,7 @@ final class CaptureCanvasControls {
 
     private func moveToolbar(by delta: CGSize) {
         guard let toolbar else { return }
+        draggingToolbar = true
         let current = toolbarDragOrigin ?? toolbar.frame.origin
         toolbarDragOrigin = CGPoint(x: current.x + delta.width, y: current.y + delta.height)
         toolbarCustomOrigin = toolbarDragOrigin
@@ -240,11 +247,11 @@ final class CaptureCanvasControls {
 
     private func makeControlContainer(content: NSView, cornerRadius: CGFloat, size: CGSize) -> NSView {
         if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
-            // Native AppKit NSGlassEffectView (.regular) provides optical refraction + automatic legibility frost.
+            // Native AppKit NSGlassEffectView (.regular) without extra tintColor preserves crisp optical refraction.
             let glass = NSGlassEffectView(frame: CGRect(origin: .zero, size: size))
             glass.cornerRadius = cornerRadius
             glass.style = .regular
-            glass.tintColor = AirTheme.appKitGlassTint()
+            sampledToolbarFrame = nil
             content.frame = CGRect(origin: .zero, size: size)
             content.autoresizingMask = [.width, .height]
             glass.contentView = content
@@ -289,19 +296,32 @@ final class CaptureCanvasControls {
             CGPoint(x: bounds.midX - size.width / 2, y: bounds.maxY - size.height - 28)
         }
         let rawOrigin = modeDockCustomOrigin ?? defaultOrigin
-        let clampedX = min(max(margin, rawOrigin.x), max(margin, bounds.maxX - size.width - margin))
-        let clampedY = min(max(minY, rawOrigin.y), max(minY, bounds.maxY - size.height - margin))
+        let clampedX = min(max(margin, rawOrigin.x), max(margin, bounds.maxX - size.width - margin)).rounded()
+        let clampedY = min(max(minY, rawOrigin.y), max(minY, bounds.maxY - size.height - margin)).rounded()
         modeDock.setFrameOrigin(CGPoint(x: clampedX, y: clampedY))
     }
 
     // Sample the frozen desktop, not the dimming mask or the glass itself.
     // Cache the result across canvas layout passes and defer changes during a drag.
     private func updateDockAppearance() {
-        guard !draggingDock, let dock = modeDock, let view,
-              AirGlassRuntime.shared.isLiquidGlassActive, sampledDockFrame != dock.frame,
+        updateGlassAppearance(for: modeDock, sampledFrame: &sampledDockFrame, isDragging: draggingDock, accountForDimming: false)
+    }
+
+    private func updateToolbarAppearance() {
+        updateGlassAppearance(for: toolbar, sampledFrame: &sampledToolbarFrame, isDragging: draggingToolbar, accountForDimming: true)
+    }
+
+    private func updateGlassAppearance(
+        for bar: NSView?,
+        sampledFrame: inout CGRect?,
+        isDragging: Bool,
+        accountForDimming: Bool
+    ) {
+        guard !isDragging, let bar, !bar.isHidden, let view,
+              AirGlassRuntime.shared.isLiquidGlassActive, sampledFrame != bar.frame,
               bounds.width > 0, bounds.height > 0 else { return }
         let image = view.desktopDocument.sourceImage
-        let pixels = dock.frame.applying(CGAffineTransform(
+        let pixels = bar.frame.applying(CGAffineTransform(
             scaleX: CGFloat(image.width) / bounds.width, y: CGFloat(image.height) / bounds.height
         )).integral
         guard let region = image.cropping(to: pixels),
@@ -311,9 +331,17 @@ final class CaptureCanvasControls {
               let data = context.data else { return }
         context.interpolationQuality = .high
         context.draw(region, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        sampledDockFrame = dock.frame
-        let appearance: NSAppearance.Name = data.load(as: UInt8.self) < 85 ? .darkAqua : .aqua
-        if dock.appearance?.name != appearance { dock.appearance = NSAppearance(named: appearance) }
+        sampledFrame = bar.frame
+        var luma = Double(data.load(as: UInt8.self))
+        if accountForDimming, let selection = editingSelection {
+            let inside = bar.frame.intersection(selection)
+            let area = max(1, bar.frame.width * bar.frame.height)
+            let insideRatio = (inside.width * inside.height) / area
+            // Outside the selection, the capture dim mask lowers underlying brightness by ~42%.
+            luma *= (0.58 + 0.42 * insideRatio)
+        }
+        let appearance: NSAppearance.Name = luma < 92 ? .darkAqua : .aqua
+        if bar.appearance?.name != appearance { bar.appearance = NSAppearance(named: appearance) }
     }
 
     private func moveModeDock(by delta: CGSize) {

@@ -251,14 +251,11 @@ extension AirTheme {
         neutralGlassBacking(scheme).opacity(scheme == .dark ? (increased ? 0.89 : 0.74) : (increased ? 0.94 : 0.81))
     }
 
-    /// Adaptive foreground ink for unselected text/icons on floating toolbars.
-    /// Uses native vibrancy `.primary` on Liquid Glass so macOS automatically maintains contrast over any wallpaper.
+    /// Crisp foreground ink for unselected text/icons on floating toolbars.
+    /// Avoids vibrancy wash-out on Liquid Glass by pairing solid high-contrast ink with adaptive surface appearance.
     @MainActor
     static func floatingAdaptiveInk(_ scheme: ColorScheme, emphasized: Bool = true) -> Color {
-        if AirGlassRuntime.shared.isLiquidGlassActive {
-            return emphasized ? .primary : .primary.opacity(0.92)
-        }
-        return emphasized ? floatingInk(scheme) : floatingInk(scheme).opacity(0.88)
+        emphasized ? floatingInk(scheme) : floatingInk(scheme).opacity(0.86)
     }
 
     static func glassRim(_ scheme: ColorScheme) -> LinearGradient {

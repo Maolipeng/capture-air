@@ -65,6 +65,7 @@ struct AirIconButton: View {
     var tint: Color = AirTheme.glacialBlue
     var selectionNamespace: Namespace.ID? = nil
     var foregroundInk: Color? = nil
+    var hoverTint: Color? = nil
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -111,19 +112,30 @@ struct AirIconButton: View {
     private var backgroundShape: some View {
         let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
         if !isSelected, isHovered, !isDisabled {
+            let fill: Color = if let hoverTint {
+                hoverTint.opacity(useGlass ? 0.18 : (scheme == .dark ? 0.22 : 0.13))
+            } else {
+                Color.primary.opacity(useGlass ? 0.075 : (scheme == .dark ? 0.14 : 0.08))
+            }
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Color.primary.opacity(useGlass ? 0.075 : (scheme == .dark ? 0.14 : 0.08)))
+                .fill(fill)
         }
     }
 }
 
 /// Primary action with a cool glass tint or a high-contrast solid gradient.
 struct AirPrimaryCTA: View {
+    enum Tone {
+        case primary
+        case confirm
+    }
+
     let title: String
     var icon: String? = nil
     var height: CGFloat = 32
     var compact: Bool = false
     var iconOnly = false
+    var tone: Tone = .primary
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -146,7 +158,7 @@ struct AirPrimaryCTA: View {
                         .font(.system(size: fontSize, weight: .semibold))
                 }
             }
-            .foregroundStyle(useGlass ? AirTheme.floatingInk(scheme) : AirTheme.selectedPillInk(scheme))
+            .foregroundStyle(foregroundColor(useGlass: useGlass))
             .padding(.horizontal, showsOnlyIcon ? 0 : (compact ? 13 : 15))
             .frame(width: showsOnlyIcon ? height : nil, height: height)
             .modifier(AirPrimaryCTABacking(
@@ -154,6 +166,7 @@ struct AirPrimaryCTA: View {
                 useGlass: useGlass,
                 scheme: scheme,
                 isHovered: isHovered,
+                glassTint: glassTint,
                 fillGradient: fillGradient
             ))
             .contentShape(Rectangle())
@@ -165,15 +178,46 @@ struct AirPrimaryCTA: View {
         }
     }
 
+    private func foregroundColor(useGlass: Bool) -> Color {
+        switch tone {
+        case .primary:
+            return useGlass ? AirTheme.floatingInk(scheme) : AirTheme.selectedPillInk(scheme)
+        case .confirm:
+            return useGlass ? AirTheme.confirmInk(scheme) : .white
+        }
+    }
+
+    private var glassTint: Color {
+        switch tone {
+        case .primary:
+            return AirTheme.glacialBlue.opacity(scheme == .dark ? 0.34 : 0.26)
+        case .confirm:
+            return AirTheme.confirmGreen.opacity(scheme == .dark ? 0.38 : 0.28)
+        }
+    }
+
     private var fillGradient: LinearGradient {
-        if scheme == .dark {
-            let top = isHovered ? Color(red: 0.84, green: 0.93, blue: 1.0) : Color(red: 0.78, green: 0.90, blue: 1.0)
-            let bot = isHovered ? Color(red: 0.68, green: 0.84, blue: 1.0) : Color(red: 0.62, green: 0.80, blue: 0.99)
-            return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
-        } else {
-            let top = isHovered ? Color(red: 0.04, green: 0.30, blue: 0.78) : Color(red: 0.06, green: 0.35, blue: 0.85)
-            let bot = isHovered ? Color(red: 0.03, green: 0.23, blue: 0.68) : Color(red: 0.04, green: 0.28, blue: 0.75)
-            return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
+        switch tone {
+        case .primary:
+            if scheme == .dark {
+                let top = isHovered ? Color(red: 0.84, green: 0.93, blue: 1.0) : Color(red: 0.78, green: 0.90, blue: 1.0)
+                let bot = isHovered ? Color(red: 0.68, green: 0.84, blue: 1.0) : Color(red: 0.62, green: 0.80, blue: 0.99)
+                return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
+            } else {
+                let top = isHovered ? Color(red: 0.04, green: 0.30, blue: 0.78) : Color(red: 0.06, green: 0.35, blue: 0.85)
+                let bot = isHovered ? Color(red: 0.03, green: 0.23, blue: 0.68) : Color(red: 0.04, green: 0.28, blue: 0.75)
+                return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
+            }
+        case .confirm:
+            if scheme == .dark {
+                let top = isHovered ? Color(red: 0.21, green: 0.74, blue: 0.41) : Color(red: 0.17, green: 0.68, blue: 0.36)
+                let bot = isHovered ? Color(red: 0.15, green: 0.62, blue: 0.32) : Color(red: 0.12, green: 0.56, blue: 0.28)
+                return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
+            } else {
+                let top = isHovered ? Color(red: 0.11, green: 0.60, blue: 0.30) : Color(red: 0.14, green: 0.66, blue: 0.34)
+                let bot = isHovered ? Color(red: 0.08, green: 0.50, blue: 0.23) : Color(red: 0.10, green: 0.56, blue: 0.27)
+                return LinearGradient(colors: [top, bot], startPoint: .top, endPoint: .bottom)
+            }
         }
     }
 }
@@ -183,6 +227,7 @@ private struct AirPrimaryCTABacking: ViewModifier {
     let useGlass: Bool
     let scheme: ColorScheme
     let isHovered: Bool
+    let glassTint: Color
     let fillGradient: LinearGradient
 
     func body(content: Content) -> some View {
@@ -190,7 +235,7 @@ private struct AirPrimaryCTABacking: ViewModifier {
         if useGlass, #available(macOS 26.0, *) {
             content
                 .glassEffect(
-                    .regular.tint(AirTheme.glacialBlue.opacity(scheme == .dark ? 0.34 : 0.26)).interactive(),
+                    .regular.tint(glassTint).interactive(),
                     in: shape
                 )
         } else {

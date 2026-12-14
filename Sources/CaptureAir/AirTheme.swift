@@ -23,6 +23,40 @@ enum AirTheme {
             : NSColor(srgbRed: 0.76, green: 0.35, blue: 0.0, alpha: 1.0)
     })
 
+    /// Semantic emerald green for confirm actions in editing toolbars across Light and Dark appearances.
+    static let confirmGreen = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.24, green: 0.82, blue: 0.46, alpha: 1.0)
+            : NSColor(srgbRed: 0.10, green: 0.56, blue: 0.27, alpha: 1.0)
+    })
+
+    /// High-contrast green ink for Liquid Glass confirm controls.
+    static func confirmInk(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.44, green: 0.94, blue: 0.60)
+            : Color(red: 0.05, green: 0.42, blue: 0.19)
+    }
+
+    /// Semantic red for cancel actions in editing toolbars across Light and Dark appearances.
+    static let cancelRed = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 1.0, green: 0.42, blue: 0.40, alpha: 1.0)
+            : NSColor(srgbRed: 0.80, green: 0.15, blue: 0.16, alpha: 1.0)
+    })
+
+    /// Crisp adaptive red ink for cancel icon/text buttons.
+    static func cancelInk(_ scheme: ColorScheme, emphasized: Bool = false) -> Color {
+        if scheme == .dark {
+            return emphasized
+                ? Color(red: 1.0, green: 0.52, blue: 0.50)
+                : Color(red: 1.0, green: 0.42, blue: 0.40)
+        } else {
+            return emphasized
+                ? Color(red: 0.70, green: 0.09, blue: 0.11)
+                : Color(red: 0.80, green: 0.15, blue: 0.16)
+        }
+    }
+
     static let iceAction = Color(red: 0.78, green: 0.90, blue: 1.0)
     static let iceActionHover = Color(red: 0.85, green: 0.94, blue: 1.0)
     static let iceActionInk = Color(red: 0.04, green: 0.10, blue: 0.22)

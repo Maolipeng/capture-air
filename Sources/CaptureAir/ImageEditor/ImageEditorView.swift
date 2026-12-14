@@ -88,9 +88,16 @@ struct ImageEditorView: View {
                 Image(systemName: "eye.slash.fill").foregroundStyle(.orange)
                 Text(L10n.t("检测到 \(model.pendingSuggestions.count) 处敏感信息（已选 \(model.pendingSuggestions.filter(\.selected).count) 处）", "Found \(model.pendingSuggestions.count) sensitive items (\(model.pendingSuggestions.filter(\.selected).count) selected)"))
                     .font(.callout.weight(.medium))
-                AirPrimaryCTA(title: L10n.t("一键遮盖", "Redact"), height: 26, compact: true) { model.applyPendingRedactions() }
-                Button(L10n.t("取消", "Cancel")) { model.pendingSuggestions.removeAll() }
-                    .controlSize(.small)
+                Button {
+                    model.pendingSuggestions.removeAll()
+                } label: {
+                    Label(L10n.t("取消", "Cancel"), systemImage: "xmark")
+                        .foregroundStyle(AirTheme.cancelInk(scheme))
+                }
+                .controlSize(.small)
+                AirPrimaryCTA(title: L10n.t("一键遮盖", "Redact"), icon: "checkmark", height: 26, compact: true, tone: .confirm) {
+                    model.applyPendingRedactions()
+                }
             }
             .padding(.horizontal, 6)
         }

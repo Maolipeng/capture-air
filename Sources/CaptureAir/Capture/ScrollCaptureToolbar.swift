@@ -26,6 +26,7 @@ struct ScrollCaptureToolbar: View {
     let toggleAutoScroll: () -> Void
     let togglePreview: () -> Void
     let requestAccessibility: () -> Void
+    @Environment(\.colorScheme) private var scheme
 
     private var status: String {
         state.isFinishing ? L10n.t("正在合成长图…", "Stitching long image…")
@@ -77,15 +78,18 @@ struct ScrollCaptureToolbar: View {
             }
             if state.isFinishing {
                 AirIconButton(icon: "xmark", title: L10n.t("取消拼接，保留采集段", "Cancel Stitch, Keep Segments"),
-                              isDisabled: state.isCancellingStitch, size: CGSize(width: 26, height: 28), action: cancelStitch)
+                              isDisabled: state.isCancellingStitch, size: CGSize(width: 26, height: 28),
+                              foregroundInk: AirTheme.cancelInk(scheme), hoverTint: AirTheme.cancelRed, action: cancelStitch)
             } else {
                 AirIconButton(icon: "xmark", title: L10n.t("取消长截图", "Cancel Scrolling Capture"),
-                              size: CGSize(width: 26, height: 28), action: cancel)
+                              size: CGSize(width: 26, height: 28),
+                              foregroundInk: AirTheme.cancelInk(scheme), hoverTint: AirTheme.cancelRed, action: cancel)
             }
             if !state.isFinishing {
                 AirPrimaryCTA(title: finishTitle, icon: state.canRetryStitch ? "arrow.clockwise" : "checkmark",
                               height: 28, compact: true,
-                              iconOnly: !state.finishAcceptedOnly && !state.canRetryStitch, action: finish)
+                              iconOnly: !state.finishAcceptedOnly && !state.canRetryStitch,
+                              tone: state.canRetryStitch ? .primary : .confirm, action: finish)
                     .disabled(state.progress.frames == 0)
                     .help(finishTitle)
             }

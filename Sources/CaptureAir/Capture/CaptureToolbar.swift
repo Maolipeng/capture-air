@@ -58,7 +58,7 @@ final class ToolbarState {
 }
 
 struct CaptureToolbar: View {
-    static let fullWidth: CGFloat = 696
+    static let fullWidth: CGFloat = 708
     let state: ToolbarState
     let onDragDelta: ((CGSize) -> Void)?
     let onDragEnded: () -> Void
@@ -80,7 +80,8 @@ struct CaptureToolbar: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let radius: CGFloat = AirGlassRuntime.shared.isLiquidGlassActive ? 18 : 14
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Group {
             if state.availableWidth < Self.fullWidth {
                 ScrollView(.horizontal) { rows }
@@ -277,13 +278,18 @@ struct CaptureToolbar: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(AirTheme.glacialBlue)
                     Text(state.tool.quickHint)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(AirTheme.floatingAdaptiveInk(scheme, emphasized: false))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(AirTheme.floatingInk(scheme))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 9)
                 .frame(height: 26)
-                .background(AirTheme.trayFill(scheme), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(
+                    AirGlassRuntime.shared.isLiquidGlassActive
+                        ? AirTheme.dockBacking(scheme, increased: false, control: true)
+                        : AirTheme.trayFill(scheme),
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
             }
 
             Spacer(minLength: 4)
@@ -367,17 +373,26 @@ struct CaptureToolbar: View {
             .fixedSize()
             .help(L10n.t("智能遮盖、AI、超级动作与更多导出", "Smart Redact, AI, Super Actions & More"))
 
+            separator
+
+            AirIconButton(
+                icon: "xmark",
+                title: L10n.t("取消 (Esc)", "Cancel (Esc)"),
+                size: CGSize(width: 31, height: 31),
+                iconSize: 13.5,
+                foregroundInk: AirTheme.cancelInk(scheme),
+                hoverTint: AirTheme.cancelRed
+            ) {
+                perform(.cancel)
+            }
+
             let copyTitle = state.exportScale == .standard1x
                 ? L10n.t("复制 1x 截图并完成", "Copy 1x Screenshot and Finish")
                 : L10n.t("复制截图并完成", "Copy Screenshot and Finish")
-            AirPrimaryCTA(title: copyTitle, icon: "checkmark", height: 31, iconOnly: true) {
+            AirPrimaryCTA(title: copyTitle, icon: "checkmark", height: 31, iconOnly: true, tone: .confirm) {
                 perform(.output(.copy))
             }
             .help("\(copyTitle) (Return / ⌘C)")
-
-            AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 31, height: 31), iconSize: 13.5) {
-                perform(.cancel)
-            }
         }
     }
 

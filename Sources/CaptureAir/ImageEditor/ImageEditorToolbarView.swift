@@ -38,15 +38,20 @@ struct ImageEditorToolbarView: View {
                     model.revealCropEdge(.bottom)
                 }
             }
-            Button(L10n.t("取消", "Cancel")) { model.endCrop(apply: false) }
-                .keyboardShortcut(.cancelAction)
+            Button {
+                model.endCrop(apply: false)
+            } label: {
+                Label(L10n.t("取消", "Cancel"), systemImage: "xmark")
+                    .foregroundStyle(model.isRemovingBand ? AnyShapeStyle(.primary) : AnyShapeStyle(AirTheme.cancelInk(scheme)))
+            }
+            .keyboardShortcut(.cancelAction)
             if model.isRemovingBand {
                 Button(L10n.t("删除中段", "Remove Section")) { model.endCrop(apply: true) }
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
                     .keyboardShortcut(.defaultAction)
             } else {
-                AirPrimaryCTA(title: L10n.t("应用裁剪", "Apply Crop"), icon: "checkmark", height: 28, compact: true) {
+                AirPrimaryCTA(title: L10n.t("应用裁剪", "Apply Crop"), icon: "checkmark", height: 28, compact: true, tone: .confirm) {
                     model.endCrop(apply: true)
                 }
                 .keyboardShortcut(.defaultAction)

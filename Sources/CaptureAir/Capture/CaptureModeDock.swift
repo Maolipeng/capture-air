@@ -200,7 +200,8 @@ struct CaptureModeDock: View {
 
             AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"),
                           size: CGSize(width: state.buttonHeight, height: state.buttonHeight), iconSize: state.isCompact ? 14 : 16,
-                          foregroundInk: usesGlass ? AirTheme.floatingInk(scheme) : nil) {
+                          foregroundInk: AirTheme.cancelInk(scheme),
+                          hoverTint: AirTheme.cancelRed) {
                 onAction(.cancel)
             }
             .background(usesGlass ? AirTheme.dockBacking(scheme, increased: contrast == .increased, control: true) : .clear, in: Circle())
@@ -327,20 +328,20 @@ struct CaptureModeDock: View {
         return Button {
             onAction(.tab(tab))
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5.5) {
                 Image(systemName: tab.icon)
-                    .font(.system(size: state.isCompact ? 14.5 : 16, weight: isActive ? .semibold : .medium))
-                    .frame(width: 18, height: 18)
+                    .font(.system(size: state.isCompact ? 13.5 : 14.5, weight: isActive ? .semibold : .medium))
+                    .frame(width: 17, height: 17)
                 if !state.isCompact {
                     // Reserve semibold width so CJK labels like "长图" never shift or wrap when activated.
                     ZStack {
                         Text(tab.title)
-                            .font(.system(size: state.isCompact ? 14.5 : 16, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                             .hidden()
                         Text(tab.title)
-                            .font(.system(size: state.isCompact ? 14.5 : 16, weight: isActive ? .semibold : .medium))
+                            .font(.system(size: 14, weight: isActive ? .semibold : .medium))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
