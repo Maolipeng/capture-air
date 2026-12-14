@@ -19,11 +19,13 @@ final class LongCapture {
         // The collector can hold a settled frame and a bridge candidate concurrently.
         configuration.queueDepth = 6
         configuration.showsCursor = false
-        collector = try ScrollFrameCollector(generatesPreviews: false, onProgress: onProgress)
+        collector = try ScrollFrameCollector(onProgress: onProgress)
         stream = SCStream(filter: filter, configuration: configuration, delegate: collector)
         try stream.addStreamOutput(collector, type: .screen, sampleHandlerQueue: collector.queue)
         try await stream.startCapture()
     }
+
+    func undo() { collector.undo() }
 
     func finish(allowPartial: Bool) async throws -> CGImage {
         let image = try await collector.image(allowPartial: allowPartial, progress: { _ in })

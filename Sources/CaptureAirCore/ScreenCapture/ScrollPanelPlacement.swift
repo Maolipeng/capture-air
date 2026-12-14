@@ -1,11 +1,11 @@
 import CoreGraphics
 
-struct ScrollPanelPlacement {
-    let controls: CGRect
-    let preview: CGRect?
-    let previewOnRequest: CGRect
+package struct ScrollPanelPlacement {
+    package let controls: CGRect
+    package let preview: CGRect?
+    package let previewOnRequest: CGRect
 
-    init(selection: CGRect, visibleFrame: CGRect) {
+    package init(selection: CGRect, visibleFrame: CGRect) {
         let bounds = visibleFrame.insetBy(dx: 8, dy: 8)
         let gap: CGFloat = 9
         let clipped = selection.intersection(bounds)

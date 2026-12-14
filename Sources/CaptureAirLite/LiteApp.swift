@@ -4,11 +4,12 @@ import CaptureAirCore
 import Carbon
 import os
 import ScreenCaptureKit
+import SwiftUI
 import UniformTypeIdentifiers
 
-private enum Action: Int {
+enum Action: Int {
     case area = 1, window, full, scroll, ocr, record, recordWindow, recordFull
-    case finishScroll, finishPartial, cancelScroll, stopRecord, saveImages, systemAudio, microphone, showMovies, quit
+    case finishScroll, finishPartial, cancelScroll, stopRecord, saveImages, systemAudio, microphone, showMovies, quit, toggleScrollPreview, reviewImages
 
     var title: String {
         switch self {
@@ -28,6 +29,8 @@ private enum Action: Int {
         case .systemAudio: L10n.t("录制系统声音", "Record System Audio")
         case .microphone: L10n.t("录制麦克风", "Record Microphone")
         case .showMovies: L10n.t("打开录屏文件夹", "Open Recordings Folder")
+        case .toggleScrollPreview: L10n.t("显示长图预览", "Show Long Capture Preview")
+        case .reviewImages: L10n.t("截图后打开编辑", "Review After Capture")
         case .quit: L10n.t("退出拾屏 Lite", "Quit Capture Air Lite")
         }
     }
@@ -47,6 +50,11 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var scrolling: LongCapture?
     private var scrollID: UUID?
     private var progress: ScrollProgress?
+    private var previewState: LongPreviewState?
+    private var scrollPlacement: ScrollPanelPlacement?
+    private var scrollPreviewWindow: ResultWindow?
+    private var resultWindows: [ResultWindow] = []
+    private var reviewsImages: Bool { defaults.object(forKey: "reviewImages") as? Bool ?? true }
     private var stopRecording: (() async -> Void)?
     private var busy = false
     private var requestedScreenAccess = false
@@ -108,12 +116,14 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     add(.finishPartial, to: menu)
                 }
             }
+            add(.toggleScrollPreview, to: menu, checked: scrollPreviewWindow != nil)
             add(.cancelScroll, to: menu)
         } else {
             for action in [Action.area, .window, .full, .scroll, .ocr] { add(action, to: menu) }
             menu.addItem(.separator())
             for action in [Action.record, .recordWindow, .recordFull] { add(action, to: menu) }
             menu.addItem(.separator())
+            add(.reviewImages, to: menu, checked: reviewsImages)
             add(.saveImages, to: menu, checked: defaults.bool(forKey: "saveImages"))
             if #available(macOS 15, *) {
                 add(.systemAudio, to: menu, checked: defaults.bool(forKey: "systemAudio"))
@@ -152,7 +162,12 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .finishScroll, .finishPartial, .cancelScroll:
             guard let scrolling, action == .cancelScroll || (progress?.frames ?? 0) > 0 else { return }
             busy = true
+            previewState?.isFinishing = true
             Task {
+                defer {
+                    previewState?.isFinishing = false
+                    busy = false
+                }
                 do {
                     if action == .cancelScroll {
                         await scrolling.cancel()
@@ -160,7 +175,7 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     } else {
                         let image = try await scrolling.finish(allowPartial: action == .finishPartial)
                         clearScroll()
-                        try await deliver(image)
+                        try await handleCapturedImage(image)
                     }
                 } catch ScrollFrameCollector.FinishError.tailNotCaptured {
                     let alert = NSAlert()
@@ -172,8 +187,12 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 } catch {
                     show(error.localizedDescription)
                 }
-                busy = false
             }
+        case .toggleScrollPreview:
+            if let scrollPreviewWindow { scrollPreviewWindow.close() }
+            else if let scrollPlacement { showLongPreview(at: scrollPlacement.previewOnRequest) }
+        case .reviewImages:
+            defaults.set(!reviewsImages, forKey: "reviewImages")
         case .saveImages, .systemAudio, .microphone:
             let key = action == .saveImages ? "saveImages" : action == .systemAudio ? "systemAudio" : "microphone"
             defaults.set(!defaults.bool(forKey: key), forKey: key)
@@ -220,29 +239,42 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
-    private func begin(_ action: Action, screen: NSScreen, timing: OSSignpostIntervalState) async {
+    private func begin(_ action: Action, screen: NSScreen, timing: OSSignpostIntervalState,
+                       cached: ScreenCapture.Snapshot? = nil, from panel: SelectionPanel? = nil) async {
         let snapshot: ScreenCapture.Snapshot?
         do {
             switch action {
-            case .area, .ocr, .window, .full, .recordWindow:
-                snapshot = try await ScreenCapture.snapshot(on: screen, includeWindows: action.isWindow, includeCursor: false)
+            case .area, .ocr, .full:
+                if let cached { snapshot = cached }
+                else { snapshot = try await ScreenCapture.snapshot(on: screen, includeWindows: false, includeCursor: false) }
+            case .window, .recordWindow:
+                if let cached, !cached.windows.isEmpty { snapshot = cached }
+                else { snapshot = try await ScreenCapture.snapshot(on: screen, includeWindows: true, includeCursor: false) }
             default:
                 snapshot = nil
             }
         } catch {
             signposts.endInterval("Invoke to selection", timing)
+            if let panel, panel !== selection { return }
+            closeSelection()
             busy = false
             show(error.localizedDescription)
             return
         }
+        if let panel, panel !== selection {
+            signposts.endInterval("Invoke to selection", timing)
+            return
+        }
         let wholeScreen = CGRect(origin: .zero, size: screen.frame.size)
         if action == .full || action == .recordFull {
+            closeSelection()
             signposts.endInterval("Invoke to selection", timing)
             await complete(action, screen: screen, snapshot: snapshot, area: wholeScreen, window: nil)
             return
         }
         if action.isWindow, snapshot?.windows.isEmpty == true {
             signposts.endInterval("Invoke to selection", timing)
+            closeSelection()
             busy = false
             show(L10n.t("这个显示器上没有可捕获的窗口。", "There are no capturable windows on this display."))
             return
@@ -251,9 +283,15 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let instruction = action.isWindow
             ? L10n.t("点击窗口 · Esc 取消", "Click a window · Esc to cancel")
             : L10n.t("拖动选区 · Esc 取消", "Drag an area · Esc to cancel")
-        selection = SelectionPanel(screen: screen, image: snapshot?.image,
-                                   windows: action.isWindow ? snapshot?.windows : nil,
-                                   hint: "\(action.title)  ·  \(instruction)") { [weak self] area, window in
+        let current = panel ?? SelectionPanel(screen: screen)
+        selection = current
+        current.configure(action: action, image: snapshot?.image, windows: snapshot?.windows,
+                          hint: instruction) { [weak self, weak current] next in
+            guard let self, let current, self.selection === current else { return }
+            current.prepareModeChange()
+            let timing = self.signposts.beginInterval("Invoke to selection")
+            Task { await self.begin(next, screen: screen, timing: timing, cached: snapshot ?? cached, from: current) }
+        } complete: { [weak self] area, window in
             guard let self else { return }
             self.closeSelection()
             Task { await self.complete(action, screen: screen, snapshot: snapshot, area: area, window: window) }
@@ -281,12 +319,17 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard area.width >= 64, area.height >= 64 else { throw LiteError.smallArea }
                 let id = UUID()
                 scrollID = id
+                previewState = LongPreviewState()
+                let desktopArea = CGRect(x: screen.frame.minX + area.minX, y: screen.frame.maxY - area.maxY,
+                                         width: area.width, height: area.height)
+                scrollPlacement = ScrollPanelPlacement(selection: desktopArea, visibleFrame: screen.visibleFrame)
                 do {
                     scrolling = try await LongCapture(screen: screen, area: area) { [weak self] progress in
                         Task { @MainActor in
                             guard let self, self.scrollID == id else { return }
                             let changed = self.progress?.frames != progress.frames
                             self.progress = progress
+                            self.previewState?.progress = progress
                             if changed { self.refreshStatus() }
                         }
                     }
@@ -295,6 +338,7 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     throw error
                 }
                 refreshStatus()
+                if let frame = scrollPlacement?.preview { showLongPreview(at: frame) }
             } else if action.isRecording {
                 if #available(macOS 15, *) { try await startRecord(action, screen: screen, area: area, window: window) }
             } else {
@@ -313,16 +357,34 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     pasteboard.clearContents()
                     guard pasteboard.setString(text, forType: .string) else { throw LiteError.clipboard }
                 } else {
-                    try await deliver(image)
+                    try await handleCapturedImage(image)
                 }
                 pulse()
             }
         } catch { show(error.localizedDescription) }
     }
 
-    private func deliver(_ image: CGImage) async throws {
+    private func handleCapturedImage(_ image: CGImage) async throws {
+        if reviewsImages {
+            showResult(title: L10n.t("编辑截图", "Review Screenshot"),
+                       content: ImageReview(image: image) { [weak self] image, save in
+                           try await self?.deliver(image, save: save)
+                       })
+        } else {
+            try await deliver(image, save: defaults.bool(forKey: "saveImages"))
+        }
+    }
+
+    private func showResult(title: String, content: some View) {
+        let window = ResultWindow(title: title, size: CGSize(width: 700, height: 520), content: content) { [weak self] window in
+            self?.resultWindows.removeAll { $0 === window }
+        }
+        resultWindows.append(window)
+    }
+
+    private func deliver(_ image: CGImage, save: Bool) async throws {
         let png = try await Delivery.png(image)
-        if defaults.bool(forKey: "saveImages") {
+        if save {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.png]
             panel.nameFieldStringValue = "Capture Air Lite.png"
@@ -363,7 +425,9 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.busy = false
             self.refreshStatus()
             switch result {
-            case .success: self.pulse()
+            case .success(let url):
+                self.showResult(title: L10n.t("录屏预览", "Review Recording"), content: RecordingReview(url: url))
+                self.pulse()
             case .failure(let error): self.show(error.localizedDescription)
             }
         }
@@ -372,7 +436,26 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         await recorder.start()
     }
 
+    private func showLongPreview(at frame: CGRect) {
+        guard let previewState, scrolling != nil, scrollPreviewWindow == nil else { return }
+        let content = LongPreview(state: previewState,
+                                  onFinish: { [weak self] in self?.perform(.finishScroll) },
+                                  onPartial: { [weak self] in self?.perform(.finishPartial) },
+                                  onUndo: { [weak self] in self?.scrolling?.undo() },
+                                  onCancel: { [weak self] in self?.perform(.cancelScroll) })
+        let window = ResultWindow(title: L10n.t("长图预览", "Long Capture Preview"), focused: false,
+                                  size: frame.size, content: content) { [weak self] _ in self?.scrollPreviewWindow = nil }
+        window.minSize = CGSize(width: 180, height: 155)
+        window.level = .floating
+        window.setFrame(frame, display: false)
+        scrollPreviewWindow = window
+        window.orderFrontRegardless()
+    }
+
     private func clearScroll() {
+        scrollPreviewWindow?.close()
+        previewState = nil
+        scrollPlacement = nil
         scrolling = nil
         scrollID = nil
         progress = nil
