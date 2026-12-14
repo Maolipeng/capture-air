@@ -203,7 +203,8 @@ final class LiteApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if CGPreflightScreenCaptureAccess() { return true }
         if !requestedScreenAccess {
             requestedScreenAccess = true
-            if CGRequestScreenCaptureAccess() { return true }
+            // TCC can display its own prompt after this call returns.
+            return CGRequestScreenCaptureAccess()
         }
         let alert = NSAlert()
         alert.messageText = L10n.t("拾屏 Lite 需要屏幕录制权限", "Capture Air Lite Needs Screen Recording Access")
