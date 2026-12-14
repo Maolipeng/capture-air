@@ -259,12 +259,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
         updateHoveredWindow(at: CGPoint(x: -1, y: -1))
     }
 
+    private func isOverControls(_ point: CGPoint) -> Bool {
+        controls.modeDockFrame?.contains(point) == true || controls.toolbarFrame?.contains(point) == true
+    }
+
     private func updateSelectionPointer(_ point: CGPoint?) {
         let previous = selectionPointer
         selectionPointer = point.flatMap { location in
-            let overControls = controls.modeDockFrame?.contains(location) == true
-                || controls.toolbarFrame?.contains(location) == true
-            return bounds.contains(location) && !overControls ? location : nil
+            bounds.contains(location) && !isOverControls(location) ? location : nil
         }
 
         guard AirGlassRuntime.shared.isLiquidGlassActive, mode.stage == .editing, drag == nil,
@@ -278,11 +280,14 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard window?.isVisible == true else { return }
         if window?.isKeyWindow == false {
             window?.makeKey()
             window?.makeFirstResponder(self)
         }
         let point = convert(event.locationInWindow, from: nil)
+        // Unhandled clicks on the floating bars must never start a new selection.
+        guard !isOverControls(point) else { return }
         mousePosition = point
         message = nil
 
@@ -427,11 +432,12 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard window?.isVisible == true else { return }
         let pt = convert(event.locationInWindow, from: nil)
         mousePosition = pt
         // Recover seamlessly if the user pressed the mouse button a few milliseconds
         // before the capture overlay finished appearing on screen.
-        if drag == nil, mode.stage == .selecting, controls.modeDockFrame?.contains(pt) != true {
+        if drag == nil, mode.stage == .selecting, !isOverControls(pt) {
             if window?.isKeyWindow == false {
                 window?.makeKey()
                 window?.makeFirstResponder(self)
@@ -445,6 +451,7 @@ final class CaptureCanvas: NSView, NSTextFieldDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard window?.isVisible == true else { return }
         guard let drag else { return }
         let pt = convert(event.locationInWindow, from: nil)
         mousePosition = pt

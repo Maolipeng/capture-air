@@ -390,6 +390,8 @@ extension CaptureCanvas {
             exportDoc.setCropRect(toPixel(selection))
             let regionForMemory = capturedWindowImage == nil ? selection : nil
             handlers.onOutput?(output, exportDoc, toolbarState.exportScale, regionForMemory)
+            // A completed capture has already dismissed the canvas and its cursor regions.
+            guard window?.isVisible == true else { return }
         case .cancel:
             break
         }

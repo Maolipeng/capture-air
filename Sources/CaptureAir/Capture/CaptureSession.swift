@@ -139,14 +139,14 @@ final class CaptureSession {
         }
     }
 
-    func present() {
-        for entry in entries.dropFirst() {
+    func present(focusing target: DisplayEntry? = nil) {
+        let focused = target ?? primary
+        for entry in entries where entry !== focused {
             entry.panel.orderFrontRegardless()
         }
-        primary.panel.orderFrontRegardless()
+        focused.panel.orderFrontRegardless()
         NSApp.activate()
-        primary.panel.makeKeyAndOrderFront(nil)
-        primary.panel.makeFirstResponder(primary.canvas)
+        makeKey(entry: focused)
     }
 
     private func makeKey(entry: DisplayEntry) {

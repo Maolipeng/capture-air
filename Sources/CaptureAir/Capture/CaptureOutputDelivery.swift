@@ -60,6 +60,8 @@ final class CaptureOutputDelivery {
         do {
             switch output {
             case .copy:
+                // Export uses the frozen document. Hide every display before encoding.
+                session.orderOutAll()
                 let rendered = try document.renderComposite(scale: scale)
                 let png = try ImageDocument.pngData(rendered)
                 try pasteboard.copyPNGToClipboard(png)
@@ -148,6 +150,8 @@ final class CaptureOutputDelivery {
                 }
             }
         } catch {
+            guard isCurrent(session) else { return }
+            if output == .copy { session.present(focusing: entry) }
             entry.canvas.show(error.localizedDescription)
         }
     }

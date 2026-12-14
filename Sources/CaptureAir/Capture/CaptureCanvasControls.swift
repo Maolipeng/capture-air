@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 final class CaptureCanvasControls {
-    private weak var view: NSView?
+    private weak var view: CaptureCanvas?
     private let toolbarState: ToolbarState
     private let modeDockState: CaptureModeDockState
     private let topSafeInset: CGFloat
@@ -16,11 +16,13 @@ final class CaptureCanvasControls {
     private var toolbarCustomOrigin: CGPoint?
     private var toolbarDragOrigin: CGPoint?
     private var modeDock: NSView?
+    private var sampledDockFrame: CGRect?
+    private var draggingDock = false
     private var toolbar: NSView?
     private var editingSelection: CGRect?
 
     init(
-        view: NSView, toolbarState: ToolbarState, modeDockState: CaptureModeDockState,
+        view: CaptureCanvas, toolbarState: ToolbarState, modeDockState: CaptureModeDockState,
         topSafeInset: CGFloat, showModeDock: Bool, modeDockPosition: CaptureModeDockPosition,
         modeDockOrigin: CGPoint?,
         onToolbarAction: @escaping (ToolbarAction) -> Void,
@@ -104,12 +106,14 @@ final class CaptureCanvasControls {
         configureWidths(editing: editingSelection != nil)
         positionModeDock()
         positionToolbar()
+        updateDockAppearance()
     }
 
     private func configureWidths(editing: Bool) {
         let width = min(CaptureToolbar.fullWidth, max(1, bounds.width - 16))
         if toolbar == nil, toolbarState.availableWidth != width { toolbarState.availableWidth = width }
-        let compact = bounds.width < 720 || (editing && bounds.height - topSafeInset < 340)
+        let regularWidth: CGFloat = modeDockState.activeProjectKitBadge == nil ? 760 : 940
+        let compact = bounds.width < regularWidth || (editing && bounds.height - topSafeInset < 340)
         if modeDockState.isCompact != compact { modeDockState.isCompact = compact }
     }
 
@@ -175,6 +179,7 @@ final class CaptureCanvasControls {
         guard let toolbar else { return }
         toolbarCustomOrigin = toolbar.frame.origin
         toolbarDragOrigin = nil
+        if let view { view.window?.invalidateCursorRects(for: view) }
         settle(toolbar)
     }
 
@@ -195,15 +200,15 @@ final class CaptureCanvasControls {
         toolbarDragOrigin = CGPoint(x: current.x + delta.width, y: current.y + delta.height)
         toolbarCustomOrigin = toolbarDragOrigin
         positionToolbar()
-        if let view { view.window?.invalidateCursorRects(for: view) }
     }
 
     private func makeModeDock() -> NSView {
         if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.cornerRadius = CaptureModeDock.glassCornerRadius
-            glass.style = .clear
-            glass.appearance = NSAppearance(named: .darkAqua)
+            sampledDockFrame = nil
+            glass.style = .regular
+            glass.appearance = NSAppearance(named: .aqua)
             let content = makeModeDockContent(usesGlass: true)
             let size = content.fittingSize
             glass.setFrameSize(size)
@@ -230,9 +235,6 @@ final class CaptureCanvasControls {
             onSizeChanged: { [weak self] size in self?.resizeModeDock(to: size) },
             onDragEnded: { [weak self] in self?.finishDockDrag() }
         ))
-        if usesGlass {
-            content.appearance = NSAppearance(named: .darkAqua)
-        }
         return content
     }
 
@@ -292,25 +294,53 @@ final class CaptureCanvasControls {
         modeDock.setFrameOrigin(CGPoint(x: clampedX, y: clampedY))
     }
 
+    // Sample the frozen desktop, not the dimming mask or the glass itself.
+    // Cache the result across canvas layout passes and defer changes during a drag.
+    private func updateDockAppearance() {
+        guard !draggingDock, let dock = modeDock, let view,
+              AirGlassRuntime.shared.isLiquidGlassActive, sampledDockFrame != dock.frame,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let image = view.desktopDocument.sourceImage
+        let pixels = dock.frame.applying(CGAffineTransform(
+            scaleX: CGFloat(image.width) / bounds.width, y: CGFloat(image.height) / bounds.height
+        )).integral
+        guard let region = image.cropping(to: pixels),
+              let space = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2),
+              let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let data = context.data else { return }
+        context.interpolationQuality = .high
+        context.draw(region, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        sampledDockFrame = dock.frame
+        let appearance: NSAppearance.Name = data.load(as: UInt8.self) < 85 ? .darkAqua : .aqua
+        if dock.appearance?.name != appearance { dock.appearance = NSAppearance(named: appearance) }
+    }
+
     private func moveModeDock(by delta: CGSize) {
         guard let modeDock else { return }
+        draggingDock = true
+        let previousBadgeY = topBadgeY
         let current = modeDockCustomOrigin ?? modeDock.frame.origin
         modeDockCustomOrigin = CGPoint(x: current.x + delta.width, y: current.y + delta.height)
         positionModeDock()
         // Save the dragged origin before any automatic edge adjustment.
         modeDockCustomOrigin = modeDock.frame.origin
-        if bounds.width > 0 && bounds.height > 0 {
-            let origin = modeDock.frame.origin
-            onModeDockOriginRatioChanged(CGPoint(x: origin.x / bounds.width, y: origin.y / bounds.height))
-        }
         positionToolbar()
-        if let view {
-            view.window?.invalidateCursorRects(for: view)
-            view.needsDisplay = true
+        // Only the hint badge (including its shadow) follows the dock on the canvas.
+        let badgeY = topBadgeY
+        if previousBadgeY != badgeY {
+            view?.setNeedsDisplay(CGRect(x: bounds.minX, y: min(previousBadgeY, badgeY) - 24,
+                                         width: bounds.width, height: abs(previousBadgeY - badgeY) + 80))
         }
     }
 
     private func finishDockDrag() {
+        draggingDock = false
+        updateDockAppearance()
+        if let origin = modeDockCustomOrigin, bounds.width > 0, bounds.height > 0 {
+            onModeDockOriginRatioChanged(CGPoint(x: origin.x / bounds.width, y: origin.y / bounds.height))
+        }
+        if let view { view.window?.invalidateCursorRects(for: view) }
         if let modeDock { settle(modeDock) }
     }
 }

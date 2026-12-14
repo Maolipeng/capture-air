@@ -87,6 +87,7 @@ enum QuickCaptureSwitchAction {
 final class CaptureModeDockState {
     @ObservationIgnored var editingToolbarInWindow: (() -> CGRect?)?
     var isCompact = false
+    var buttonHeight: CGFloat { isCompact ? 36 : 42 }
     var menuOpenRequest = 0
     var activeTab: QuickCaptureTab? = .region
     var secondaryLabel: String? = nil
@@ -139,7 +140,7 @@ final class CaptureModeDockState {
 }
 
 struct CaptureModeDock: View {
-    static let glassCornerRadius: CGFloat = 18
+    static let glassCornerRadius: CGFloat = 21
 
     let state: CaptureModeDockState
     let usesGlass: Bool
@@ -167,8 +168,8 @@ struct CaptureModeDock: View {
         let shape = RoundedRectangle(cornerRadius: usesGlass ? Self.glassCornerRadius : 15, style: .continuous)
         HStack(spacing: 5) {
             // Tactile 6-dot drag grip so the user can reposition the dock anywhere on screen.
-            CaptureBarGrip(onDragDelta: onDragDelta, onDragEnded: onDragEnded, isDock: true)
-                .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased, control: true) : .clear, in: Capsule())
+            CaptureBarGrip(onDragDelta: onDragDelta, onDragEnded: onDragEnded, dockHeight: state.buttonHeight)
+                .background(usesGlass ? AirTheme.dockBacking(scheme, increased: contrast == .increased, control: true) : .clear, in: Capsule())
                 .help(L10n.t("拖动移动模式切换条", "Drag to reposition mode bar"))
 
             tabs
@@ -177,9 +178,11 @@ struct CaptureModeDock: View {
                 HStack(spacing: 5) {
                     AirLiveDot(color: .green, size: 6.5, pulsing: true)
                     Text(badge)
+                        .truncationMode(.middle)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(AirTheme.floatingInk(scheme))
                         .lineLimit(1)
+                        .frame(maxWidth: 140)
                 }
                 .padding(.horizontal, 9)
                 .frame(height: 28)
@@ -195,17 +198,20 @@ struct CaptureModeDock: View {
 
             CaptureModeMenu(state: state, usesGlass: usesGlass, onAction: onAction)
 
-            AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"), size: CGSize(width: 34, height: 34), iconSize: 14,
-                          foregroundInk: usesGlass ? .white : nil) {
+            AirIconButton(icon: "xmark", title: L10n.t("取消 (Esc)", "Cancel (Esc)"),
+                          size: CGSize(width: state.buttonHeight, height: state.buttonHeight), iconSize: state.isCompact ? 14 : 16,
+                          foregroundInk: usesGlass ? AirTheme.floatingInk(scheme) : nil) {
                 onAction(.cancel)
             }
-            .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased, control: true) : .clear, in: Circle())
+            .background(usesGlass ? AirTheme.dockBacking(scheme, increased: contrast == .increased, control: true) : .clear, in: Circle())
         }
         .padding(.horizontal, usesGlass ? 8 : 10)
-        .padding(.vertical, 7)
+        .padding(.vertical, state.isCompact ? 7 : 8)
         .background {
             if usesGlass {
-                shape.fill(AirTheme.neutralGlassBacking(.dark).opacity(contrast == .increased ? 0.30 : 0.12))
+                if contrast == .increased {
+                    shape.fill(AirTheme.neutralGlassBacking(scheme).opacity(0.30))
+                }
             } else {
                 shape
                     .fill(AirTheme.floatingSurfaceFill(scheme))
@@ -237,7 +243,7 @@ struct CaptureModeDock: View {
                 glassSelectionLens(in: track, candidate: candidate)
             }
         }
-        .background(usesGlass ? AirTheme.dockBacking(increased: contrast == .increased) : .clear, in: Capsule())
+        .background(usesGlass ? AirTheme.dockBacking(scheme, increased: contrast == .increased) : .clear, in: Capsule())
         .animation(usesGlass || reduceMotion ? nil : AirTheme.quickSpring, value: candidate ?? state.activeTab)
         .contentShape(Rectangle())
         .coordinateSpace(name: tabCoordinateSpace)
@@ -288,7 +294,7 @@ struct CaptureModeDock: View {
         )
 
         return Color.clear
-            .frame(width: lifted ? frame.width + 4 + abs(direction) * 6 : frame.width, height: lifted ? 38 : 34)
+            .frame(width: lifted ? frame.width + 4 + abs(direction) * 6 : frame.width, height: state.buttonHeight + (lifted ? 2 : -2))
             .glassEffect(.clear, in: shape)
             .overlay {
                 shape.fill(LinearGradient(colors: [AirTheme.iceHighlight.opacity(lifted ? 0.23 : 0.14),
@@ -323,28 +329,28 @@ struct CaptureModeDock: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: tab.icon)
-                    .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
+                    .font(.system(size: state.isCompact ? 14.5 : 16, weight: isActive ? .semibold : .medium))
                     .frame(width: 18, height: 18)
                 if !state.isCompact {
                     // Reserve semibold width so CJK labels like "长图" never shift or wrap when activated.
                     ZStack {
                         Text(tab.title)
-                            .font(.system(size: 14.5, weight: .semibold))
+                            .font(.system(size: state.isCompact ? 14.5 : 16, weight: .semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                             .hidden()
                         Text(tab.title)
-                            .font(.system(size: 14.5, weight: isActive ? .semibold : .medium))
+                            .font(.system(size: state.isCompact ? 14.5 : 16, weight: isActive ? .semibold : .medium))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
             .foregroundStyle(usesGlass
-                ? Color.white.opacity(isActive || isHovered ? 1 : 0.96)
+                ? AirTheme.dockInk(scheme, selected: isActive)
                 : (isActive ? AirTheme.selectedPillInk(scheme) : AirTheme.floatingInk(scheme)))
-            .padding(.horizontal, state.isCompact ? 8 : (usesGlass ? 12 : 13))
-            .frame(height: 36)
+            .padding(.horizontal, state.isCompact ? 8 : 18)
+            .frame(height: state.buttonHeight)
             .background {
                 if isActive, !usesGlass {
                     pillShape
@@ -354,7 +360,7 @@ struct CaptureModeDock: View {
                 } else if isHovered, !isActive, drag == nil {
                     pillShape
                         .fill(usesGlass
-                            ? Color.white.opacity(0.08)
+                            ? AirTheme.floatingInk(scheme).opacity(0.07)
                             : Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
                 }
             }
@@ -429,31 +435,58 @@ private struct CaptureModeLensReflection: View, Animatable {
 struct CaptureBarGrip: View {
     let onDragDelta: (CGSize) -> Void
     let onDragEnded: () -> Void
-    var isDock = false
+    var dockHeight: CGFloat?
+    private var isDock: Bool { dockHeight != nil }
     @Environment(\.colorScheme) private var scheme
-    @State private var lastTranslation: CGSize = .zero
 
     var body: some View {
         Image(systemName: "line.3.horizontal")
             .rotationEffect(.degrees(90))
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(AirTheme.floatingInk(scheme).opacity(isDock ? 0.86 : 0.46))
-            .frame(width: isDock ? 22 : 20, height: isDock ? 36 : 34)
+            .frame(width: isDock ? 24 : 20, height: dockHeight ?? 34)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { value in
-                        let delta = CGSize(
-                            width: value.translation.width - lastTranslation.width,
-                            height: value.translation.height - lastTranslation.height
-                        )
-                        lastTranslation = value.translation
-                        onDragDelta(delta)
-                    }
-                    .onEnded { _ in
-                        lastTranslation = .zero
-                        onDragEnded()
-                    }
-            )
+            .overlay { CaptureGripTracking(onDragDelta: onDragDelta, onDragEnded: onDragEnded) }
+    }
+}
+
+// The hosting view moves with the grip. Track in window coordinates so moving
+// the bar cannot feed back into the next pointer delta.
+private struct CaptureGripTracking: NSViewRepresentable {
+    let onDragDelta: (CGSize) -> Void
+    let onDragEnded: () -> Void
+
+    func makeNSView(context: Context) -> GripView { GripView() }
+
+    func updateNSView(_ view: GripView, context: Context) {
+        view.onDragDelta = onDragDelta
+        view.onDragEnded = onDragEnded
+    }
+
+    final class GripView: NSView {
+        var onDragDelta: ((CGSize) -> Void)?
+        var onDragEnded: (() -> Void)?
+        private var lastPoint: CGPoint?
+        private var moved = false
+
+        override func mouseDown(with event: NSEvent) {
+            lastPoint = event.locationInWindow
+            moved = false
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let previous = lastPoint else { return }
+            let point = event.locationInWindow
+            guard point != previous else { return }
+            lastPoint = point
+            moved = true
+            // The capture canvas is flipped relative to the window.
+            onDragDelta?(CGSize(width: point.x - previous.x, height: previous.y - point.y))
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            lastPoint = nil
+            if moved { onDragEnded?() }
+        }
     }
 }

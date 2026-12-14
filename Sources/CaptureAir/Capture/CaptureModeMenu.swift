@@ -16,8 +16,8 @@ struct CaptureModeMenu: View {
         Button(action: toggleMenu) {
             if usesGlass, #available(macOS 26.0, *) {
                 triggerLabel
-                    .foregroundStyle(.white)
-                    .background(AirTheme.dockBacking(increased: contrast == .increased, control: true), in: Capsule())
+                    .foregroundStyle(AirTheme.dockInk(scheme, selected: state.secondaryLabel != nil))
+                    .background(AirTheme.dockBacking(scheme, increased: contrast == .increased, control: true), in: Capsule())
                     .contentShape(Capsule())
                     .glassEffect(.clear.interactive(), in: Capsule())
             } else {
@@ -65,15 +65,15 @@ struct CaptureModeMenu: View {
     private var triggerLabel: some View {
         HStack(spacing: 5) {
             Image(systemName: state.secondaryLabel == nil ? "ellipsis.circle" : "ellipsis")
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: state.isCompact ? 15 : 17, weight: .medium))
             if !state.isCompact, let title = state.secondaryLabel {
                 Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .lineLimit(1)
             }
         }
         .padding(.horizontal, state.isCompact || state.secondaryLabel == nil ? 0 : 11)
-        .frame(minWidth: 36, minHeight: 36)
+        .frame(minWidth: state.buttonHeight, minHeight: state.buttonHeight)
     }
 
     private var selectionOptions: ModeSelectionOptions {
@@ -165,12 +165,11 @@ private struct ModeMenuRows: View {
                                 }
                             }
                             .buttonStyle(ModeMenuButtonStyle(
-                                active: (navigation.hover ?? navigation.focus) == .action(item.id),
+                                active: navigation.highlight == .action(item.id),
                                 selection: selection
                             ))
                             .onHover { inside in
-                                if inside { navigation.hover = .action(item.id) }
-                                else if navigation.hover == .action(item.id) { navigation.hover = nil }
+                                navigation.setHover(.action(item.id), inside: inside)
                             }
                             .focused($focusedItem, equals: .action(item.id))
                             .id(ModeMenuFocus.action(item.id))
@@ -210,7 +209,20 @@ private final class ModeMenuNavigation {
     private let tabOrder: [ModeMenuFocus]
     let onCommand: (QuickCaptureSwitchAction) -> Void
     var focus: ModeMenuFocus?
-    var hover: ModeMenuFocus?
+    private var trackingPointer = false
+    private var hover: ModeMenuFocus?
+
+    // Crossing a gap between rows must not reveal the initial keyboard focus.
+    var highlight: ModeMenuFocus? { trackingPointer ? hover : focus }
+
+    func setHover(_ item: ModeMenuFocus, inside: Bool) {
+        if inside {
+            trackingPointer = true
+            hover = item
+        } else if hover == item {
+            hover = nil
+        }
+    }
 
     init(sections: [ModeSection], onCommand: @escaping (QuickCaptureSwitchAction) -> Void) {
         items = sections.flatMap { section -> [ModeItem] in
@@ -229,7 +241,10 @@ private final class ModeMenuNavigation {
 
     func handleKey(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
-        if [48, 125, 126, 36, 76, 49].contains(event.keyCode) { hover = nil }
+        guard [48, 125, 126, 36, 76, 49].contains(event.keyCode) else { return false }
+        if let hover { focus = hover }
+        hover = nil
+        trackingPointer = false
         if event.keyCode == 48, !tabOrder.isEmpty {
             let step = event.modifierFlags.contains(.shift) ? -1 : 1
             let index = focus.flatMap { tabOrder.firstIndex(of: $0) } ?? (step > 0 ? -1 : 0)

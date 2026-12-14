@@ -232,9 +232,15 @@ private struct AirGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
 extension AirTheme {
     static let iceHighlight = Color(red: 0.87, green: 0.97, blue: 1)
 
-    static func dockBacking(increased: Bool, control: Bool = false) -> Color {
-        Color(red: 0.035, green: 0.065, blue: 0.09)
-            .opacity(increased ? 0.74 : (control ? 0.49 : 0.53))
+    static func dockBacking(_ scheme: ColorScheme, increased: Bool, control: Bool = false) -> Color {
+        if increased { return neutralGlassBacking(scheme).opacity(0.82) }
+        let tint = scheme == .dark ? Color(red: 0.23, green: 0.29, blue: 0.35) : Color.white
+        return tint.opacity(control ? 0.20 : 0.24)
+    }
+
+    static func dockInk(_ scheme: ColorScheme, selected: Bool) -> Color {
+        guard selected else { return floatingInk(scheme) }
+        return scheme == .dark ? iceHighlight : Color(red: 0.04, green: 0.22, blue: 0.42)
     }
 
     static func neutralGlassBacking(_ scheme: ColorScheme) -> Color {

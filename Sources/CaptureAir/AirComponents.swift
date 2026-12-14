@@ -156,6 +156,7 @@ struct AirPrimaryCTA: View {
                 isHovered: isHovered,
                 fillGradient: fillGradient
             ))
+            .contentShape(Rectangle())
         }
         .buttonStyle(AirPressButtonStyle())
         .accessibilityLabel(title)
