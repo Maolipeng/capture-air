@@ -314,6 +314,22 @@ final class WorkflowAndAITests: XCTestCase {
             }
             XCTAssertTrue(detail.contains("boom stderr"))
         }
+
+        // 4. Empty text output in .text mode fails clearly instead of succeeding with 0 chars
+        do {
+            _ = try await SuperActionExternalExecutor.runShellScript(
+                shell: .zsh,
+                script: "true",
+                input: input,
+                outputMode: .text,
+                timeoutSeconds: 10
+            )
+            XCTFail("Expected missingOutput for empty text output")
+        } catch let error as SuperActionExternalError {
+            guard case .missingOutput = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
     }
 
     func testSuperActionShellScriptCompletionDoesNotWaitForInheritedPipes() async throws {

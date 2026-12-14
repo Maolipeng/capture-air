@@ -117,7 +117,11 @@ public enum SuperActionExternalExecutor {
             stdout: result.stdout,
             outTextURL: outTextURL,
             outImageURL: outImageURL,
-            defaultSummary: L10n.t("已运行快捷指令「\(trimmedName)」", "Ran Shortcut \"\(trimmedName)\"")
+            defaultSummary: L10n.t("已运行快捷指令「\(trimmedName)」", "Ran Shortcut \"\(trimmedName)\""),
+            missingTextDetail: L10n.t(
+                "快捷指令「\(trimmedName)」未返回文本输出（请确认快捷指令包含输出动作，或将输出模式改为「透传原内容」）。",
+                "Shortcut \"\(trimmedName)\" produced no text output (add an output action, or switch Output to Pass Through)."
+            )
         )
     }
 
@@ -185,7 +189,11 @@ public enum SuperActionExternalExecutor {
             stdout: result.stdout,
             outTextURL: outTextURL,
             outImageURL: outImageURL,
-            defaultSummary: L10n.t("\(shell.title) 脚本执行完成", "\(shell.title) script finished")
+            defaultSummary: L10n.t("\(shell.title) 脚本执行完成", "\(shell.title) script finished"),
+            missingTextDetail: L10n.t(
+                "脚本未返回文本输出（请输出到 stdout 或 $CAPTURE_AIR_OUTPUT_PATH，或将输出模式改为「透传原内容」）。",
+                "Script produced no text output (write to stdout or $CAPTURE_AIR_OUTPUT_PATH, or switch Output to Pass Through)."
+            )
         )
     }
 
@@ -194,16 +202,21 @@ public enum SuperActionExternalExecutor {
         stdout: Data,
         outTextURL: URL,
         outImageURL: URL,
-        defaultSummary: String
+        defaultSummary: String,
+        missingTextDetail: String
     ) throws -> SuperActionExternalOutput {
         switch mode {
         case .passthrough:
             return SuperActionExternalOutput(summary: defaultSummary)
 
         case .text:
-            let output = (try? Data(contentsOf: outTextURL)) ?? stdout
+            let fileOutput = try? Data(contentsOf: outTextURL)
+            let output = (fileOutput?.isEmpty == false ? fileOutput : nil) ?? stdout
             let rawText = String(decoding: output, as: UTF8.self)
             let cleaned = stripSingleTrailingNewline(rawText)
+            guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw SuperActionExternalError.missingOutput(missingTextDetail)
+            }
             return SuperActionExternalOutput(
                 text: cleaned,
                 summary: L10n.t("已接收 \(cleaned.count) 字文本输出", "Captured \(cleaned.count) chars of text")
