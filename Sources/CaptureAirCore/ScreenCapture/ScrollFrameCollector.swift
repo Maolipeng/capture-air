@@ -1,14 +1,13 @@
-import CaptureAirCore
 import CoreImage
 import CoreMedia
 import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-enum ScrollCapturePhase: Sendable, Equatable {
+package enum ScrollCapturePhase: Sendable, Equatable {
     case waiting, settling, ready, withinCapture, overlapLost, limit, storageFailure, interrupted
 
-    var blocksAutoScroll: Bool {
+    package var blocksAutoScroll: Bool {
         switch self {
         case .withinCapture, .overlapLost, .limit, .storageFailure, .interrupted: true
         case .waiting, .settling, .ready: false
@@ -16,43 +15,45 @@ enum ScrollCapturePhase: Sendable, Equatable {
     }
 }
 
-enum ScrollCaptureEdge: Sendable, Equatable { case top, bottom }
+package enum ScrollCaptureEdge: Sendable, Equatable { case top, bottom }
 
-struct ScrollPreviewTile: Identifiable, Sendable {
-    let id: URL
-    let image: CGImage
+package struct ScrollPreviewTile: Identifiable, Sendable {
+    package let id: URL
+    package let image: CGImage
 }
 
-struct ScrollSeamPreview: Sendable {
-    struct ID: Hashable, Sendable {
+package struct ScrollSeamPreview: Sendable {
+    package struct ID: Hashable, Sendable {
         let above: URL
         let below: URL
     }
 
-    let id: ID
-    let image: CGImage
+    package let id: ID
+    package let image: CGImage
     /// Rows of the lower frame mapped across the entire preview, top to bottom.
-    let startRow: Int
-    let endRow: Int
+    package let startRow: Int
+    package let endRow: Int
 }
 
-struct ScrollProgress: Sendable {
-    var status = L10n.t("正在等待首帧…", "Waiting for first frame…")
-    var phase: ScrollCapturePhase = .waiting
-    var frames = 0
-    var height = 0
-    var viewportHeight = 0
-    var latestEdge: ScrollCaptureEdge = .bottom
-    var canUndo = false
-    var seamRange: ClosedRange<Int>?
-    var seam: Int?
-    var seamPreview: ScrollSeamPreview?
-    var previewTiles: [ScrollPreviewTile] = []
+package struct ScrollProgress: Sendable {
+    package static var initial: Self { Self() }
+
+    package var status = L10n.t("正在等待首帧…", "Waiting for first frame…")
+    package var phase: ScrollCapturePhase = .waiting
+    package var frames = 0
+    package var height = 0
+    package var viewportHeight = 0
+    package var latestEdge: ScrollCaptureEdge = .bottom
+    package var canUndo = false
+    package var seamRange: ClosedRange<Int>?
+    package var seam: Int?
+    package var seamPreview: ScrollSeamPreview?
+    package var previewTiles: [ScrollPreviewTile] = []
 }
 
 // SCStream and all public commands use the same serial queue. State and pixel
 // buffers stay on that queue, and only progress and completed CGImages leave it.
-final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+package final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private struct Frame {
         let file: URL
         let preview: CGImage?
@@ -75,9 +76,10 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
-    let queue = DispatchQueue(label: "com.captureair.scroll.frames", qos: .userInitiated)
+    package let queue = DispatchQueue(label: "com.captureair.scroll.frames", qos: .userInitiated)
     private let directory: URL
     private var context: CIContext { ImageDocument.sharedCIContext }
+    private let generatesPreviews: Bool
     private let onProgress: @Sendable (ScrollProgress) -> Void
     private var entries: [Frame] = []
     private var addedEdges: [ScrollCaptureEdge] = []
@@ -97,7 +99,8 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var seamPreview: ScrollSeamPreview?
     private var showsSeamPreview = false
 
-    init(onProgress: @escaping @Sendable (ScrollProgress) -> Void) throws {
+    package init(generatesPreviews: Bool = true, onProgress: @escaping @Sendable (ScrollProgress) -> Void) throws {
+        self.generatesPreviews = generatesPreviews
         self.onProgress = onProgress
         directory = FileManager.default.temporaryDirectory.appending(path: "capture-air-scroll-\(UUID())", directoryHint: .isDirectory)
         super.init()
@@ -108,7 +111,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         try? FileManager.default.removeItem(at: directory)
     }
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+    package func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen,
               let metadata = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]])?.first,
@@ -117,7 +120,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         consume(buffer)
     }
 
-    func consume(_ buffer: CVPixelBuffer) {
+    package func consume(_ buffer: CVPixelBuffer) {
         dispatchPrecondition(condition: .onQueue(queue))
         guard accepting, !atLimit, let signature = Self.signature(for: buffer) else { return }
         if let observed, signature.resembles(observed) { return }
@@ -160,7 +163,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         queue.asyncAfter(deadline: .now() + .milliseconds(settleDelayMs), execute: item)
     }
 
-    func stream(_ stream: SCStream, didStopWithError error: any Error) {
+    package func stream(_ stream: SCStream, didStopWithError error: any Error) {
         queue.async { [self] in
             guard accepting else { return }
             accepting = false
@@ -174,7 +177,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
-    func undo() {
+    package func undo() {
         queue.async { [self] in
             guard entries.count > 1, let edge = addedEdges.popLast() else { return }
             let removed = edge == .top ? entries.removeFirst() : entries.removeLast()
@@ -194,11 +197,11 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
-    func adjustSeam(_ delta: Int) {
+    package func adjustSeam(_ delta: Int) {
         updateSeam { $0 + delta }
     }
 
-    func setSeam(_ row: Int, for id: ScrollSeamPreview.ID) {
+    package func setSeam(_ row: Int, for id: ScrollSeamPreview.ID) {
         updateSeam(matching: id) { _ in row }
     }
 
@@ -216,7 +219,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
-    func setSeamPreviewEnabled(_ enabled: Bool) {
+    package func setSeamPreviewEnabled(_ enabled: Bool) {
         queue.async { [self] in
             guard showsSeamPreview != enabled else { return }
             showsSeamPreview = enabled
@@ -225,7 +228,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
-    func stopAccepting() {
+    package func stopAccepting() {
         queue.async { [self] in
             accepting = false
             settle?.cancel()
@@ -235,11 +238,11 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
-    enum FinishError: Error {
+    package enum FinishError: Error {
         case tailNotCaptured
     }
 
-    func image(allowPartial: Bool, progress: @escaping @Sendable (Double) -> Void) async throws -> CGImage {
+    package func image(allowPartial: Bool, progress: @escaping @Sendable (Double) -> Void) async throws -> CGImage {
         let token = ScrollStitchCancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -420,7 +423,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                 try? FileManager.default.removeItem(at: file)
                 throw Rejected.storage
             }
-            let thumbnail = makeThumbnail(image)
+            let thumbnail = generatesPreviews ? makeThumbnail(image) : nil
             if edge == .top, join != nil {
                 entries[0].seam = seam
                 entries[0].seamRange = range
@@ -471,6 +474,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
     }
 
     private func updatePreview(at edge: ScrollCaptureEdge) {
+        guard generatesPreviews else { return }
         // Only the slices at the changed edge need to be regenerated.
         let indexes = edge == .top ? entries.indices.prefix(2) : entries.indices.suffix(2)
         for index in indexes {
@@ -611,11 +615,11 @@ private final class ScrollStitchCancellation: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
 
-    func cancel() {
+    package func cancel() {
         lock.withLock { cancelled = true }
     }
 
-    func check() throws {
+    package func check() throws {
         if lock.withLock({ cancelled }) { throw CancellationError() }
     }
 }

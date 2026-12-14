@@ -8,7 +8,8 @@ let package = Package(
     products: [
         .library(name: "CaptureAirCore", targets: ["CaptureAirCore"]),
         .library(name: "EvidenceCore", targets: ["EvidenceCore"]),
-        .executable(name: "CaptureAir", targets: ["CaptureAir"])
+        .executable(name: "CaptureAir", targets: ["CaptureAir"]),
+        .executable(name: "CaptureAirLite", targets: ["CaptureAirLite"])
     ],
     targets: [
         .target(name: "CaptureAirCore"),
@@ -17,6 +18,7 @@ let package = Package(
             name: "CaptureAir",
             dependencies: ["CaptureAirCore", "EvidenceCore"]
         ),
+        .executableTarget(name: "CaptureAirLite", dependencies: ["CaptureAirCore"]),
         .testTarget(
             name: "CaptureAirTests",
             dependencies: ["CaptureAirCore"]

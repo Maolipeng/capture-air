@@ -1,4 +1,5 @@
 import AppKit
+import CaptureAirCore
 
 extension NSScreen {
     @MainActor static var captureMouseScreen: NSScreen? {

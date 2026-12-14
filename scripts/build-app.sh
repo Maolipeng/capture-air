@@ -3,6 +3,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+edition="${CAPTURE_AIR_EDITION:-pro}"
+case "$edition" in
+    pro) product="CaptureAir"; bundle_name="拾屏" ;;
+    lite) product="CaptureAirLite"; bundle_name="拾屏 Lite" ;;
+    *) echo "error: unsupported CAPTURE_AIR_EDITION='$edition' (expected pro or lite)" >&2; exit 1 ;;
+esac
+
 # Opt in to a specific architecture via CAPTURE_AIR_ARCH (arm64 | x86_64 | universal)
 # or legacy CAPTURE_AIR_UNIVERSAL=1. Default builds for the current host architecture.
 architectures=()
@@ -44,25 +51,38 @@ swift_release_flags=(
     -Xlinker -dead_strip
 )
 
-swift build --configuration release "${swift_release_flags[@]}" "${architectures[@]+"${architectures[@]}"}"
+swift build --product "$product" --configuration release "${swift_release_flags[@]}" "${architectures[@]+"${architectures[@]}"}"
 bin_path="$(swift build --configuration release "${swift_release_flags[@]}" "${architectures[@]+"${architectures[@]}"}" --show-bin-path)"
-destination="$PWD/dist/拾屏.app"
+destination="$PWD/dist/$bundle_name.app"
 mkdir -p "$PWD/dist"
 staging="$(mktemp -d "$PWD/dist/.capture-air.XXXXXXXX")"
 trap 'rm -rf "$staging"' EXIT
-app="$staging/拾屏.app"
+app="$staging/$bundle_name.app"
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-install -m 755 "$bin_path/CaptureAir" "$app/Contents/MacOS/CaptureAir"
+install -m 755 "$bin_path/$product" "$app/Contents/MacOS/$product"
 # Strip local/debug symbols from __LINKEDIT before signing to shrink binary ~60%+ and speed up dyld load.
-strip -x "$app/Contents/MacOS/CaptureAir"
+strip -x "$app/Contents/MacOS/$product"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
 install -m 644 Resources/CaptureAir.icns "$app/Contents/Resources/CaptureAir.icns"
-for lproj in Resources/*.lproj; do
-    if [[ -d "$lproj" ]]; then
-        cp -R "$lproj" "$app/Contents/Resources/"
-    fi
-done
+if [[ "$edition" == "lite" ]]; then
+    /usr/libexec/PlistBuddy \
+        -c 'Set :CFBundleIdentifier com.captureair.lite' \
+        -c 'Set :CFBundleName 拾屏 Lite' \
+        -c 'Set :CFBundleDisplayName 拾屏 Lite' \
+        -c 'Set :CFBundleExecutable CaptureAirLite' \
+        -c 'Set :CFBundleShortVersionString 0.1.0' \
+        -c 'Set :CFBundleVersion 1' \
+        -c 'Delete :NSCameraUsageDescription' \
+        -c 'Delete :LSHasLocalizedDisplayName' \
+        "$app/Contents/Info.plist"
+else
+    for lproj in Resources/*.lproj; do
+        if [[ -d "$lproj" ]]; then
+            cp -R "$lproj" "$app/Contents/Resources/"
+        fi
+    done
+fi
 codesign --force --sign "$sign_identity" "$app"
 codesign --verify --strict "$app"
 

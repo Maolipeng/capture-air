@@ -132,4 +132,18 @@ CAPTURE_AIR_UNIVERSAL=1 ./scripts/build-app.sh
 
 打包产物位于 `dist/`。DMG 使用 `ULMO` 格式。
 
+### 拾屏 Lite
+
+`CAPTURE_AIR_EDITION=lite ./scripts/build-app.sh` 构建独立的 `dist/拾屏 Lite.app`。截图、长图和 OCR 支持 macOS 14+，录屏支持 macOS 15+。首次使用需要在系统设置中允许屏幕录制。
+
+| 快捷键 | 操作 |
+| --- | --- |
+| `⌃⌥A` / `⌃⌥W` / `⌃⌥F` | 区域、窗口、当前显示器截图 |
+| `⌃⌥L` | 框选后手动滚动页面，再按一次完成拼接 |
+| `⌃⌥O` | 框选后复制识别的文字 |
+| `⌃⌥R` | 框选区域录屏，再按一次停止 |
+
+截图与长图默认复制为 PNG，可在菜单栏切换为询问保存位置。窗口和全屏录制可从菜单栏开始。录屏结束后，MP4 保存在 `~/Movies/Capture Air Lite`。
+
+
 > **开源协议**：MIT License，详见 [LICENSE](./LICENSE)。

@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class ScrollControlsState {
-    var progress = ScrollProgress()
+    var progress = ScrollProgress.initial
     var isFinishing = false
     var stitchingProgress: Double?
     var isCancellingStitch = false

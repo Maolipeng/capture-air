@@ -1,71 +1,44 @@
 import AppKit
-import CaptureAirCore
 import ScreenCaptureKit
 
-enum CaptureMode {
-    case region
-    case scrolling
-    case window
-    case fullScreen
-    case colorPicker
-    case measure
-    case silentOCR
-    case recordRegion
-    case recordFullScreen
-    case recordGIF
-    case recordWindow
-    case recordWindowGIF
-    case mirrorRegion
-    case mirrorWindow
+package struct WindowTarget {
+    package let window: SCWindow
+    package let rect: CGRect
 
-    var usesLiveArea: Bool {
-        switch self {
-        case .scrolling, .recordRegion, .recordFullScreen, .recordGIF, .recordWindow, .recordWindowGIF, .mirrorRegion, .mirrorWindow:
-            true
-        default:
-            false
-        }
-    }
-}
-
-struct WindowTarget {
-    let window: SCWindow
-    let rect: CGRect
-
-    var name: String {
+    package var name: String {
         let title = window.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let title, !title.isEmpty { return title }
         return window.owningApplication?.applicationName ?? L10n.t("窗口", "Window")
     }
 
-    var appName: String? { window.owningApplication?.applicationName }
+    package var appName: String? { window.owningApplication?.applicationName }
 }
 
 @MainActor
-enum ScreenCapture {
-    struct Snapshot {
-        let displayID: CGDirectDisplayID
-        let displayUUID: String?
-        let scaleFactor: CGFloat
-        let screenFrame: CGRect
-        let topSafeInset: CGFloat
-        let includesCursor: Bool
-        let image: CGImage
-        let capturedAt: Date
-        let windows: [WindowTarget]
-        let displayFilter: SCContentFilter
+package enum ScreenCapture {
+    package struct Snapshot {
+        package let displayID: CGDirectDisplayID
+        package let displayUUID: String?
+        package let scaleFactor: CGFloat
+        package let screenFrame: CGRect
+        package let topSafeInset: CGFloat
+        package let includesCursor: Bool
+        package let image: CGImage
+        package let capturedAt: Date
+        package let windows: [WindowTarget]
+        package let displayFilter: SCContentFilter
     }
 
-    static func displayUUID(for displayID: CGDirectDisplayID) -> String? {
+    package static func displayUUID(for displayID: CGDirectDisplayID) -> String? {
         guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else { return nil }
         return CFUUIDCreateString(nil, uuid) as String
     }
 
-    static func displayID(for screen: NSScreen) -> CGDirectDisplayID? {
+    package static func displayID(for screen: NSScreen) -> CGDirectDisplayID? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
-    static func snapshot(on screen: NSScreen, includeWindows: Bool, includeCursor: Bool) async throws -> Snapshot {
+    package static func snapshot(on screen: NSScreen, includeWindows: Bool, includeCursor: Bool) async throws -> Snapshot {
         guard let displayID = displayID(for: screen) else {
             throw CaptureError.displayUnavailable
         }
@@ -111,7 +84,7 @@ enum ScreenCapture {
 
     /// Captures all connected displays in parallel using a single SCShareableContent lookup.
     /// The display matching `preferredScreen` is ordered first.
-    static func snapshotAllDisplays(preferredScreen: NSScreen?, includeWindows: Bool, includeCursor: Bool) async throws -> [Snapshot] {
+    package static func snapshotAllDisplays(preferredScreen: NSScreen?, includeWindows: Bool, includeCursor: Bool) async throws -> [Snapshot] {
         let screens = NSScreen.screens
         guard !screens.isEmpty else { throw CaptureError.displayUnavailable }
 
@@ -202,7 +175,7 @@ enum ScreenCapture {
 
     /// Builds a desktop-independent filter targeting a single live window, isolating it cleanly
     /// from notifications and overlapping windows during video/GIF recording.
-    static func freshWindowFilter(for windowID: CGWindowID) async throws -> SCContentFilter {
+    package static func freshWindowFilter(for windowID: CGWindowID) async throws -> SCContentFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
             throw CaptureError.windowUnavailable
@@ -213,7 +186,7 @@ enum ScreenCapture {
     /// Builds a fresh filter excluding Capture Air's own visible panels (border, controls),
     /// while optionally keeping specific transparent overlay windows (such as mouse trail / click ripples)
     /// visible inside the captured video stream.
-    static func freshDisplayFilter(
+    package static func freshDisplayFilter(
         for displayID: CGDirectDisplayID,
         exceptingWindowIDs: Set<CGWindowID> = []
     ) async throws -> SCContentFilter {
@@ -234,7 +207,7 @@ enum ScreenCapture {
         return SCContentFilter(display: display, excludingWindows: excluded)
     }
 
-    static func captureWindow(_ target: WindowTarget, includeCursor: Bool) async throws -> CGImage {
+    package static func captureWindow(_ target: WindowTarget, includeCursor: Bool) async throws -> CGImage {
         let filter = SCContentFilter(desktopIndependentWindow: target.window)
         return try await capture(filter, fallbackSize: target.window.frame.size, includeCursor: includeCursor, window: true)
     }
