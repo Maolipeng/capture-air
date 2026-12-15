@@ -168,6 +168,92 @@ final class ImagingTests: XCTestCase {
     }
 
 
+    func testScrollAlignmentIgnoresFixedSidebarAndHoverHighlight() {
+        let doc = makeSyntheticScrollDocument(totalRows: 1000, columns: 64)
+        var prev = makeSignature(from: doc, viewportStart: 0, viewportHeight: 400)
+        var curr = makeSignature(from: doc, viewportStart: 142, viewportHeight: 400)
+
+        // Overwrite left 18 columns (~28% width) with a textured stationary sidebar (like Feishu/VS Code).
+        var prevSamples = prev.samples
+        var currSamples = curr.samples
+        for y in 0..<400 {
+            for x in 0..<18 {
+                let sidebarLuma = UInt8(((y * 7 + x * 19) % 180) + 30)
+                prevSamples[y * 64 + x] = sidebarLuma
+                currSamples[y * 64 + x] = sidebarLuma
+            }
+            // Add a localized hover highlight on a 24px band in the current frame.
+            if (180..<204).contains(y) {
+                for x in 24..<36 {
+                    currSamples[y * 64 + x] = 245
+                }
+            }
+        }
+        prev = ScrollSignature(rows: 400, columns: 64, samples: prevSamples, texture: prev.texture)
+        curr = ScrollSignature(rows: 400, columns: 64, samples: currSamples, texture: curr.texture)
+
+        guard case .forward(let join) = ScrollAlignment.match(prev, curr) else {
+            return XCTFail("Expected .forward match with fixed sidebar and hover highlight")
+        }
+        XCTAssertEqual(join.shift, 142)
+    }
+
+
+    func testScrollAlignmentHandlesSparseDocumentAndWideJump() {
+        // Sparse document: mostly white background with occasional distinct text lines.
+        let columns = 64
+        var doc = Array(repeating: Array(repeating: UInt8(250), count: columns), count: 1200)
+        for lineIndex in 0..<24 {
+            let baseY = 20 + lineIndex * 48
+            for dy in 0..<5 {
+                let y = baseY + dy
+                for x in 4..<52 {
+                    let hash = (lineIndex * 73 + x * 29 + dy * 17) % 100
+                    if hash < 35 {
+                        doc[y][x] = UInt8(30 + (hash * 3))
+                    }
+                }
+            }
+        }
+
+        // 324px jump on a 400px viewport (81% of viewport, > old 76% cap).
+        let prev = makeSignature(from: doc, viewportStart: 0, viewportHeight: 400)
+        let curr = makeSignature(from: doc, viewportStart: 324, viewportHeight: 400)
+
+        guard case .forward(let join) = ScrollAlignment.match(prev, curr) else {
+            return XCTFail("Expected .forward match on sparse document with 81% viewport jump")
+        }
+        XCTAssertEqual(join.shift, 324)
+    }
+
+
+    func testScrollAlignmentRejectsUnrelatedTopAndBottomSparsePages() {
+        let columns = 64
+        var topDoc = Array(repeating: Array(repeating: UInt8(250), count: columns), count: 400)
+        var bottomDoc = Array(repeating: Array(repeating: UInt8(250), count: columns), count: 400)
+
+        // Short unrelated text lines (~12% row width) on white background at top vs bottom.
+        for i in 0..<8 {
+            let yTop = 24 + i * 44
+            for dy in 0..<4 {
+                for x in 6..<14 {
+                    topDoc[yTop + dy][x] = UInt8(25 + ((i * 37 + x * 13) % 40))
+                }
+            }
+            let yBot = 30 + i * 44
+            for dy in 0..<4 {
+                for x in 18..<26 {
+                    bottomDoc[yBot + dy][x] = UInt8(25 + ((i * 53 + x * 19) % 40))
+                }
+            }
+        }
+
+        let topSig = makeSignature(from: topDoc, viewportStart: 0, viewportHeight: 400)
+        let bottomSig = makeSignature(from: bottomDoc, viewportStart: 0, viewportHeight: 400)
+        XCTAssertEqual(ScrollAlignment.match(topSig, bottomSig), .uncertain)
+    }
+
+
     @MainActor
     func testImageDocumentUndoRedoAndColorSpacePreservation() throws {
         let p3Image = makeTestImage(width: 200, height: 100, colorSpaceName: CGColorSpace.displayP3)

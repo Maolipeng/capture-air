@@ -75,7 +75,17 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
+    private struct BridgeFrame {
+        let image: CGImage
+        let signature: ScrollSignature
+        let edge: ScrollCaptureEdge
+        let join: ScrollAlignment.Join
+    }
+
     let queue = DispatchQueue(label: "com.captureair.scroll.frames", qos: .userInitiated)
+    private let ioQueue = DispatchQueue(label: "com.captureair.scroll.io", qos: .utility)
+    private let pendingLock = NSLock()
+    private var pendingImages: [URL: CGImage] = [:]
     private let directory: URL
     private var context: CIContext { ImageDocument.sharedCIContext }
     private let onProgress: @Sendable (ScrollProgress) -> Void
@@ -84,7 +94,8 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var latestEdge: ScrollCaptureEdge { addedEdges.last ?? .bottom }
     private var latestSeamIndex: Int { latestEdge == .top ? 1 : entries.count - 1 }
     private var latest: (buffer: CVPixelBuffer, signature: ScrollSignature)?
-    private var bridgeCandidate: (buffer: CVPixelBuffer, signature: ScrollSignature, edge: ScrollCaptureEdge, join: ScrollAlignment.Join)?
+    private var bridgeChain: [BridgeFrame] = []
+    private var lockedEdge: ScrollCaptureEdge?
     private var observed: ScrollSignature?
     private var firstPendingTime: CFAbsoluteTime?
     private var lastStreamCheckTime: CFAbsoluteTime = 0
@@ -128,10 +139,10 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
 
         let now = CFAbsoluteTimeGetCurrent()
-        // While scrolling continuously or rapidly, opportunistically stitch
-        // intermediate frames (and maintain a rolling bridge candidate) so fast
-        // flicks don't overshoot overlap and the side preview updates live.
-        if !entries.isEmpty, now - lastStreamCheckTime >= 0.055 {
+        // Evaluate every incoming stream frame (~24fps) to opportunistically stitch
+        // intermediate frames and maintain a rolling bridge chain so fast trackpad flicks
+        // don't overshoot overlap.
+        if !entries.isEmpty, now - lastStreamCheckTime >= 0.025 {
             lastStreamCheckTime = now
             evaluateStreamingFrame(buffer: buffer, signature: signature)
             if atLimit || phase == .storageFailure {
@@ -166,7 +177,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             accepting = false
             settle?.cancel()
             latest = nil
-            bridgeCandidate = nil
+            bridgeChain.removeAll()
             firstPendingTime = nil
             publish(entries.isEmpty
                 ? L10n.t("采集已中断，请取消后重试。", "Capture interrupted. Cancel and try again.")
@@ -182,10 +193,14 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                 entries[0].seam = 0
                 entries[0].seamRange = nil
             }
-            try? FileManager.default.removeItem(at: removed.file)
+            removePendingImage(for: removed.file)
+            let removedFile = removed.file
+            ioQueue.async {
+                try? FileManager.default.removeItem(at: removedFile)
+            }
             settle?.cancel()
             latest = nil
-            bridgeCandidate = nil
+            bridgeChain.removeAll()
             firstPendingTime = nil
             atLimit = false
             updatePreview(at: edge)
@@ -225,12 +240,22 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
     }
 
+    func setLockedEdge(_ edge: ScrollCaptureEdge?) {
+        queue.async { [self] in
+            lockedEdge = edge
+            if let edge, let lastBridge = bridgeChain.last, lastBridge.edge != edge {
+                bridgeChain.removeAll()
+            }
+        }
+    }
+
     func stopAccepting() {
         queue.async { [self] in
             accepting = false
+            lockedEdge = nil
             settle?.cancel()
             latest = nil
-            bridgeCandidate = nil
+            bridgeChain.removeAll()
             firstPendingTime = nil
         }
     }
@@ -283,18 +308,29 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     private func match(_ signature: ScrollSignature) -> FrameMatch {
         guard let first = entries.first, let last = entries.last else { return .uncertain }
-        if signature.resembles(first.signature) || signature.resembles(last.signature) { return .aligned }
+        if let lockedEdge {
+            let anchor = lockedEdge == .top ? first : last
+            if signature.resembles(anchor.signature) { return .aligned }
+        } else if signature.resembles(first.signature) || signature.resembles(last.signature) {
+            return .aligned
+        }
 
         if entries.count == 1 {
             switch ScrollAlignment.directionalMatch(first.signature, signature) {
-            case .forward(let join): return .extending(.bottom, join)
-            case .reverse(let join?): return .extending(.top, join)
-            case .reverse(nil), .uncertain: return .uncertain
+            case .forward(let join) where lockedEdge != .top: return .extending(.bottom, join)
+            case .reverse(let join?) where lockedEdge != .bottom: return .extending(.top, join)
+            case .forward, .reverse: return .withinCapture
+            case .uncertain: return .uncertain
             }
         }
 
         let span = last.offset - first.offset
-        let edges: [ScrollCaptureEdge] = latestEdge == .top ? [.top, .bottom] : [.bottom, .top]
+        let edges: [ScrollCaptureEdge]
+        if let lockedEdge {
+            edges = [lockedEdge]
+        } else {
+            edges = latestEdge == .top ? [.top, .bottom] : [.bottom, .top]
+        }
         var withinCapture = false
         for edge in edges {
             let anchor = edge == .top ? first : last
@@ -302,68 +338,112 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             case (.top, .reverse(let join?)): return .extending(.top, join)
             case (.bottom, .forward(let join)): return .extending(.bottom, join)
             case (.top, .forward(let join)), (.bottom, .reverse(let join?)):
-                withinCapture = withinCapture || join.shift <= span
+                if join.shift <= span {
+                    withinCapture = true
+                }
             default: break
             }
+            // If the current edge already confirmed the viewport bounced back inside the capture,
+            // do not probe the opposite far edge (prevents false matches between bottom & top).
+            if withinCapture { return .withinCapture }
         }
-        return withinCapture ? .withinCapture : .uncertain
+        return .uncertain
     }
 
-    /// Commit larger moves during the scroll and retain a smaller match as a bridge.
+    /// Commit larger moves during the scroll and maintain a rolling chain of smaller
+    /// intermediate frames so fast flicks can bridge across >84% viewport jumps.
     private func evaluateStreamingFrame(buffer: CVPixelBuffer, signature: ScrollSignature) {
         var result = match(signature)
-        if case .uncertain = result, let bridge = bridgeCandidate {
-            bridgeCandidate = nil
-            guard appendFrame(buffer: bridge.buffer, signature: bridge.signature, edge: bridge.edge,
-                              join: bridge.join, phase: .settling) else { return }
-            firstPendingTime = nil
-            result = match(signature)
+        if case .uncertain = result {
+            if commitBridgesIfHelpful(for: signature, phase: .settling) {
+                firstPendingTime = nil
+                result = match(signature)
+            }
         }
 
         guard case .extending(let edge, let join) = result else {
-            bridgeCandidate = nil
+            if case .withinCapture = result {
+                bridgeChain.removeAll()
+            }
             return
         }
         guard seamRange(for: edge, join: join) != nil else { return }
 
-        if Double(join.shift) / Double(signature.rows) >= 0.34 {
-            bridgeCandidate = nil
-            if appendFrame(buffer: buffer, signature: signature, edge: edge, join: join, phase: .settling) {
+        if Double(join.shift) / Double(signature.rows) >= 0.30 {
+            bridgeChain.removeAll()
+            if let image = makeCGImage(from: buffer),
+               appendFrame(image: image, signature: signature, edge: edge, join: join, phase: .settling) {
                 latest = nil
                 firstPendingTime = nil
             }
-        } else if bridgeCandidate?.edge != edge || join.shift >= (bridgeCandidate?.join.shift ?? 0) {
-            bridgeCandidate = (buffer, signature, edge, join)
+            return
         }
+
+        // Keep bridges in a single direction; only add a bridge if it advances past the last bridge.
+        if let lastBridge = bridgeChain.last, lastBridge.edge != edge {
+            bridgeChain.removeAll()
+        }
+        let minAdvance = max(12, signature.rows / 25)
+        let shouldRecord = bridgeChain.last.map { join.shift >= $0.join.shift + minAdvance } ?? true
+        if shouldRecord, let image = makeCGImage(from: buffer) {
+            bridgeChain.append(BridgeFrame(image: image, signature: signature, edge: edge, join: join))
+            if bridgeChain.count > 4 {
+                bridgeChain.removeFirst()
+            }
+        }
+    }
+
+    /// Tries to bridge an `.uncertain` frame through the most recent matching intermediate bridge.
+    private func commitBridgesIfHelpful(for signature: ScrollSignature, phase: ScrollCapturePhase) -> Bool {
+        guard !bridgeChain.isEmpty else { return false }
+        for idx in stride(from: bridgeChain.count - 1, through: 0, by: -1) {
+            let bridge = bridgeChain[idx]
+            let matchesBridge: Bool
+            switch (bridge.edge, ScrollAlignment.directionalMatch(bridge.signature, signature)) {
+            case (.bottom, .forward): matchesBridge = true
+            case (.top, .reverse(.some)): matchesBridge = true
+            default: matchesBridge = false
+            }
+            if matchesBridge {
+                bridgeChain.removeAll()
+                return appendFrame(image: bridge.image, signature: bridge.signature, edge: bridge.edge,
+                                   join: bridge.join, phase: phase)
+            }
+        }
+        return false
     }
 
     private func commitStableFrame(isSettled: Bool = true) {
         settle = nil
         firstPendingTime = nil
         guard accepting, !atLimit else {
-            bridgeCandidate = nil
+            bridgeChain.removeAll()
             return
         }
         guard let frame = latest else {
-            bridgeCandidate = nil
+            bridgeChain.removeAll()
             if isSettled, phase == .settling, !entries.isEmpty { publish(status, phase: .ready) }
             return
         }
         latest = nil
         let nextPhase: ScrollCapturePhase = isSettled ? .ready : .settling
-        let bridge = bridgeCandidate
-        bridgeCandidate = nil
 
         guard !entries.isEmpty else {
-            appendFrame(buffer: frame.buffer, signature: frame.signature, edge: .bottom, join: nil, phase: nextPhase)
+            bridgeChain.removeAll()
+            if let image = makeCGImage(from: frame.buffer) {
+                appendFrame(image: image, signature: frame.signature, edge: .bottom, join: nil, phase: nextPhase)
+            }
             return
         }
 
         var result = match(frame.signature)
-        if case .uncertain = result, let bridge {
-            guard appendFrame(buffer: bridge.buffer, signature: bridge.signature, edge: bridge.edge,
-                              join: bridge.join, phase: .settling) else { return }
-            result = match(frame.signature)
+        if case .uncertain = result {
+            if commitBridgesIfHelpful(for: frame.signature, phase: .settling) {
+                result = match(frame.signature)
+            }
+        }
+        if isSettled {
+            bridgeChain.removeAll()
         }
 
         switch result {
@@ -372,9 +452,16 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         case .withinCapture:
             publish(L10n.t("当前位置已截取，滚到长图边缘可继续拼接。", "This area is already captured. Scroll past either edge to extend it."), phase: .withinCapture)
         case .uncertain:
-            publish(L10n.t("无法确认重叠，请滚回已拼接的边缘附近。", "Overlap unclear. Scroll back near an edge of the capture."), phase: .overlapLost)
+            if isSettled {
+                publish(L10n.t("无法确认重叠，请滚回已拼接的边缘附近。", "Overlap unclear. Scroll back near an edge of the capture."), phase: .overlapLost)
+            } else {
+                publish(L10n.t("等待画面稳定…", "Waiting for the page to settle…"), phase: .settling)
+            }
         case .extending(let edge, let join):
-            appendFrame(buffer: frame.buffer, signature: frame.signature, edge: edge, join: join, phase: nextPhase)
+            bridgeChain.removeAll()
+            if let image = makeCGImage(from: frame.buffer) {
+                appendFrame(image: image, signature: frame.signature, edge: edge, join: join, phase: nextPhase)
+            }
         }
     }
 
@@ -393,15 +480,35 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         return minimum <= maximum ? minimum...maximum : nil
     }
 
+    private func makeCGImage(from buffer: CVPixelBuffer) -> CGImage? {
+        let source = CIImage(cvPixelBuffer: buffer)
+        return context.createCGImage(source, from: source.extent)
+    }
+
+    private func storePendingImage(_ image: CGImage, for file: URL) {
+        pendingLock.withLock { pendingImages[file] = image }
+    }
+
+    private func removePendingImage(for file: URL) {
+        pendingLock.withLock { _ = pendingImages.removeValue(forKey: file) }
+    }
+
+    private func loadImage(for file: URL) -> CGImage? {
+        if let pending = pendingLock.withLock({ pendingImages[file] }) {
+            return pending
+        }
+        return Self.load(file)
+    }
+
     @discardableResult
     private func appendFrame(
-        buffer: CVPixelBuffer,
+        image: CGImage,
         signature: ScrollSignature,
         edge: ScrollCaptureEdge,
         join: ScrollAlignment.Join?,
         phase nextPhase: ScrollCapturePhase
     ) -> Bool {
-        let width = CVPixelBufferGetWidth(buffer)
+        let width = image.width
         let offset: Int
         var seam = 0
         var range: ClosedRange<Int>?
@@ -422,16 +529,18 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             let bottom = max(offset + signature.rows, entries.last.map { $0.offset + $0.signature.rows } ?? 0)
             let height = bottom - top
             guard height <= 16_000, width * height <= 64_000_000, entries.count < 200 else { throw Rejected.limits }
-            let source = CIImage(cvPixelBuffer: buffer)
-            guard let image = context.createCGImage(source, from: source.extent) else { throw Rejected.storage }
             let file = directory.appending(path: "\(UUID()).png")
-            guard let output = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-                throw Rejected.storage
-            }
-            CGImageDestinationAddImage(output, image, nil)
-            guard CGImageDestinationFinalize(output) else {
-                try? FileManager.default.removeItem(at: file)
-                throw Rejected.storage
+            storePendingImage(image, for: file)
+            ioQueue.async { [weak self] in
+                guard let output = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                    return
+                }
+                CGImageDestinationAddImage(output, image, nil)
+                if CGImageDestinationFinalize(output) {
+                    self?.removePendingImage(for: file)
+                } else {
+                    try? FileManager.default.removeItem(at: file)
+                }
             }
             let thumbnail = makeThumbnail(image)
             if edge == .top, join != nil {
@@ -513,7 +622,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         guard entries.count >= 2, let range = entries[latestSeamIndex].seamRange else { return nil }
         let prev = entries[latestSeamIndex - 1]
         let curr = entries[latestSeamIndex]
-        guard let prevImg = Self.load(prev.file), let currImg = Self.load(curr.file),
+        guard let prevImg = loadImage(for: prev.file), let currImg = loadImage(for: curr.file),
               prevImg.width == currImg.width else { return nil }
 
         let shift = curr.offset - prev.offset
@@ -556,7 +665,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         progress: @Sendable (Double) -> Void
     ) throws -> RenderOutput {
         guard let first = entries.first, let last = entries.last else { throw Rejected.noFrame }
-        guard let firstImage = Self.load(first.file) else { throw Rejected.storage }
+        guard let firstImage = loadImage(for: first.file) else { throw Rejected.storage }
         try cancellation.check()
         if entries.count == 1 { return RenderOutput(image: firstImage, didSuppressStationaryOverlays: false) }
         let width = firstImage.width
@@ -582,7 +691,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         var donorCache: [Int: CGImage] = [0: firstImage]
         func loadDonor(_ idx: Int) -> CGImage? {
             if let cached = donorCache[idx] { return cached }
-            guard let img = Self.load(entries[idx].file) else { return nil }
+            guard let img = loadImage(for: entries[idx].file) else { return nil }
             if donorCache.count >= 4 {
                 if let evict = donorCache.keys.first(where: { $0 != 0 && $0 != idx }) {
                     donorCache.removeValue(forKey: evict)
@@ -598,7 +707,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             try autoreleasepool {
                 let end = endRow(at: index)
                 let length = end - entry.seam
-                guard length > 0, let image = (index == 0 ? firstImage : Self.load(entry.file)),
+                guard length > 0, let image = (index == 0 ? firstImage : loadImage(for: entry.file)),
                       image.width == width, image.height == entry.signature.rows,
                       let slice = image.cropping(to: CGRect(x: 0, y: entry.seam, width: width, height: length)) else {
                     throw Rejected.storage
@@ -665,10 +774,11 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         let width = CVPixelBufferGetWidth(buffer)
         let rows = CVPixelBufferGetHeight(buffer)
         guard width >= 48, rows >= 64, let pixels = CVPixelBufferGetBaseAddress(buffer) else { return nil }
-        let columns = min(64, width / 2)
+        let columns = min(96, width / 2)
         let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
-        let edge = max(1, width / 22)
-        let positions = (0..<columns).map { (edge + $0 * (width - 2 * edge) / columns) * 4 }
+        let edge = max(2, width / 22)
+        let usableWidth = max(1, width - 2 * edge)
+        let positions = (0..<columns).map { (edge + $0 * usableWidth / columns) * 4 }
         var samples: [UInt8] = []
         var texture: [UInt8] = []
         samples.reserveCapacity(rows * columns)
@@ -678,10 +788,11 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             var darkest: UInt8 = 255
             var brightest: UInt8 = 0
             for x in positions {
-                let red = Int(row[x + 2]) * 54
-                let green = Int(row[x + 1]) * 183
-                let blue = Int(row[x]) * 19
-                let luma = UInt8((red + green + blue) >> 8)
+                // 3-tap horizontal [1, 2, 1]/4 filter reduces 1px thin-glyph aliasing & subpixel jitter.
+                let l0 = (Int(row[x - 2]) * 54 + Int(row[x - 3]) * 183 + Int(row[x - 4]) * 19) >> 8
+                let l1 = (Int(row[x + 2]) * 54 + Int(row[x + 1]) * 183 + Int(row[x]) * 19) >> 8
+                let l2 = (Int(row[x + 6]) * 54 + Int(row[x + 5]) * 183 + Int(row[x + 4]) * 19) >> 8
+                let luma = UInt8((l0 + l1 * 2 + l2) >> 2)
                 samples.append(luma)
                 darkest = min(darkest, luma)
                 brightest = max(brightest, luma)

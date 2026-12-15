@@ -228,6 +228,7 @@ final class ScrollingCapture {
         }
         let targetCGPoint = CGPoint(x: target.x, y: primaryHeight - target.y)
         let scrollsUp = state.progress.latestEdge == .top
+        collector.setLockedEdge(scrollsUp ? .top : .bottom)
         var stepController = ScrollAutoStepController(viewportPoints: desktopRegion.height)
 
         autoScrollTask?.cancel()
@@ -323,6 +324,7 @@ final class ScrollingCapture {
     private func stopAutoScroll(notice: String?) {
         autoScrollTask?.cancel()
         autoScrollTask = nil
+        collector.setLockedEdge(nil)
         removeAutoScrollInterruptMonitor()
         state.isAutoScrolling = false
         state.autoScrollNotice = notice

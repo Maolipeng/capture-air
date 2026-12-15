@@ -105,8 +105,8 @@ public enum ScrollAlignment {
         var top = 0
         var sawTexturedTop = false
         for y in 0..<maxTop {
-            let dist = rowDistance(previous, y, current, y)
-            if dist <= 2 {
+            let dist = fullRowDistance(previous, y, current, y)
+            if dist <= 3.0 {
                 if current.texture[y] >= 16 { sawTexturedTop = true }
                 top = y + 1
             } else {
@@ -121,8 +121,8 @@ public enum ScrollAlignment {
         for offset in 0..<maxBottom {
             let y = height - 1 - offset
             guard y > top + 48 else { break }
-            let dist = rowDistance(previous, y, current, y)
-            if dist <= 2 {
+            let dist = fullRowDistance(previous, y, current, y)
+            if dist <= 3.0 {
                 if current.texture[y] >= 16 { sawTexturedBottom = true }
                 bottom = offset + 1
             } else {
@@ -153,126 +153,317 @@ public enum ScrollAlignment {
         guard activeHeight >= 48 else { return .uncertain }
 
         let minShift = max(4, activeHeight / 160)
-        let maxShift = min(activeHeight * 76 / 100, activeHeight - 36)
+        let maxShift = min(activeHeight * 84 / 100, activeHeight - 40)
         guard maxShift >= minShift else { return .uncertain }
 
-        // Stage 1: Fast 1px-resolution coarse pass using sparse rows & columns so sharp
-        // 1px lines/code never fall between stride steps.
-        let coarseColumnStride = max(2, current.columns / 10)
+        let activeColumns = detectActiveColumns(previous, current, activeTop: activeTop, activeBottom: activeBottom)
+        let coarseStride = max(1, activeColumns.count / 16)
+        var coarseColumns: [Int] = []
+        coarseColumns.reserveCapacity((activeColumns.count + coarseStride - 1) / coarseStride)
+        var colIdx = 0
+        while colIdx < activeColumns.count {
+            coarseColumns.append(activeColumns[colIdx])
+            colIdx += coarseStride
+        }
+
+        let currentTexturedRows = (activeTop..<activeBottom).filter { current.texture[$0] >= 12 }
+
+        // Stage 1: Fast 1px-resolution coarse pass guided by known textured rows and active
+        // scrolling columns so sparse pages and fixed sidebars don't drop the true shift.
         var coarseCandidates: [Candidate] = []
         coarseCandidates.reserveCapacity((maxShift - minShift + 1) * 2)
         for direction in [1, -1] {
             for magnitude in minShift...maxShift {
                 let shift = direction * magnitude
-                if let error = score(previous, current, shift: shift, activeTop: activeTop,
-                                     activeBottom: activeBottom, sampleRows: 18, columnStride: coarseColumnStride) {
+                if let error = score(
+                    previous, current, shift: shift,
+                    activeTop: activeTop, activeBottom: activeBottom,
+                    texturedRows: currentTexturedRows,
+                    sampleRows: 32, columns: coarseColumns
+                ) {
                     coarseCandidates.append(Candidate(shift: shift, error: error))
                 }
             }
         }
         guard !coarseCandidates.isEmpty else { return .uncertain }
 
-        // Stage 2: Refine top candidates at full column width and dense row sampling.
-        let refined = coarseCandidates.sorted(by: { $0.error < $1.error }).prefix(28).compactMap { candidate -> Candidate? in
-            guard let error = score(previous, current, shift: candidate.shift, activeTop: activeTop,
-                                    activeBottom: activeBottom, sampleRows: 80, columnStride: 1) else {
+        // Stage 2: Refine top candidates (plus ±1px neighbors of top hits) at full active width.
+        let sortedCoarse = coarseCandidates.sorted(by: { $0.error < $1.error })
+        var candidateShifts: [Int] = []
+        var seenShifts = Set<Int>()
+        candidateShifts.reserveCapacity(52)
+        for (idx, candidate) in sortedCoarse.prefix(36).enumerated() {
+            if seenShifts.insert(candidate.shift).inserted {
+                candidateShifts.append(candidate.shift)
+            }
+            if idx < 8 {
+                for delta in [-1, 1] {
+                    let neighbor = candidate.shift + delta
+                    let mag = abs(neighbor)
+                    if mag >= minShift, mag <= maxShift, seenShifts.insert(neighbor).inserted {
+                        candidateShifts.append(neighbor)
+                    }
+                }
+            }
+        }
+
+        let refined = candidateShifts.compactMap { shift -> Candidate? in
+            guard let error = score(
+                previous, current, shift: shift,
+                activeTop: activeTop, activeBottom: activeBottom,
+                texturedRows: currentTexturedRows,
+                sampleRows: 96, columns: activeColumns
+            ) else {
                 return nil
             }
-            return Candidate(shift: candidate.shift, error: error)
+            return Candidate(shift: shift, error: error)
         }.sorted { $0.error < $1.error }
 
-        guard let best = refined.first, best.error <= 6.2 else { return .uncertain }
-        if let alternative = refined.first(where: { abs($0.shift - best.shift) > 3 }),
-           alternative.error - best.error < max(0.65, best.error * 0.30) {
-            return .uncertain
+        guard let best = refined.first else { return .uncertain }
+        let bestOverlap = activeHeight - abs(best.shift)
+        let isNarrowOverlap = bestOverlap * 4 < activeHeight
+        let maxAllowedError = isNarrowOverlap ? 4.5 : 6.2
+        guard best.error <= maxAllowedError else { return .uncertain }
+        if let alternative = refined.first(where: { abs($0.shift - best.shift) > 3 }) {
+            let requiredMargin = best.error <= 0.6
+                ? max(0.45, best.error * 0.55)
+                : max(0.75, best.error * 0.30)
+            if alternative.error - best.error < requiredMargin {
+                return .uncertain
+            }
         }
         if best.shift < 0 {
             let shift = -best.shift
-            let join = seam(current, previous, shift: shift, activeTop: activeTop, activeBottom: activeBottom)
-                .map { Join(shift: shift, seam: $0.start, seamRange: $0.range) }
+            let join = seam(
+                current, previous, shift: shift,
+                activeTop: activeTop, activeBottom: activeBottom,
+                columns: activeColumns
+            ).map { Join(shift: shift, seam: $0.start, seamRange: $0.range) }
             return .reverse(join)
         }
-        guard let seam = seam(previous, current, shift: best.shift, activeTop: activeTop, activeBottom: activeBottom) else {
+        guard let seam = seam(
+            previous, current, shift: best.shift,
+            activeTop: activeTop, activeBottom: activeBottom,
+            columns: activeColumns
+        ) else {
             return .uncertain
         }
         return .forward(Join(shift: best.shift, seam: seam.start, seamRange: seam.range))
     }
 
+    /// Excludes textured stationary columns (fixed sidebars, right panels, vertical floating chrome)
+    /// so row distances focus on the actually scrolling pane.
+    private static func detectActiveColumns(
+        _ previous: ScrollSignature, _ current: ScrollSignature,
+        activeTop: Int, activeBottom: Int
+    ) -> [Int] {
+        let cols = current.columns
+        let activeHeight = activeBottom - activeTop
+        guard cols >= 16, activeHeight >= 32 else { return Array(0..<cols) }
+
+        let rowStep = max(1, activeHeight / 72)
+        var sampledRows = 0
+        var prevSampledVal = [UInt8](repeating: 0, count: cols)
+        var colTextured = [Int](repeating: 0, count: cols)
+        var colStationaryTextured = [Int](repeating: 0, count: cols)
+
+        previous.samples.withUnsafeBufferPointer { aBuf in
+            current.samples.withUnsafeBufferPointer { bBuf in
+                guard let ap = aBuf.baseAddress, let bp = bBuf.baseAddress else { return }
+                var firstRow = true
+                for y in stride(from: activeTop, to: activeBottom, by: rowStep) {
+                    let rowBase = y * cols
+                    if firstRow {
+                        for x in 0..<cols { prevSampledVal[x] = bp[rowBase &+ x] }
+                        firstRow = false
+                        continue
+                    }
+                    sampledRows &+= 1
+                    for x in 0..<cols {
+                        let av = ap[rowBase &+ x]
+                        let bv = bp[rowBase &+ x]
+                        let prevV = prevSampledVal[x]
+                        prevSampledVal[x] = bv
+                        let vGrad = bv >= prevV ? Int(bv - prevV) : Int(prevV - bv)
+                        if vGrad >= 10 {
+                            colTextured[x] &+= 1
+                            let diff = av >= bv ? Int(av - bv) : Int(bv - av)
+                            if diff <= 4 {
+                                colStationaryTextured[x] &+= 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        guard sampledRows >= 8 else { return Array(0..<cols) }
+        let minTextured = max(4, sampledRows / 12)
+        var active: [Int] = []
+        active.reserveCapacity(cols)
+        for x in 0..<cols {
+            let isTexturedSidebar = colTextured[x] >= minTextured
+                && colStationaryTextured[x] * 10 >= colTextured[x] * 8
+            if !isTexturedSidebar {
+                active.append(x)
+            }
+        }
+        return active.count >= max(8, cols / 4) ? active : Array(0..<cols)
+    }
+
     private static func score(
         _ previous: ScrollSignature, _ current: ScrollSignature,
         shift: Int, activeTop: Int, activeBottom: Int,
-        sampleRows: Int, columnStride: Int
+        texturedRows: [Int],
+        sampleRows: Int, columns: [Int]
     ) -> Double? {
         let validLower = max(activeTop, activeTop - shift)
         let validUpper = min(activeBottom, activeBottom - shift)
         let overlap = validUpper - validLower
         guard overlap >= 24 else { return nil }
 
-        let pad = overlap / 10
+        let pad = min(overlap / 12, 24)
         let lower = validLower + pad
         let upper = validUpper - pad
         guard upper > lower else { return nil }
 
-        let step = max(1, (upper - lower) / sampleRows)
-        var total = 0
-        var informative = 0
-        var inconsistent = 0
+        let startIdx = lowerBound(texturedRows, target: lower)
+        let endIdx = lowerBound(texturedRows, target: upper)
+        let texturedCount = endIdx - startIdx
+        let cols = previous.columns
+        let colCount = columns.count
+        guard colCount > 0 else { return nil }
+        let invColCount = 1.0 / Double(colCount)
 
-        for row in stride(from: lower, to: upper, by: step) {
-            let other = row + shift
-            guard max(current.texture[row], previous.texture[other]) >= 16 else { continue }
-            let distance = rowDistance(previous, other, current, row, strideBy: columnStride)
-            // Skip rows that are completely stationary chrome inside the viewport (e.g., floating pill).
-            if distance > 9 && rowDistance(previous, row, current, row, strideBy: columnStride) <= 1 {
-                continue
+        return previous.samples.withUnsafeBufferPointer { aBuf in
+            current.samples.withUnsafeBufferPointer { bBuf in
+                columns.withUnsafeBufferPointer { cBuf -> Double? in
+                    guard let ap = aBuf.baseAddress, let bp = bBuf.baseAddress, let cp = cBuf.baseAddress else { return nil }
+
+                    @inline(__always)
+                    func dist(_ ay: Int, _ by: Int) -> Double {
+                        let aStart = ay * cols
+                        let bStart = by * cols
+                        var acc = 0
+                        for i in 0..<colCount {
+                            let x = cp[i]
+                            let av = Int(ap[aStart &+ x])
+                            let bv = Int(bp[bStart &+ x])
+                            acc &+= av >= bv ? av - bv : bv - av
+                        }
+                        return Double(acc) * invColCount
+                    }
+
+                    var total = 0.0
+                    var informative = 0
+                    var inconsistent = 0
+
+                    if texturedCount >= 3 {
+                        let step = max(1, texturedCount / sampleRows)
+                        var idx = startIdx
+                        while idx < endIdx {
+                            let row = texturedRows[idx]
+                            let other = row + shift
+                            let distance = dist(other, row)
+                            // Skip rows that are stationary chrome inside the viewport (e.g., floating pill).
+                            if distance > 9.0 && dist(row, row) <= 2.5 {
+                                idx += step
+                                continue
+                            }
+                            total += distance < 24.0 ? distance : 24.0
+                            informative += 1
+                            if distance > 9.0 { inconsistent += 1 }
+                            idx += step
+                        }
+                    } else {
+                        let step = max(1, (upper - lower) / sampleRows)
+                        for row in stride(from: lower, to: upper, by: step) {
+                            let other = row + shift
+                            guard max(current.texture[row], previous.texture[other]) >= 12 else { continue }
+                            let distance = dist(other, row)
+                            if distance > 9.0 && dist(row, row) <= 2.5 {
+                                continue
+                            }
+                            total += distance < 24.0 ? distance : 24.0
+                            informative += 1
+                            if distance > 9.0 { inconsistent += 1 }
+                        }
+                    }
+
+                    let minInformative = overlap * 4 < (activeBottom - activeTop) ? 5 : 3
+                    guard informative >= minInformative, inconsistent * 10 <= informative * 3 else { return nil }
+                    return total / Double(informative)
+                }
             }
-            total += min(distance, 24)
-            informative += 1
-            if distance > 9 { inconsistent += 1 }
         }
+    }
 
-        guard informative >= 3, inconsistent * 4 <= informative else { return nil }
-        return Double(total) / Double(informative)
+    private static func lowerBound(_ sorted: [Int], target: Int) -> Int {
+        var lo = 0
+        var hi = sorted.count
+        while lo < hi {
+            let mid = (lo + hi) >> 1
+            if sorted[mid] < target {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        return lo
     }
 
     private static func seam(
         _ previous: ScrollSignature, _ current: ScrollSignature,
-        shift: Int, activeTop: Int, activeBottom: Int
+        shift: Int, activeTop: Int, activeBottom: Int,
+        columns: [Int]
     ) -> (start: Int, range: ClosedRange<Int>)? {
         let validLower = activeTop
         let validUpper = activeBottom - shift
         let overlap = validUpper - validLower
         guard overlap >= 16 else { return nil }
 
-        let lower = max(validLower + 1, validLower + overlap / 8)
-        let upper = min(validUpper - 1, validUpper - overlap / 8)
+        let pad = min(overlap / 10, 20)
+        let lower = max(validLower + 1, validLower + pad)
+        let upper = min(validUpper - 1, validUpper - pad)
         guard upper > lower else { return nil }
 
         let midpoint = (lower + upper) / 2
-        var best: (row: Int, cost: Int)?
-        for row in lower...upper where current.texture[row] >= 16 {
-            let moved = rowDistance(previous, row + shift, current, row)
-            let stationary = rowDistance(previous, row, current, row)
-            guard moved <= 6, stationary - moved >= 2 else { continue }
-            let cost = abs(row - midpoint) + moved * 6
-            if best.map({ cost < $0.cost }) ?? true { best = (row, cost) }
+        var best: (row: Int, cost: Double, moved: Double)?
+        for row in lower...upper where current.texture[row] >= 12 {
+            let moved = rowDistance(previous, row + shift, current, row, columns: columns)
+            let stationary = rowDistance(previous, row, current, row, columns: columns)
+            guard moved <= 6.5, stationary - moved >= 2.0 else { continue }
+            let cost = Double(abs(row - midpoint)) + moved * 6.0
+            if best.map({ cost < $0.cost }) ?? true { best = (row, cost, moved) }
+        }
+
+        // Fallback: if no textured row passed the strict stationary contrast check (e.g. clean
+        // whitespace divider or repeating subtle layout), pick a near-exact row near midpoint.
+        if best == nil {
+            for row in lower...upper {
+                let moved = rowDistance(previous, row + shift, current, row, columns: columns)
+                guard moved <= 4.0 else { continue }
+                let cost = Double(abs(row - midpoint)) + moved * 8.0
+                if best.map({ cost < $0.cost }) ?? true { best = (row, cost, moved) }
+            }
         }
         guard let best else { return nil }
 
+        let rangeLimit = max(6.5, best.moved + 2.5)
         var low = best.row
         var high = best.row
-        while low > lower, best.row - low < 48, rowDistance(previous, low - 1 + shift, current, low - 1) <= 6 {
+        while low > lower, best.row - low < 48,
+              rowDistance(previous, low - 1 + shift, current, low - 1, columns: columns) <= rangeLimit {
             low -= 1
         }
-        while high < upper, high - best.row < 48, rowDistance(previous, high + 1 + shift, current, high + 1) <= 6 {
+        while high < upper, high - best.row < 48,
+              rowDistance(previous, high + 1 + shift, current, high + 1, columns: columns) <= rangeLimit {
             high += 1
         }
         return (best.row, low...high)
     }
 
-    private static func rowDistance(
-        _ a: ScrollSignature, _ ay: Int, _ b: ScrollSignature, _ by: Int, strideBy: Int = 1
-    ) -> Int {
+    private static func fullRowDistance(_ a: ScrollSignature, _ ay: Int, _ b: ScrollSignature, _ by: Int) -> Double {
         let cols = a.columns
         let aStart = ay * cols
         let bStart = by * cols
@@ -280,17 +471,41 @@ public enum ScrollAlignment {
             b.samples.withUnsafeBufferPointer { bBuf -> Int in
                 guard let ap = aBuf.baseAddress, let bp = bBuf.baseAddress else { return 0 }
                 var acc = 0
-                var x = 0
-                while x < cols {
+                for x in 0..<cols {
                     let av = Int(ap[aStart &+ x])
                     let bv = Int(bp[bStart &+ x])
-                    acc &+= (av >= bv ? av - bv : bv - av)
-                    x &+= strideBy
+                    acc &+= av >= bv ? av - bv : bv - av
                 }
                 return acc
             }
         }
-        return sum / ((cols + strideBy - 1) / strideBy)
+        return Double(sum) / Double(max(1, cols))
+    }
+
+    private static func rowDistance(
+        _ a: ScrollSignature, _ ay: Int, _ b: ScrollSignature, _ by: Int, columns: [Int]
+    ) -> Double {
+        let cols = a.columns
+        let aStart = ay * cols
+        let bStart = by * cols
+        let count = columns.count
+        guard count > 0 else { return 0 }
+        let sum = a.samples.withUnsafeBufferPointer { aBuf in
+            b.samples.withUnsafeBufferPointer { bBuf in
+                columns.withUnsafeBufferPointer { cBuf -> Int in
+                    guard let ap = aBuf.baseAddress, let bp = bBuf.baseAddress, let cp = cBuf.baseAddress else { return 0 }
+                    var acc = 0
+                    for i in 0..<count {
+                        let x = cp[i]
+                        let av = Int(ap[aStart &+ x])
+                        let bv = Int(bp[bStart &+ x])
+                        acc &+= av >= bv ? av - bv : bv - av
+                    }
+                    return acc
+                }
+            }
+        }
+        return Double(sum) / Double(count)
     }
 }
 
