@@ -239,7 +239,16 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         case tailNotCaptured
     }
 
-    func image(allowPartial: Bool, progress: @escaping @Sendable (Double) -> Void) async throws -> CGImage {
+    struct RenderOutput: Sendable {
+        let image: CGImage
+        let didSuppressStationaryOverlays: Bool
+    }
+
+    func image(
+        allowPartial: Bool,
+        suppressStationaryOverlays: Bool = false,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> RenderOutput {
         let token = ScrollStitchCancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -252,7 +261,11 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                            atLimit || [.overlapLost, .storageFailure, .limit, .interrupted].contains(phase) {
                             throw FinishError.tailNotCaptured
                         }
-                        return try render(cancellation: token, progress: progress)
+                        return try render(
+                            cancellation: token,
+                            suppressStationaryOverlays: suppressStationaryOverlays,
+                            progress: progress
+                        )
                     })
                 }
             }
@@ -537,11 +550,15 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                                  startRow: startRow, endRow: endRow)
     }
 
-    private func render(cancellation: ScrollStitchCancellation, progress: @Sendable (Double) -> Void) throws -> CGImage {
+    private func render(
+        cancellation: ScrollStitchCancellation,
+        suppressStationaryOverlays: Bool,
+        progress: @Sendable (Double) -> Void
+    ) throws -> RenderOutput {
         guard let first = entries.first, let last = entries.last else { throw Rejected.noFrame }
         guard let firstImage = Self.load(first.file) else { throw Rejected.storage }
         try cancellation.check()
-        if entries.count == 1 { return firstImage }
+        if entries.count == 1 { return RenderOutput(image: firstImage, didSuppressStationaryOverlays: false) }
         let width = firstImage.width
         let height = last.offset + last.signature.rows - first.offset
         let colorSpace = ImageDocument.compatibleColorSpace(for: firstImage)
@@ -549,6 +566,33 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             throw CaptureError.unableToRender
         }
 
+        let offsets = entries.map(\.offset)
+        var detectedOverlays: [CGRect] = []
+        if suppressStationaryOverlays {
+            let thumbnails = entries.compactMap(\.preview)
+            if thumbnails.count == entries.count {
+                detectedOverlays = ScrollStationaryOverlayFilter.detectStationaryOverlays(
+                    frames: thumbnails,
+                    offsets: offsets,
+                    fullFrameSize: CGSize(width: width, height: firstImage.height)
+                )
+            }
+        }
+
+        var donorCache: [Int: CGImage] = [0: firstImage]
+        func loadDonor(_ idx: Int) -> CGImage? {
+            if let cached = donorCache[idx] { return cached }
+            guard let img = Self.load(entries[idx].file) else { return nil }
+            if donorCache.count >= 4 {
+                if let evict = donorCache.keys.first(where: { $0 != 0 && $0 != idx }) {
+                    donorCache.removeValue(forKey: evict)
+                }
+            }
+            donorCache[idx] = img
+            return img
+        }
+
+        var didSuppress = false
         for (index, entry) in entries.enumerated() {
             try cancellation.check()
             try autoreleasepool {
@@ -560,12 +604,53 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                     throw Rejected.storage
                 }
                 output.draw(slice, in: CGRect(x: 0, y: height - (entry.offset - first.offset) - end, width: width, height: length))
+
+                if !detectedOverlays.isEmpty {
+                    let sliceRange = entry.seam..<end
+                    for overlay in detectedOverlays {
+                        if let donor = ScrollStationaryOverlayFilter.findDonorPatch(
+                            overlayRect: overlay,
+                            sliceRange: sliceRange,
+                            targetIndex: index,
+                            offsets: offsets,
+                            frameHeight: image.height
+                        ), let donorImage = loadDonor(donor.donorIndex),
+                           let patchImage = donorImage.cropping(to: donor.donorSourceRect) {
+                            let patch = donor.targetViewportRect
+                            let destRect = CGRect(
+                                x: patch.minX,
+                                y: CGFloat(height) - CGFloat(entry.offset - first.offset) - patch.maxY,
+                                width: patch.width,
+                                height: patch.height
+                            )
+                            output.draw(patchImage, in: destRect)
+                            didSuppress = true
+                        } else {
+                            let sliceBounds = CGRect(x: 0, y: entry.seam, width: width, height: length)
+                            let patch = overlay.intersection(sliceBounds).integral
+                            if !patch.isNull, patch.width >= 1, patch.height >= 1,
+                               let profile = BackgroundFillRenderer.sampleBorderProfile(around: overlay, in: image) {
+                                let destRect = CGRect(
+                                    x: patch.minX,
+                                    y: CGFloat(height) - CGFloat(entry.offset - first.offset) - patch.maxY,
+                                    width: patch.width,
+                                    height: patch.height
+                                )
+                                output.saveGState()
+                                output.setFillColor(profile.fallback.cgColor)
+                                output.fill(destRect)
+                                output.restoreGState()
+                                didSuppress = true
+                            }
+                        }
+                    }
+                }
             }
             progress(Double(index + 1) / Double(entries.count))
         }
         try cancellation.check()
         guard let image = output.makeImage() else { throw CaptureError.unableToRender }
-        return image
+        return RenderOutput(image: image, didSuppressStationaryOverlays: didSuppress)
     }
 
     private static func load(_ file: URL) -> CGImage? {

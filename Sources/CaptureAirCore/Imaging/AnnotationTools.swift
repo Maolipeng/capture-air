@@ -28,7 +28,7 @@ public enum StampKind: String, CaseIterable, Codable, Sendable, Identifiable {
 }
 
 public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiable {
-    case move, arrow, line, rectangle, ellipse, brush, highlighter, text, callout, stepNumber, stamp, loupe, spotlight, blur, mosaic, solidRedact
+    case move, arrow, line, rectangle, ellipse, brush, highlighter, text, callout, stepNumber, stamp, loupe, spotlight, blur, mosaic, solidRedact, backgroundErase
 
     public var id: String { rawValue }
 
@@ -50,6 +50,7 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiabl
         case .blur: L10n.t("高斯模糊", "Blur")
         case .mosaic: L10n.t("马赛克", "Pixelate")
         case .solidRedact: L10n.t("实色遮盖", "Solid Redact")
+        case .backgroundErase: L10n.t("局部擦除（背景填充）", "Smart Erase (Background Fill)")
         }
     }
 
@@ -71,11 +72,12 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiabl
         case .blur: "aqi.medium"
         case .mosaic: "square.grid.3x3"
         case .solidRedact: "rectangle.fill"
+        case .backgroundErase: "eraser.fill"
         }
     }
 
     public static let primaryTools: [AnnotationTool] = [.move, .arrow, .line, .rectangle, .ellipse, .brush, .text, .callout, .stepNumber, .stamp]
-    public static let secondaryTools: [AnnotationTool] = [.highlighter, .loupe, .spotlight, .blur, .mosaic, .solidRedact]
+    public static let secondaryTools: [AnnotationTool] = [.highlighter, .loupe, .spotlight, .blur, .mosaic, .solidRedact, .backgroundErase]
 
     /// Semantic default color per tool (e.g. yellow highlighter, black solid redaction, blue brush/callout, green stamp, red arrow).
     public var defaultColor: AnnotationColor {
@@ -92,7 +94,7 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiabl
     public var supportsColor: Bool {
         switch self {
         case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .text, .callout, .stepNumber, .stamp, .solidRedact: true
-        case .move, .spotlight, .loupe, .blur, .mosaic: false
+        case .move, .spotlight, .loupe, .blur, .mosaic, .backgroundErase: false
         }
     }
 
@@ -121,6 +123,7 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable, Identifiabl
         case .spotlight: L10n.t("框选聚焦区域，其余自动压暗", "Highlight a region and dim the rest")
         case .blur: L10n.t("拖动绘制平滑高斯模糊打码", "Drag to apply smooth Gaussian blur")
         case .mosaic: L10n.t("拖动绘制像素马赛克打码", "Drag to pixelate sensitive areas")
+        case .backgroundErase: L10n.t("框选局部杂物（如悬浮箭头），自动采样周边背景色无缝擦除", "Drag over stray icons or arrows to seamlessly fill with surrounding background")
         case .callout: L10n.t("点击画面输入带底色的清晰批注标签", "Click to add a badge-style callout")
         default: title
         }

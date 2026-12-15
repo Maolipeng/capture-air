@@ -14,6 +14,7 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         case stepNumber(CGPoint)
         case stamp(kind: StampKind, center: CGPoint)
         case solidRedact(CGRect)
+        case backgroundErase(CGRect)
         case blur(rect: CGRect, radius: CGFloat)
         case mosaic(rect: CGRect, blockSize: CGFloat)
         case text(content: String, origin: CGPoint, fontSize: CGFloat)
@@ -41,7 +42,7 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
 
     public var isRedaction: Bool {
         switch shape {
-        case .solidRedact, .mosaic, .blur: true
+        case .solidRedact, .backgroundErase, .mosaic, .blur: true
         default: false
         }
     }
@@ -55,7 +56,7 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         switch shape {
         case .arrow(let s, let t), .line(let s, let t):
             return CGRect(spanning: s, t).insetBy(dx: -strokeWidth * 3, dy: -strokeWidth * 3)
-        case .rectangle(let r), .ellipse(let r), .spotlight(let r), .solidRedact(let r), .mosaic(let r, _), .blur(let r, _):
+        case .rectangle(let r), .ellipse(let r), .spotlight(let r), .solidRedact(let r), .backgroundErase(let r), .mosaic(let r, _), .blur(let r, _):
             return r.insetBy(dx: -strokeWidth, dy: -strokeWidth)
         case .brush(let pts), .highlighter(let pts):
             guard let first = pts.first else { return .zero }
@@ -96,6 +97,7 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         case blur
         case mosaic
         case solid
+        case backgroundErase
 
         public var id: String { rawValue }
         public var title: String {
@@ -103,6 +105,7 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
             case .blur: L10n.t("模糊", "Blur")
             case .mosaic: L10n.t("马赛克", "Pixelate")
             case .solid: L10n.t("遮盖", "Solid")
+            case .backgroundErase: L10n.t("背景擦除", "Background Erase")
             }
         }
         public var symbol: String {
@@ -110,6 +113,7 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
             case .blur: "aqi.medium"
             case .mosaic: "square.grid.3x3"
             case .solid: "rectangle.fill"
+            case .backgroundErase: "eraser.fill"
             }
         }
     }
@@ -119,16 +123,17 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         case .blur: .blur
         case .mosaic: .mosaic
         case .solidRedact: .solid
+        case .backgroundErase: .backgroundErase
         default: nil
         }
     }
 
-    /// Switches a redaction layer non-destructively between Gaussian blur, pixel mosaic, and solid redaction
-    /// while preserving its exact bounding rectangle.
+    /// Switches a redaction layer non-destructively between Gaussian blur, pixel mosaic, solid redaction,
+    /// and background-fill erase while preserving its exact bounding rectangle.
     public func withRedactionStyle(_ style: RedactionStyle, sourceScale: CGFloat) -> AnnotationLayer {
         let rect: CGRect
         switch shape {
-        case .blur(let r, _), .mosaic(let r, _), .solidRedact(let r):
+        case .blur(let r, _), .mosaic(let r, _), .solidRedact(let r), .backgroundErase(let r):
             rect = r
         default:
             return self
@@ -142,6 +147,8 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         case .solid:
             copy.shape = .solidRedact(rect)
             if copy.color == .white { copy.color = .black }
+        case .backgroundErase:
+            copy.shape = .backgroundErase(rect)
         }
         return copy
     }
@@ -151,7 +158,7 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
         switch shape {
         case .arrow(let s, let t), .line(let s, let t):
             return [(.start, s), (.end, t)]
-        case .rectangle(let r), .ellipse(let r), .spotlight(let r), .blur(let r, _), .mosaic(let r, _), .solidRedact(let r):
+        case .rectangle(let r), .ellipse(let r), .spotlight(let r), .blur(let r, _), .mosaic(let r, _), .solidRedact(let r), .backgroundErase(let r):
             return [
                 (.topLeft, CGPoint(x: r.minX, y: r.minY)),
                 (.topRight, CGPoint(x: r.maxX, y: r.minY)),
@@ -232,6 +239,8 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
             copy.shape = .spotlight(resizedRect(r, corner: handle, to: target))
         case .solidRedact(let r):
             copy.shape = .solidRedact(resizedRect(r, corner: handle, to: target))
+        case .backgroundErase(let r):
+            copy.shape = .backgroundErase(resizedRect(r, corner: handle, to: target))
         case .blur(let r, let radius):
             copy.shape = .blur(rect: resizedRect(r, corner: handle, to: target), radius: radius)
         case .mosaic(let r, let block):
@@ -277,6 +286,8 @@ public struct AnnotationLayer: Identifiable, Codable, Equatable, Sendable {
             copy.shape = .stamp(kind: kind, center: CGPoint(x: c.x + dx, y: c.y + dy))
         case .solidRedact(let r):
             copy.shape = .solidRedact(r.offsetBy(dx: dx, dy: dy))
+        case .backgroundErase(let r):
+            copy.shape = .backgroundErase(r.offsetBy(dx: dx, dy: dy))
         case .blur(let r, let radius):
             copy.shape = .blur(rect: r.offsetBy(dx: dx, dy: dy), radius: radius)
         case .mosaic(let r, let block):

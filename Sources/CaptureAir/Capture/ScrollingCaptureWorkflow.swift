@@ -52,16 +52,16 @@ final class ScrollingCaptureWorkflow {
         }
     }
 
-    func complete(onImage: @escaping (CGImage, CGFloat) -> Void) {
+    func complete(onImage: @escaping (CGImage, CGFloat, Bool) -> Void) {
         guard let active = scrolling, !active.state.isFinishing else { return }
         Task { @MainActor [weak self] in
             guard let self, scrolling === active else { return }
             do {
-                let image = try await active.result()
+                let output = try await active.result()
                 guard scrolling === active else { return }
                 scrolling = nil
                 isActive = false
-                onImage(image, active.scaleFactor)
+                onImage(output.image, active.scaleFactor, output.didSuppressStationaryOverlays)
             } catch {
                 // Progress panel retains accepted segments so the user can retry or undo.
             }

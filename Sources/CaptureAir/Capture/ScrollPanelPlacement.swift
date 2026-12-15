@@ -10,7 +10,7 @@ struct ScrollPanelPlacement {
         let gap: CGFloat = 9
         let clipped = selection.intersection(bounds)
         let region = clipped.isNull ? bounds : clipped
-        let toolSize = CGSize(width: min(364, bounds.width), height: 44)
+        let toolSize = CGSize(width: min(424, bounds.width), height: 44)
         let toolX = region.maxX - toolSize.width
         let below = region.minY - gap - toolSize.height
         let above = region.maxY + gap

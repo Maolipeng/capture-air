@@ -234,6 +234,28 @@ enum ScreenCapture {
         return SCContentFilter(display: display, excludingWindows: excluded)
     }
 
+    /// Builds a display filter for scrolling capture. When `excludeFloatingOverlays` is true,
+    /// third-party always-on-top floating widgets (`windowLayer > 0`, e.g. drag-upload bars,
+    /// floating balls, HUDs, tooltips) are excluded at the ScreenCaptureKit source layer
+    /// without altering any pixels of the target window.
+    static func freshScrollDisplayFilter(
+        for displayID: CGDirectDisplayID,
+        excludeFloatingOverlays: Bool
+    ) async throws -> SCContentFilter {
+        guard excludeFloatingOverlays else {
+            return try await freshDisplayFilter(for: displayID)
+        }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+            throw CaptureError.displayUnavailable
+        }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let excluded = content.windows.filter {
+            $0.owningApplication?.processID == ownPID || $0.windowLayer > 0
+        }
+        return SCContentFilter(display: display, excludingWindows: excluded)
+    }
+
     static func captureWindow(_ target: WindowTarget, includeCursor: Bool) async throws -> CGImage {
         let filter = SCContentFilter(desktopIndependentWindow: target.window)
         return try await capture(filter, fallbackSize: target.window.frame.size, includeCursor: includeCursor, window: true)

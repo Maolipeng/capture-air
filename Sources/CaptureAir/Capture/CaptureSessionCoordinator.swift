@@ -75,14 +75,15 @@ final class CaptureSessionCoordinator {
         let appName = current.previousApp?.localizedName
         let appVersion = current.previousApp?.bundleURL
             .flatMap { Bundle(url: $0)?.infoDictionary?["CFBundleShortVersionString"] as? String }
-        scrolling.complete { [weak self, weak current] image, scale in
+        scrolling.complete { [weak self, weak current] image, scale, didSuppressOverlays in
             guard let self, let current, self.actions.currentSession() === current else { return }
             self.actions.finish(false)
             let doc = ImageDocument(
                 sourceImage: image, sourceScale: scale,
                 sourceAppName: appName, sourceAppVersion: appVersion,
                 capturedAt: .now,
-                provenance: .stitchedScroll
+                provenance: .stitchedScroll,
+                hasPixelMutation: didSuppressOverlays
             )
             let recorded = self.archive.recordCaptureAsset(image, kind: .scrolling, appName: appName)
             self.editor.openEditor(

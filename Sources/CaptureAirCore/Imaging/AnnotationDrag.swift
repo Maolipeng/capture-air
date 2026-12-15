@@ -41,6 +41,8 @@ package enum AnnotationDrag {
                 ? .loupe(center: startPixel, radius: radius, magnification: 2.0) : nil
         case .solidRedact:
             shape = rectPixel.width >= 4 && rectPixel.height >= 4 ? .solidRedact(rectPixel) : nil
+        case .backgroundErase:
+            shape = rectPixel.width >= 4 && rectPixel.height >= 4 ? .backgroundErase(rectPixel) : nil
         case .blur:
             shape = rectPixel.width >= 4 && rectPixel.height >= 4
                 ? .blur(rect: rectPixel, radius: max(10, 9 * sourceScale)) : nil

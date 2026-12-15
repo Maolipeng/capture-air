@@ -7,6 +7,8 @@ import SwiftUI
 @MainActor
 final class ScrollingCapture {
     private static let autoScrollEventMarker: Int64 = 0x434149525343
+    private static let excludeFloatingKey = "scrollExcludeFloatingOverlays"
+    private static let suppressStationaryKey = "scrollSuppressStationaryOverlays"
     let state = ScrollControlsState()
     let displayID: CGDirectDisplayID
     let scaleFactor: CGFloat
@@ -20,7 +22,7 @@ final class ScrollingCapture {
     private var started = false
     private var cancelled = false
     private var autoScrollTask: Task<Void, Never>?
-    private var stitchingTask: Task<CGImage, Error>?
+    private var stitchingTask: Task<ScrollFrameCollector.RenderOutput, Error>?
     private var stitchID: UUID?
     private var autoScrollInterruptMonitor: Any?
 
@@ -70,6 +72,9 @@ final class ScrollingCapture {
         controls = Self.panel(at: placement.controls)
         preview = Self.panel(at: placement.previewOnRequest)
         state.showsPreview = placement.preview != nil
+        let defaults = UserDefaults.standard
+        state.excludeFloatingOverlays = defaults.object(forKey: Self.excludeFloatingKey) as? Bool ?? true
+        state.suppressStationaryOverlays = defaults.bool(forKey: Self.suppressStationaryKey)
         controls.isMovable = true
         preview.isMovable = true
         controls.hasShadow = true
@@ -86,6 +91,8 @@ final class ScrollingCapture {
             },
             toggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
             togglePreview: { [weak self] in self?.togglePreview() },
+            toggleExcludeFloatingOverlays: { [weak self] in self?.toggleExcludeFloatingOverlays() },
+            toggleSuppressStationaryOverlays: { [weak self] in self?.toggleSuppressStationaryOverlays() },
             requestAccessibility: { [weak self] in self?.requestAccessibilityPermission() }
         ))
         toolbar.sizingOptions = []
@@ -116,8 +123,45 @@ final class ScrollingCapture {
         if state.showsPreview {
             preview.orderFrontRegardless()
             controls.orderFrontRegardless()
+            if state.excludeFloatingOverlays {
+                refreshContentFilter()
+            }
         } else {
             preview.orderOut(nil)
+        }
+    }
+
+    private func toggleExcludeFloatingOverlays() {
+        guard !state.isFinishing else { return }
+        state.excludeFloatingOverlays.toggle()
+        UserDefaults.standard.set(state.excludeFloatingOverlays, forKey: Self.excludeFloatingKey)
+        state.autoScrollNotice = state.excludeFloatingOverlays
+            ? L10n.t("已开启「忽略桌面浮窗」（不影响取证）", "Ignore desktop overlays: On")
+            : L10n.t("已关闭「忽略桌面浮窗」，将包含上方浮窗", "Ignore desktop overlays: Off")
+        refreshContentFilter()
+    }
+
+    private func toggleSuppressStationaryOverlays() {
+        guard !state.isFinishing else { return }
+        state.suppressStationaryOverlays.toggle()
+        UserDefaults.standard.set(state.suppressStationaryOverlays, forKey: Self.suppressStationaryKey)
+        state.autoScrollNotice = state.suppressStationaryOverlays
+            ? L10n.t("已开启「去除页面固定浮标」（完成时自动净化）", "Remove page floating badges: On")
+            : L10n.t("已关闭「去除页面固定浮标」（保留原貌）", "Remove page floating badges: Off")
+    }
+
+    private func refreshContentFilter() {
+        guard started, !cancelled, let stream else { return }
+        let displayID = self.displayID
+        let excludeFloating = state.excludeFloatingOverlays
+        Task { @MainActor [weak self] in
+            guard let self, !self.cancelled, self.stream === stream else { return }
+            if let filter = try? await ScreenCapture.freshScrollDisplayFilter(
+                for: displayID,
+                excludeFloatingOverlays: excludeFloating
+            ) {
+                try? await stream.updateContentFilter(filter)
+            }
         }
     }
 
@@ -129,7 +173,10 @@ final class ScrollingCapture {
         if state.showsPreview { preview.orderFrontRegardless() }
         controls.orderFrontRegardless()
 
-        let filter = try await ScreenCapture.freshDisplayFilter(for: displayID)
+        let filter = try await ScreenCapture.freshScrollDisplayFilter(
+            for: displayID,
+            excludeFloatingOverlays: state.excludeFloatingOverlays
+        )
         if cancelled { throw CancellationError() }
 
         let stream = SCStream(filter: filter, configuration: config, delegate: collector)
@@ -323,17 +370,21 @@ final class ScrollingCapture {
         }
     }
 
-    func result() async throws -> CGImage {
+    func result() async throws -> ScrollFrameCollector.RenderOutput {
         guard !cancelled, !state.isFinishing else { throw CancellationError() }
         stopAutoScroll(notice: nil)
         state.isFinishing = true
         let id = UUID()
         stitchID = id
         let allowPartial = state.finishAcceptedOnly
+        let suppressStationary = state.suppressStationaryOverlays
         let task = Task { [weak self, collector] in
             // Let the last screen frame settle before joining the captured segments.
             try await Task.sleep(for: .milliseconds(350))
-            return try await collector.image(allowPartial: allowPartial) { [weak self] fraction in
+            return try await collector.image(
+                allowPartial: allowPartial,
+                suppressStationaryOverlays: suppressStationary
+            ) { [weak self] fraction in
                 Task { @MainActor in
                     guard let self, self.stitchID == id, !self.state.isCancellingStitch else { return }
                     self.state.stitchingProgress = max(self.state.stitchingProgress ?? 0, fraction)
@@ -349,10 +400,10 @@ final class ScrollingCapture {
             stitchingTask = nil
         }
         do {
-            let image = try await task.value
+            let output = try await task.value
             guard !cancelled, !state.isCancellingStitch else { throw CancellationError() }
             cancel()
-            return image
+            return output
         } catch is CancellationError {
             state.canRetryStitch = true
             state.autoScrollNotice = L10n.t("已取消拼接，采集段已保留。", "Stitch cancelled. Captured segments kept.")

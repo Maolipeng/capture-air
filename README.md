@@ -11,14 +11,14 @@ Capture across displays, annotate with 16 non-destructive tools, stitch scrollin
 
 **macOS 14 Sonoma or later.** Choose Apple Silicon for M-series Macs or Universal for Intel Macs. Both architectures are available on the [official download page](https://maolipeng.github.io/capture-air/#download).
 
-| v0.6.3 | LZMA DMG | ZIP |
+| v0.6.4 | LZMA DMG | ZIP |
 | --- | --- | --- |
-| Apple Silicon (M-series) | [3.80 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.3/CaptureAir-v0.6.3-arm64.dmg) | [4.89 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.3/CaptureAir-v0.6.3-arm64.zip) |
-| Universal (Apple Silicon + Intel) | [6.46 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.3/CaptureAir-v0.6.3-universal.dmg) | [8.34 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.3/CaptureAir-v0.6.3-universal.zip) |
+| Apple Silicon (M-series) | [3.89 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.4/CaptureAir-v0.6.4-arm64.dmg) | [4.91 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.4/CaptureAir-v0.6.4-arm64.zip) |
+| Universal (Apple Silicon + Intel) | [6.51 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.4/CaptureAir-v0.6.4-universal.dmg) | [8.39 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.4/CaptureAir-v0.6.4-universal.zip) |
 
 This release uses an Apple Development signature and has not been notarized by Apple.
 
-Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.6.3) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.6.3/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
+Open the DMG or extract the ZIP, then drag Capture Air into Applications. [Release notes](https://github.com/Maolipeng/capture-air/releases/tag/v0.6.4) · [SHA-256 checksums](https://github.com/Maolipeng/capture-air/releases/download/v0.6.4/SHA256SUMS.txt) · [All releases](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 

@@ -475,7 +475,8 @@ final class ImagingTests: XCTestCase {
 
     @MainActor
     func testSixteenAnnotationToolsRenderCapabilitiesAndTranslation() throws {
-        XCTAssertEqual(AnnotationTool.allCases.count, 16)
+        XCTAssertEqual(AnnotationTool.allCases.count, 17)
+        XCTAssertFalse(AnnotationTool.backgroundErase.supportsColor)
         XCTAssertTrue(AnnotationTool.line.supportsColor && AnnotationTool.line.supportsStroke)
         XCTAssertTrue(AnnotationTool.ellipse.supportsColor && AnnotationTool.ellipse.supportsStroke)
         XCTAssertTrue(AnnotationTool.callout.supportsColor && AnnotationTool.callout.supportsFontSize && AnnotationTool.callout.isTextBased)
@@ -661,6 +662,111 @@ final class ImagingTests: XCTestCase {
         // After post-capture trim, renderUneditedCapture must refuse
         doc.trimDisplayedImage(to: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8))
         XCTAssertThrowsError(try doc.renderUneditedCapture())
+    }
+
+    @MainActor
+    func testBackgroundEraseLayerSamplesSurroundingBackgroundAndPreservesOriginal() throws {
+        let width = 160, height = 160
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return XCTFail("Failed to allocate bitmap context")
+        }
+        // Dark chat background rgb(24, 28, 34)
+        ctx.setFillColor(CGColor(srgbRed: 24.0 / 255, green: 28.0 / 255, blue: 34.0 / 255, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        // Bright floating icon in the center
+        ctx.setFillColor(CGColor(srgbRed: 0.20, green: 0.55, blue: 1.0, alpha: 1))
+        ctx.fill(CGRect(x: 65, y: 65, width: 30, height: 30))
+        guard let base = ctx.makeImage() else { return XCTFail("Failed to create image") }
+
+        var doc = ImageDocument(sourceImage: base, sourceScale: 2.0, provenance: .uneditedCapture)
+        let eraseLayer = AnnotationLayer(
+            shape: .backgroundErase(CGRect(x: 62, y: 62, width: 36, height: 36)),
+            color: .black
+        )
+        XCTAssertEqual(eraseLayer.redactionStyle, .backgroundErase)
+        XCTAssertEqual(eraseLayer.withRedactionStyle(.solid, sourceScale: 2.0).redactionStyle, .solid)
+        XCTAssertEqual(eraseLayer.withRedactionStyle(.solid, sourceScale: 2.0).withRedactionStyle(.backgroundErase, sourceScale: 2.0).redactionStyle, .backgroundErase)
+
+        doc.mutate { $0.layers.append(eraseLayer) }
+        XCTAssertTrue(doc.hasNonDestructiveEdits)
+        XCTAssertFalse(doc.hasPixelMutation)
+        XCTAssertTrue(doc.canExportUneditedOriginal)
+
+        let composite = try doc.renderComposite(scale: .original2x)
+        let centerPixel = try sampleRGB(in: composite, x: 80, y: 80)
+        XCTAssertLessThan(abs(Int(centerPixel.r) - 24), 10)
+        XCTAssertLessThan(abs(Int(centerPixel.g) - 28), 10)
+        XCTAssertLessThan(abs(Int(centerPixel.b) - 34), 10)
+
+        // Original capture still preserves the untouched blue badge for honest evidence export.
+        let raw = try doc.renderUneditedCapture()
+        let rawCenter = try sampleRGB(in: raw, x: 80, y: 80)
+        XCTAssertGreaterThan(rawCenter.b, 200)
+    }
+
+    func testScrollStationaryOverlayFilterDetectsBadgeAndFindsDonorPatch() throws {
+        let width = 240, height = 240
+        let offsets = [0, 80, 160]
+        let badgeTopLeft = CGRect(x: 184, y: 172, width: 44, height: 32)
+        let cs = CGColorSpaceCreateDeviceRGB()
+
+        let frames: [CGImage] = try offsets.map { offset in
+            guard let ctx = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { throw CaptureError.unableToRender }
+            // Dark background
+            ctx.setFillColor(CGColor(srgbRed: 0.08, green: 0.09, blue: 0.11, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+            // Scrolling content rows (unique pattern per world row)
+            for worldRow in stride(from: 0, to: 500, by: 24) {
+                let viewY = worldRow - offset
+                guard viewY >= -16, viewY < height else { continue }
+                let barWidth = 80 + (worldRow * 17) % 130
+                let cgY = height - viewY - 12
+                ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.86, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 16, y: cgY, width: barWidth, height: 10))
+            }
+
+            // Stationary bright blue floating pill at fixed viewport position
+            let badgeCGY = CGFloat(height) - badgeTopLeft.maxY
+            ctx.setFillColor(CGColor(srgbRed: 0.18, green: 0.56, blue: 0.98, alpha: 1))
+            ctx.fill(CGRect(x: badgeTopLeft.minX, y: badgeCGY, width: badgeTopLeft.width, height: badgeTopLeft.height))
+            ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            ctx.fill(CGRect(x: badgeTopLeft.minX + 8, y: badgeCGY + 10, width: 28, height: 12))
+
+            guard let img = ctx.makeImage() else { throw CaptureError.unableToRender }
+            return img
+        }
+
+        let detected = ScrollStationaryOverlayFilter.detectStationaryOverlays(
+            frames: frames,
+            offsets: offsets,
+            fullFrameSize: CGSize(width: width, height: height)
+        )
+        XCTAssertFalse(detected.isEmpty, "Expected stationary floating badge to be detected")
+        let matching = detected.first { $0.intersects(badgeTopLeft) }
+        XCTAssertNotNil(matching)
+
+        if let overlay = matching {
+            let donor = ScrollStationaryOverlayFilter.findDonorPatch(
+                overlayRect: overlay,
+                sliceRange: 0..<height,
+                targetIndex: 0,
+                offsets: offsets,
+                frameHeight: height
+            )
+            XCTAssertNotNil(donor)
+            XCTAssertEqual(donor?.donorIndex, 1)
+            if let donor {
+                XCTAssertFalse(donor.donorSourceRect.intersects(overlay))
+            }
+        }
     }
 
 }

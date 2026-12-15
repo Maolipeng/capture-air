@@ -267,7 +267,7 @@ struct ImageEditorToolbarView: View {
             railDivider
             toolGroup([.text, .callout, .stepNumber, .stamp])
             railDivider
-            toolGroup([.loupe, .spotlight, .blur, .mosaic, .solidRedact])
+            toolGroup([.loupe, .spotlight, .blur, .mosaic, .solidRedact, .backgroundErase])
         }
         .padding(3)
         .airWorkspaceWell(cornerRadius: 9)

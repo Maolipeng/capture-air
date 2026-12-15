@@ -650,11 +650,11 @@ final class EditorDocumentView: NSView, NSTextFieldDelegate {
         guard let index = state.layers.firstIndex(where: { $0.id == layer.id }), state.quarterTurns == 0,
               !state.beautify.enabled, !state.watermark.enabled, !state.retro.enabled else { return }
         switch layer.shape {
-        case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .solidRedact, .blur, .mosaic:
+        case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .solidRedact, .backgroundErase, .blur, .mosaic:
             let foreground = state.layers.dropFirst(index + 1)
             guard foreground.allSatisfy({ upper in
                 switch upper.shape {
-                case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .solidRedact: true
+                case .arrow, .line, .rectangle, .ellipse, .brush, .highlighter, .solidRedact, .backgroundErase: true
                 default: false
                 }
             }) else { return }

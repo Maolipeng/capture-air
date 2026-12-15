@@ -139,7 +139,7 @@ struct CaptureToolbar: View {
             separator
             toolGroup([.loupe, .spotlight])
             separator
-            toolGroup([.blur, .mosaic, .solidRedact])
+            toolGroup([.blur, .mosaic, .solidRedact, .backgroundErase])
             Spacer(minLength: 0)
         }
         .animation(reduceMotion ? nil : AirTheme.smoothSpring, value: state.tool)

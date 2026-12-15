@@ -14,6 +14,8 @@ final class ScrollControlsState {
     var needsAccessibilityPrompt = false
     var autoScrollNotice: String? = nil
     var showsPreview = false
+    var excludeFloatingOverlays = true
+    var suppressStationaryOverlays = false
 }
 
 struct ScrollCaptureToolbar: View {
@@ -25,6 +27,8 @@ struct ScrollCaptureToolbar: View {
     let undo: () -> Void
     let toggleAutoScroll: () -> Void
     let togglePreview: () -> Void
+    let toggleExcludeFloatingOverlays: () -> Void
+    let toggleSuppressStationaryOverlays: () -> Void
     let requestAccessibility: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -45,6 +49,18 @@ struct ScrollCaptureToolbar: View {
         return state.canRetryStitch ? L10n.t("重试拼接", "Retry Stitch") : L10n.t("完成长截图", "Finish Scrolling Capture")
     }
 
+    private var excludeFloatingHelp: String {
+        state.excludeFloatingOverlays
+            ? L10n.t("忽略桌面浮窗（已开启）：排除外部悬浮条与置顶小窗，不影响取证", "Ignore Desktop Overlays (On): excludes external floating widgets without altering target window pixels")
+            : L10n.t("忽略桌面浮窗（已关闭）：包含选区上方的外部浮窗", "Ignore Desktop Overlays (Off): captures floating widgets over the region")
+    }
+
+    private var suppressStationaryHelp: String {
+        state.suppressStationaryOverlays
+            ? L10n.t("去除页面固定浮标（已开启）：拼接时自动清除局部静止按钮（如悬浮箭头）；取证建议关闭", "Remove Page Floating Badges (On): removes localized stationary overlays during stitch; keep off for raw evidence")
+            : L10n.t("去除页面固定浮标（已关闭）：保留页面原始像素，适合取证", "Remove Page Floating Badges (Off): preserves original page pixels")
+    }
+
     var body: some View {
         HStack(spacing: 4) {
             AirPanelDragGrip(height: 28)
@@ -62,6 +78,22 @@ struct ScrollCaptureToolbar: View {
             AirIconButton(icon: "arrow.uturn.backward", title: L10n.t("撤回上一段", "Undo Last Segment"),
                           isDisabled: !state.progress.canUndo || state.isFinishing,
                           size: CGSize(width: 26, height: 28), action: undo)
+            AirIconButton(
+                icon: "square.stack.3d.up.slash",
+                title: excludeFloatingHelp,
+                isSelected: state.excludeFloatingOverlays,
+                isDisabled: state.isFinishing,
+                size: CGSize(width: 26, height: 28),
+                action: toggleExcludeFloatingOverlays
+            )
+            AirIconButton(
+                icon: "wand.and.rays",
+                title: suppressStationaryHelp,
+                isSelected: state.suppressStationaryOverlays,
+                isDisabled: state.isFinishing,
+                size: CGSize(width: 26, height: 28),
+                action: toggleSuppressStationaryOverlays
+            )
             Divider().frame(height: 18)
             if state.isFinishing {
                 ExportProgressIndicator(progress: .processing(fraction: state.stitchingProgress),

@@ -310,6 +310,14 @@ extension ImageDocument {
             context.setFillColor(layer.color.cgColor)
             context.fill(rect)
 
+        case .backgroundErase(let rect):
+            if let sourceImage {
+                BackgroundFillRenderer.draw(rect: rect, in: context, sourceImage: sourceImage, isFlippedContext: true)
+            } else {
+                context.setFillColor(layer.color.cgColor)
+                context.fill(rect)
+            }
+
         case .blur, .mosaic:
             drawPixelEffect(layer, in: context, sourceImage: sourceImage, previewScale: previewScale)
 
