@@ -8,10 +8,41 @@ struct QuickOverlayKitContext {
     let onSaveLabel: (String) -> String?
 }
 
+enum QuickOverlayMediaKind {
+    case image
+    case video
+    case gif
+
+    var dragPrompt: String {
+        switch self {
+        case .image: L10n.t("拖动截图到其他应用", "Drag to another app")
+        case .video: L10n.t("拖动视频到其他应用", "Drag video to another app")
+        case .gif: L10n.t("拖动 GIF 到其他应用", "Drag GIF to another app")
+        }
+    }
+
+    var droppedToast: String {
+        switch self {
+        case .image: L10n.t("已拖放截图", "Screenshot dropped")
+        case .video: L10n.t("已拖放视频", "Video dropped")
+        case .gif: L10n.t("已拖放 GIF", "GIF dropped")
+        }
+    }
+
+    var previewHelp: String {
+        switch self {
+        case .image: L10n.t("预览大图", "Preview Full Image")
+        case .video: L10n.t("播放预览", "Preview Video")
+        case .gif: L10n.t("预览动图", "Preview GIF")
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class QuickOverlayItem: Identifiable {
     let id = UUID()
+    let mediaKind: QuickOverlayMediaKind
     let image: CGImage
     let dragFile: QuickOverlayDragFile
     let subtitle: String
@@ -19,27 +50,33 @@ final class QuickOverlayItem: Identifiable {
     let pendingReceipt: CaptureDeliveryReceipt?
     var isPinnedOpen = false
     let onEdit: () -> Void
-    let onPin: () -> Void
-    let onStash: () -> Bool
-    let onOCR: () -> Void
-    let onEvidence: () -> Void
+    let onPin: (() -> Void)?
+    let onStash: (() -> Bool)?
+    let onOCR: (() -> Void)?
+    let onEvidence: (() -> Void)?
     let onCopy: () -> Bool
     let onSave: () -> Void
 
+    var hasMoreActions: Bool {
+        onPin != nil || onStash != nil || onOCR != nil || onEvidence != nil
+    }
+
     init(
+        mediaKind: QuickOverlayMediaKind = .image,
         image: CGImage,
         dragFile: QuickOverlayDragFile,
         subtitle: String,
         kitContext: QuickOverlayKitContext?,
         pendingReceipt: CaptureDeliveryReceipt? = nil,
         onEdit: @escaping () -> Void,
-        onPin: @escaping () -> Void,
-        onStash: @escaping () -> Bool,
-        onOCR: @escaping () -> Void,
-        onEvidence: @escaping () -> Void = {},
+        onPin: (() -> Void)?,
+        onStash: (() -> Bool)?,
+        onOCR: (() -> Void)?,
+        onEvidence: (() -> Void)? = nil,
         onCopy: @escaping () -> Bool,
         onSave: @escaping () -> Void = {}
     ) {
+        self.mediaKind = mediaKind
         self.image = image
         self.dragFile = dragFile
         self.subtitle = subtitle

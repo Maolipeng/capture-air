@@ -188,7 +188,7 @@
     dlZip: 'Download ZIP Archive',
     dlPackaging: 'DMGs use LZMA compression. ZIP archives are also available for both architectures.',
     dlReq: 'Requires macOS 14.0 Sonoma or later',
-    dlRelease: 'v0.6.5 release notes',
+    dlRelease: 'v0.6.6 release notes',
     dlChecksum: 'SHA-256 checksums',
     dlAll: 'All releases →',
     footerText: 'Capture Air (拾屏) · Native Open-Source macOS Visual Suite',

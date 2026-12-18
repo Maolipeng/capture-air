@@ -472,7 +472,104 @@ final class CaptureOutputDelivery {
             },
             onArchiveEvidence: { [weak self] url, isPartialRecovery, sourceApp, capturedAt, captureEndedAt in
                 self?.onArchiveEvidenceRecording?(url, isPartialRecovery, sourceApp, capturedAt, captureEndedAt)
+            },
+            onDidDeliver: { [weak self] action in
+                guard let self, self.preferences.closeEditorAfterCopyOrSave else { return false }
+                switch action {
+                case .copiedVideo(let url, let thumbnail, let duration):
+                    self.feedback.showToast(L10n.t("已复制视频，可用 ⌘V 粘贴", "Video copied. Paste with ⌘V."))
+                    self.presentRecordingQuickOverlay(media: media, fileURL: url, thumbnail: thumbnail, kind: .video,
+                                                      subtitle: "MP4 · \(MediaExporter.formatShortTime(duration))")
+                case .exportedVideo(let url, let thumbnail, let duration):
+                    self.feedback.showToast(L10n.t("已导出：\(url.lastPathComponent)", "Exported: \(url.lastPathComponent)"), revealURL: url)
+                    self.presentRecordingQuickOverlay(media: media, fileURL: url, thumbnail: thumbnail, kind: .video,
+                                                      subtitle: "MP4 · \(MediaExporter.formatShortTime(duration))")
+                case .copiedGIF(let url, let thumbnail, let sizeLabel):
+                    self.feedback.showToast(L10n.t("已复制 GIF（\(sizeLabel)），可用 ⌘V 粘贴", "Copied GIF (\(sizeLabel)). Paste with ⌘V."))
+                    self.presentRecordingQuickOverlay(media: media, fileURL: url, thumbnail: thumbnail, kind: .gif,
+                                                      subtitle: "GIF · \(sizeLabel)")
+                case .exportedGIF(let url, let thumbnail, let sizeLabel):
+                    self.feedback.showToast(L10n.t("已导出 \(url.lastPathComponent)（\(sizeLabel)）", "Exported \(url.lastPathComponent) (\(sizeLabel))"), revealURL: url)
+                    self.presentRecordingQuickOverlay(media: media, fileURL: url, thumbnail: thumbnail, kind: .gif,
+                                                      subtitle: "GIF · \(sizeLabel)")
+                }
+                return true
             }
+        )
+    }
+
+    private func presentRecordingQuickOverlay(
+        media: RecordedMedia,
+        fileURL: URL,
+        thumbnail: CGImage?,
+        kind: QuickOverlayMediaKind,
+        subtitle: String
+    ) {
+        guard preferences.quickOverlayEnabled, let image = thumbnail ?? media.thumbnail else { return }
+        let evidenceHandler: (() -> Void)? = {
+            guard !AppEdition.isLite, case .mp4(let sourceURL, _, _, _, _, _) = media.payload else { return nil }
+            return { [weak self] in
+                self?.onArchiveEvidenceRecording?(sourceURL, media.isPartialRecovery, media.sourceAppName, media.capturedAt, media.captureEndedAt)
+            }
+        }()
+        quickOverlay.present(
+            mediaKind: kind,
+            image: image,
+            dragFile: QuickOverlayDragFile(url: fileURL, ownsFile: false),
+            subtitle: subtitle,
+            onEdit: { [weak self] in self?.presentRecording(media) },
+            onCopy: { [weak self] in
+                guard let self else { return false }
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                switch kind {
+                case .video:
+                    guard pb.writeObjects([fileURL as NSURL]) else {
+                        self.feedback.showToast(L10n.t("复制失败，已保留缩略图", "Couldn't copy. Thumbnail kept."))
+                        return false
+                    }
+                    pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                    self.feedback.showToast(L10n.t("已复制视频，可用 ⌘V 粘贴", "Video copied. Paste with ⌘V."))
+                    return true
+                case .gif:
+                    guard let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) else {
+                        self.feedback.showToast(L10n.t("复制失败，已保留缩略图", "Couldn't copy. Thumbnail kept."))
+                        return false
+                    }
+                    let item = NSPasteboardItem()
+                    item.setString(fileURL.absoluteString, forType: .fileURL)
+                    item.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
+                    guard item.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier)),
+                          pb.writeObjects([item]) else {
+                        self.feedback.showToast(L10n.t("复制失败，已保留缩略图", "Couldn't copy. Thumbnail kept."))
+                        return false
+                    }
+                    self.feedback.showToast(L10n.t("已复制 GIF，可用 ⌘V 粘贴", "Copied GIF. Paste with ⌘V."))
+                    return true
+                case .image:
+                    return false
+                }
+            },
+            onSave: { [weak self] in
+                guard let self else { return }
+                let folder = self.preferences.quickSaveDirectoryURL
+                let template = kind == .gif
+                    ? L10n.t("拾屏动图-{date}-{time}", "CaptureAir-GIF-{date}-{time}")
+                    : L10n.t("拾屏录屏-{date}-{time}", "CaptureAir-Recording-{date}-{time}")
+                let ext = kind == .gif ? "gif" : "mp4"
+                let baseName = ImageDocument.formatFilename(template: template, appName: media.sourceAppName)
+                Task { [weak self] in
+                    do {
+                        let destination = try await ExportJob.work {
+                            try ScreenshotOutput.saveFile(from: fileURL, in: folder, baseName: baseName, extension: ext)
+                        }
+                        self?.feedback.showToast(L10n.t("已保存到 \(destination.lastPathComponent)", "Saved to \(destination.lastPathComponent)"), revealURL: destination)
+                    } catch {
+                        self?.feedback.showToast(L10n.t("保存失败：\(MediaExportFile.failureMessage(error))", "Save failed: \(MediaExportFile.failureMessage(error))"))
+                    }
+                }
+            },
+            onEvidence: evidenceHandler
         )
     }
 }

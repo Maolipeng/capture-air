@@ -40,6 +40,10 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .library: return "lock.shield.fill"
         }
     }
+
+    static var availableCases: [SettingsSection] {
+        AppEdition.isLite ? [.general, .capture, .shortcuts, .export] : allCases
+    }
 }
 
 struct CaptureSettings: View {
@@ -78,7 +82,7 @@ struct CaptureSettings: View {
             HStack(spacing: 10) {
                 AirWorkspaceIcon(symbol: "viewfinder", size: 34)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(L10n.appName)
+                    Text(AppEdition.appName)
                         .font(.system(size: 14.5, weight: .bold))
                     Text(L10n.t("v\(appVersion) · 原生离线", "v\(appVersion) · Native Offline"))
                         .font(.system(size: 11, weight: .medium))
@@ -91,7 +95,7 @@ struct CaptureSettings: View {
             .padding(.bottom, 6)
 
             VStack(spacing: 3) {
-                ForEach(SettingsSection.allCases) { section in
+                ForEach(SettingsSection.availableCases) { section in
                     let active = selectedSection == section
                     Button {
                         withAnimation(reduceMotion ? nil : AirTheme.smoothSpring) {

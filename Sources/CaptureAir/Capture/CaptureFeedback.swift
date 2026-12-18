@@ -20,7 +20,20 @@ private final class CaptureReceiptPanel: NSPanel {
 @MainActor
 @Observable
 final class CaptureFeedback {
+    enum CountdownKind {
+        case capture
+        case recording
+
+        func message(seconds: Int) -> String {
+            switch self {
+            case .capture: L10n.t("\(seconds) 秒后截图…", "Capturing in \(seconds)s…")
+            case .recording: L10n.t("\(seconds) 秒后开始录屏…", "Recording in \(seconds)s…")
+            }
+        }
+    }
+
     private(set) var countdownSeconds: Int?
+    private(set) var countdownKind: CountdownKind = .capture
     private(set) var activeReceipt: CaptureDeliveryReceipt?
     private(set) var pendingReceipts: [CaptureDeliveryReceipt] = []
     private var expandedPendingReceipts = false
@@ -28,8 +41,10 @@ final class CaptureFeedback {
     private var routesPendingReturn = false
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var countdownPanel: NSPanel?
+    @ObservationIgnored private var countdownGeneration = 0
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var toastPanel: NSPanel?
+    @ObservationIgnored private var toastGeneration = 0
     @ObservationIgnored private var passiveReceiptPanel: CaptureReceiptPanel?
     @ObservationIgnored private var keyboardReceiptPanel: CaptureReceiptPanel?
     @ObservationIgnored private var receiptScreenID: CGDirectDisplayID?
@@ -40,22 +55,25 @@ final class CaptureFeedback {
     private var keyboardReceipt = false
     private var receiptPanel: CaptureReceiptPanel? { keyboardReceipt ? keyboardReceiptPanel : passiveReceiptPanel }
 
-    func startCountdown(seconds: Int, onElapsed: @escaping @MainActor () -> Void) {
+    func startCountdown(
+        seconds: Int,
+        kind: CountdownKind = .capture,
+        on visibleFrame: CGRect? = nil,
+        onElapsed: @escaping @MainActor () -> Void
+    ) {
         cancelCountdown()
         guard seconds > 0 else {
             onElapsed()
             return
         }
 
+        countdownKind = kind
         countdownSeconds = seconds
-        showCountdownHUD(seconds: seconds)
+        showCountdownHUD(on: visibleFrame)
         countdownTask = Task { @MainActor [weak self] in
             for remaining in stride(from: seconds, through: 1, by: -1) {
                 guard let self, !Task.isCancelled else { return }
-                if self.countdownSeconds != remaining {
-                    self.countdownSeconds = remaining
-                    self.showCountdownHUD(seconds: remaining)
-                }
+                self.countdownSeconds = remaining
                 try? await Task.sleep(for: .seconds(1))
             }
             guard let self, !Task.isCancelled else { return }
@@ -73,9 +91,10 @@ final class CaptureFeedback {
         dismissCountdownHUD()
     }
 
-    private func showCountdownHUD(seconds: Int) {
-        let screen = NSScreen.captureMouseScreen ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+    private func showCountdownHUD(on visibleFrame: CGRect?) {
+        let visible = visibleFrame
+            ?? (NSScreen.captureMouseScreen ?? NSScreen.main)?.visibleFrame
+            ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         let size = CGSize(width: 224, height: 56)
         let rect = CGRect(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 44, width: size.width, height: size.height)
 
@@ -88,29 +107,31 @@ final class CaptureFeedback {
             p.hidesOnDeactivate = false
             p.level = AirTheme.WindowPriority.hud
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            let host = NSHostingView(rootView: CountdownHUDView(feedback: self))
+            host.sizingOptions = []
+            host.frame = CGRect(origin: .zero, size: size)
+            p.contentView = host
             countdownPanel = p
             return p
         }()
+        panel.contentView?.frame = CGRect(origin: .zero, size: size)
         panel.setFrame(rect, display: true)
-        panel.contentView = NSHostingView(rootView:
-            AirFloatingChrome(cornerRadius: 24, padding: 10) {
-                HStack(spacing: 10) {
-                    AirLiveDot(color: AirTheme.glacialBlue, pulsing: true)
-                    Text(L10n.t("\(seconds) 秒后截图…", "Capturing in \(seconds)s…"))
-                        .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
-                }
-                .padding(.horizontal, 8)
-            }
-        )
-        panel.orderFrontRegardless()
+        countdownGeneration += 1
+        Self.presentFading(panel)
     }
 
     private func dismissCountdownHUD() {
-        countdownPanel?.orderOut(nil)
+        guard let panel = countdownPanel, panel.isVisible else { return }
+        countdownGeneration += 1
+        let gen = countdownGeneration
+        Self.dismissFading(panel) { [weak self] in
+            self?.countdownGeneration == gen
+        }
     }
 
     func showToast(_ message: String, revealURL: URL? = nil) {
         toastTask?.cancel()
+        toastGeneration += 1
         let screen = NSScreen.captureMouseScreen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         let view = NSHostingView(rootView:
@@ -125,7 +146,7 @@ final class CaptureFeedback {
                     if let revealURL {
                         Button { [weak self] in
                             NSWorkspace.shared.activateFileViewerSelecting([revealURL])
-                            self?.toastPanel?.orderOut(nil)
+                            self?.dismissToast()
                         } label: {
                             Label(L10n.t("在 Finder 中显示", "Show in Finder"), systemImage: "folder")
                         }
@@ -135,7 +156,9 @@ final class CaptureFeedback {
                 .padding(.horizontal, 8)
             }
         )
+        view.sizingOptions = []
         let size = view.fittingSize
+        view.frame = CGRect(origin: .zero, size: size)
         let rect = CGRect(x: visible.midX - size.width / 2, y: visible.minY + 64, width: size.width, height: size.height)
         let panel = toastPanel ?? {
             let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -148,16 +171,71 @@ final class CaptureFeedback {
             toastPanel = p
             return p
         }()
+        let wasVisible = panel.isVisible
         panel.ignoresMouseEvents = revealURL == nil
         panel.setFrame(rect, display: true)
         panel.contentView = view
-        panel.orderFrontRegardless()
+        if wasVisible {
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+        } else {
+            Self.presentFading(panel)
+        }
 
         toastTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(revealURL == nil ? 1.8 : 6))
             guard let self, !Task.isCancelled else { return }
-            self.toastPanel?.orderOut(nil)
+            self.dismissToast()
         }
+    }
+
+    private func dismissToast() {
+        toastTask?.cancel()
+        toastTask = nil
+        guard let panel = toastPanel, panel.isVisible else { return }
+        toastGeneration += 1
+        let gen = toastGeneration
+        Self.dismissFading(panel) { [weak self] in
+            self?.toastGeneration == gen
+        }
+    }
+
+    private static var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private static func presentFading(_ panel: NSPanel) {
+        guard !reduceMotion else {
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+            return
+        }
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+        }
+    }
+
+    private static func dismissFading(_ panel: NSPanel, shouldOrderOut: @escaping @MainActor () -> Bool) {
+        guard !reduceMotion else {
+            panel.orderOut(nil)
+            panel.alphaValue = 1
+            return
+        }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 0
+        }, completionHandler: {
+            Task { @MainActor in
+                guard shouldOrderOut() else { return }
+                panel.orderOut(nil)
+                panel.alphaValue = 1
+            }
+        })
     }
 
     func showCaptureReceipt(_ receipt: CaptureDeliveryReceipt, focus: Bool = false) {
@@ -213,7 +291,9 @@ final class CaptureFeedback {
             return
         }
         let host = NSHostingView(rootView: receiptPanelContent)
+        host.sizingOptions = []
         let rect = receiptFrame(for: host.fittingSize, reposition: reposition)
+        host.frame = CGRect(origin: .zero, size: rect.size)
         let panel = receiptPanel ?? {
             let mask: NSWindow.StyleMask = keyboardReceipt ? [.borderless] : [.borderless, .nonactivatingPanel]
             let panel = CaptureReceiptPanel(contentRect: rect, styleMask: mask, backing: .buffered, defer: false)
@@ -230,13 +310,18 @@ final class CaptureFeedback {
             else { passiveReceiptPanel = panel }
             return panel
         }()
+        let wasVisible = panel.isVisible
         panel.setFrame(rect, display: true)
         panel.contentView = host
         if keyboardReceipt, requestFocus || panel.isKeyWindow {
+            panel.alphaValue = 1
             panel.becomesKeyOnlyIfNeeded = false
             AirTheme.presentWindow(panel, level: AirTheme.WindowPriority.hud, joinAllSpaces: true)
-        } else {
+        } else if wasVisible {
+            panel.alphaValue = 1
             panel.orderFrontRegardless()
+        } else {
+            Self.presentFading(panel)
         }
     }
 
@@ -363,5 +448,23 @@ final class CaptureFeedback {
         alert.informativeText = message
         alert.addButton(withTitle: L10n.t("好", "OK"))
         AirTheme.runAlert(alert)
+    }
+}
+
+private struct CountdownHUDView: View {
+    let feedback: CaptureFeedback
+
+    var body: some View {
+        let seconds = feedback.countdownSeconds ?? 0
+        AirFloatingChrome(cornerRadius: 24, padding: 10, readable: true) {
+            HStack(spacing: 10) {
+                AirLiveDot(color: feedback.countdownKind == .recording ? .red : AirTheme.glacialBlue, pulsing: true)
+                Text(feedback.countdownKind.message(seconds: seconds))
+                    .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(width: 224, height: 56)
     }
 }

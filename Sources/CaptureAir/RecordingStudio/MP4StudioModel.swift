@@ -21,6 +21,7 @@ final class MP4StudioModel {
     var player: AVPlayer { playback.player }
     let onSaveToLibrary: (URL, Int, Int, Double, CGImage?, String?) -> Void
     let onArchiveEvidence: (URL, Bool, String?, Date?, Date?) -> Void
+    let onDidDeliver: (RecordingStudioWindowManager.DeliveryAction) -> Void
 
     var trimStart: Double = 0
     var trimEnd: Double
@@ -57,7 +58,8 @@ final class MP4StudioModel {
         capturedAt: Date? = nil,
         captureEndedAt: Date? = nil,
         onSaveToLibrary: @escaping (URL, Int, Int, Double, CGImage?, String?) -> Void,
-        onArchiveEvidence: @escaping (URL, Bool, String?, Date?, Date?) -> Void = { _, _, _, _, _ in }
+        onArchiveEvidence: @escaping (URL, Bool, String?, Date?, Date?) -> Void = { _, _, _, _, _ in },
+        onDidDeliver: @escaping (RecordingStudioWindowManager.DeliveryAction) -> Void = { _ in }
     ) {
         self.sourceURL = url
         self.duration = max(0.2, duration)
@@ -77,6 +79,7 @@ final class MP4StudioModel {
         stepPreviews = RecordingStepPreviews(sourceURL: url)
         self.onSaveToLibrary = onSaveToLibrary
         self.onArchiveEvidence = onArchiveEvidence
+        self.onDidDeliver = onDidDeliver
 
         playback.renderOptions = { [weak self] in self?.currentRenderOptions }
         playback.onTimeChange = { [weak self] seconds in
@@ -297,12 +300,18 @@ final class MP4StudioModel {
 
     private func runExport(to destination: URL, copy: Bool) {
         let output = MP4StudioExport(sourceURL: sourceURL, duration: duration, options: currentRenderOptions)
+        let existingThumb = thumbnail
+        let exportedDuration = max(0.1, trimEnd - trimStart - cutRanges.reduce(0) { $0 + max(0, $1.endSeconds - $1.startSeconds) })
         statusMessage = nil
         exportJob.start(copy ? L10n.t("复制 MP4", "Copy MP4") : L10n.t("导出 MP4", "Export MP4"),
                         target: copy ? nil : .init(name: destination.lastPathComponent, type: .mpeg4Movie)) { [weak self] replacement, report in
             let destination = replacement ?? destination
             do {
-                let ready = try await ExportJob.work { try await output.write(to: destination, progress: report) }
+                let (ready, thumb) = try await ExportJob.work {
+                    let url = try await output.write(to: destination, progress: report)
+                    let resolvedThumb = existingThumb ?? Self.extractThumbnail(from: url)
+                    return (url, resolvedThumb)
+                }
                 if copy {
                     try Task.checkCancellation()
                     let pb = NSPasteboard.general
@@ -310,14 +319,23 @@ final class MP4StudioModel {
                     guard pb.writeObjects([ready as NSURL]) else { throw CaptureError.unableToCopy }
                     pb.setData(Data([1]), forType: ClipboardMonitor.internalMarkerType)
                     self?.statusMessage = L10n.t("已复制视频，可用 ⌘V 粘贴", "Video copied. Paste with ⌘V.")
+                    self?.onDidDeliver(.copiedVideo(ready, thumbnail: thumb, duration: exportedDuration))
                 } else {
                     self?.statusMessage = L10n.t("已导出：\(ready.lastPathComponent)", "Exported: \(ready.lastPathComponent)")
+                    self?.onDidDeliver(.exportedVideo(ready, thumbnail: thumb, duration: exportedDuration))
                 }
             } catch {
                 if copy { try? FileManager.default.removeItem(at: destination) }
                 throw error
             }
         }
+    }
+
+    private nonisolated static func extractThumbnail(from url: URL) -> CGImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 720, height: 720)
+        return try? generator.copyCGImage(at: .zero, actualTime: nil)
     }
 
     func saveToLibrary() {

@@ -12,6 +12,7 @@ private final class QuickOverlayPanel: NSPanel {
 @MainActor
 final class QuickOverlayController {
     private var panel: QuickOverlayPanel?
+    private var visibilityGeneration = 0
     private let previewWindow = QuickOverlayPreviewWindow()
     private var dismissTask: Task<Void, Never>?
     private var isHovering = false
@@ -31,18 +32,19 @@ final class QuickOverlayController {
     }
 
     func present(
+        mediaKind: QuickOverlayMediaKind = .image,
         image: CGImage,
         dragFile: QuickOverlayDragFile,
         subtitle: String,
         kitContext: QuickOverlayKitContext? = nil,
         pendingReceipt: CaptureDeliveryReceipt? = nil,
         onEdit: @escaping () -> Void,
-        onPin: @escaping () -> Void,
-        onStash: @escaping () -> Bool,
+        onPin: (() -> Void)? = nil,
+        onStash: (() -> Bool)? = nil,
         onCopy: @escaping () -> Bool,
         onSave: @escaping () -> Void = {},
-        onOCR: @escaping () -> Void,
-        onEvidence: @escaping () -> Void = {}
+        onOCR: (() -> Void)? = nil,
+        onEvidence: (() -> Void)? = nil
     ) {
         dismissTask?.cancel()
         isEditingLabel = false
@@ -52,6 +54,7 @@ final class QuickOverlayController {
         currentScreenVisibleFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
 
         let item = QuickOverlayItem(
+            mediaKind: mediaKind,
             image: image,
             dragFile: dragFile,
             subtitle: subtitle,
@@ -92,15 +95,21 @@ final class QuickOverlayController {
 
     func stashAll() {
         let currentItems = stackState.items
+        var failed = 0
         for item in currentItems {
-            if item.onStash() { stackState.remove(item.id) }
-            else { item.isPinnedOpen = true }
+            guard let onStash = item.onStash else { continue }
+            if onStash() { stackState.remove(item.id) }
+            else {
+                item.isPinnedOpen = true
+                failed += 1
+            }
         }
-        let failed = stackState.items.count
-        if failed == 0 { dismiss() }
+        if stackState.items.isEmpty { dismiss() }
         else {
             resizePanel()
-            feedback.showToast(L10n.t("有 \(failed) 项收纳失败，已保留，可重试", "Kept \(failed) failed items for retry"))
+            if failed > 0 {
+                feedback.showToast(L10n.t("有 \(failed) 项收纳失败，已保留，可重试", "Kept \(failed) failed items for retry"))
+            }
         }
     }
 
@@ -112,11 +121,35 @@ final class QuickOverlayController {
         isHovering = false
         draggingItems.removeAll()
         menuItemID = nil
-        stackState.removeAll()
-        panel?.orderOut(nil)
+        visibilityGeneration += 1
+        let gen = visibilityGeneration
+        guard let panel, panel.isVisible else {
+            stackState.removeAll()
+            panel?.orderOut(nil)
+            return
+        }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            stackState.removeAll()
+            panel.orderOut(nil)
+            panel.alphaValue = 1
+            return
+        }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.visibilityGeneration == gen else { return }
+                self.stackState.removeAll()
+                panel.orderOut(nil)
+                panel.alphaValue = 1
+            }
+        })
     }
 
     private func resizePanel() {
+        visibilityGeneration += 1
         let size = CGSize(width: QuickOverlayLayout.cardWidth, height: QuickOverlayLayout.panelHeight(for: stackState.items))
         let rect = CapturePanelPlacement.clamped(CGRect(
             x: currentScreenVisibleFrame.maxX - size.width - 18,
@@ -126,11 +159,35 @@ final class QuickOverlayController {
         ), to: currentScreenVisibleFrame)
 
         let p = ensurePanel(initialRect: rect)
+        let wasVisible = p.isVisible && p.alphaValue > 0.05
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if let host = p.contentView {
             host.frame = CGRect(origin: .zero, size: size)
         }
-        p.setFrame(rect, display: true)
-        p.orderFrontRegardless()
+        if reduceMotion {
+            p.alphaValue = 1
+            p.setFrame(rect, display: true)
+            p.orderFrontRegardless()
+        } else if !wasVisible {
+            let startRect = rect.offsetBy(dx: 14, dy: 0)
+            p.setFrame(startRect, display: true)
+            p.alphaValue = 0
+            p.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.20
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                p.animator().setFrame(rect, display: true)
+                p.animator().alphaValue = 1
+            }
+        } else {
+            p.alphaValue = 1
+            p.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                p.animator().setFrame(rect, display: true)
+            }
+        }
     }
 
     private func ensurePanel(initialRect: CGRect) -> QuickOverlayPanel {
@@ -224,8 +281,9 @@ final class QuickOverlayController {
     }
 
     private func finishDrag(id: UUID) {
-        feedback.showToast(L10n.t("已拖放截图", "Screenshot dropped"))
-        guard let item = stackState.item(id: id), !item.isPinnedOpen else { return }
+        let item = stackState.item(id: id)
+        feedback.showToast(item?.mediaKind.droppedToast ?? L10n.t("已拖放截图", "Screenshot dropped"))
+        guard let item, !item.isPinnedOpen else { return }
         dismissItem(id: id)
     }
 
@@ -233,7 +291,12 @@ final class QuickOverlayController {
         guard let item = stackState.item(id: id) else { return }
         dismissTask?.cancel()
         previewWindow.onClose = { [weak self] in self?.scheduleDismiss(for: .resume) }
-        previewWindow.present(image: item.image, on: currentScreenVisibleFrame)
+        switch item.mediaKind {
+        case .video:
+            previewWindow.present(videoURL: item.dragFile.url, subtitle: item.subtitle, on: currentScreenVisibleFrame)
+        case .image, .gif:
+            previewWindow.present(image: item.image, on: currentScreenVisibleFrame)
+        }
     }
 
     private enum DismissTrigger {

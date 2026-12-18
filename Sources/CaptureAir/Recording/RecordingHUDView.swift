@@ -46,12 +46,17 @@ struct RecordingHUDView: View {
     let cancel: () -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @Namespace private var glassNS
 
     var body: some View {
-        if state.isCollapsed {
-            collapsedBody
-        } else {
-            expandedBody
+        AirGlassContainer(spacing: 8) {
+            if state.isCollapsed {
+                collapsedBody
+                    .airGlassID("RecordingHUD", in: glassNS)
+            } else {
+                expandedBody
+                    .airGlassID("RecordingHUD", in: glassNS)
+            }
         }
     }
 
@@ -170,6 +175,8 @@ struct RecordingHUDView: View {
                         action: toggleWebcam
                     )
 
+                    hudDivider
+
                     AirIconButton(
                         icon: state.isPaused ? "play.fill" : "pause.fill",
                         title: state.isPaused ? L10n.t("恢复录制", "Resume Recording") : L10n.t("暂停录制", "Pause Recording"),
@@ -195,6 +202,8 @@ struct RecordingHUDView: View {
                     }
 
                     AirIconButton(icon: "camera", title: L10n.t("抓取当前帧截图", "Capture Frame Snapshot"), size: CGSize(width: 30, height: 30), action: takeSnapshot)
+
+                    hudDivider
 
                     AirIconButton(
                         icon: "minus",
@@ -226,8 +235,16 @@ struct RecordingHUDView: View {
                 }
             }
             .disabled(state.isFinalizing)
-            .frame(width: state.format == .mp4 ? 700 : 604, height: 36)
+            .frame(width: state.format == .mp4 ? 720 : 624, height: 36)
         }
         .fixedSize()
+    }
+
+    private var hudDivider: some View {
+        Rectangle()
+            .fill(AirTheme.floatingInk(scheme).opacity(0.16))
+            .frame(width: 1, height: 18)
+            .padding(.horizontal, 2)
+            .allowsHitTesting(false)
     }
 }

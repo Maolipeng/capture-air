@@ -66,6 +66,13 @@ enum ShortcutAction: UInt32, CaseIterable {
         case .clipboardPanel, .pinClipboard, .whiteboard, .reuseLastSelection: nil
         }
     }
+
+    static var availableCases: [ShortcutAction] {
+        if AppEdition.isLite {
+            return [.region, .window, .scrolling, .silentOCR, .reuseLastSelection, .fullScreen]
+        }
+        return allCases
+    }
 }
 
 enum ShortcutModifier: String, CaseIterable, Identifiable {
@@ -119,7 +126,7 @@ final class Shortcuts {
     @ObservationIgnored private var onAction: ((ShortcutAction) -> Void)?
 
     init() {
-        for action in ShortcutAction.allCases {
+        for action in ShortcutAction.availableCases {
             let saved = UserDefaults.standard.string(forKey: action.preferenceKey)
             choices[action] = saved.flatMap { Self.keys.contains($0) ? $0 : nil } ?? action.defaultKey
         }
@@ -146,7 +153,7 @@ final class Shortcuts {
             return noErr
         }, 1, &eventSpec, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
 
-        for action in ShortcutAction.allCases {
+        for action in ShortcutAction.availableCases {
             if status == noErr, let registration = register(action, key: key(for: action)) {
                 registrations[action] = registration
             } else {
@@ -189,18 +196,18 @@ final class Shortcuts {
         registrations.values.forEach { UnregisterEventHotKey($0) }
         registrations.removeAll()
         unavailable.removeAll()
-        for action in ShortcutAction.allCases {
+        for action in ShortcutAction.availableCases {
             if let registration = register(action, key: key(for: action)) {
                 registrations[action] = registration
             } else {
                 unavailable.insert(action)
             }
         }
-        if unavailable.count == ShortcutAction.allCases.count {
+        if unavailable.count == ShortcutAction.availableCases.count {
             // Nothing could be registered with the new combination: roll back.
             modifier = previous
             unavailable.removeAll()
-            for action in ShortcutAction.allCases {
+            for action in ShortcutAction.availableCases {
                 if let registration = register(action, key: key(for: action)) { registrations[action] = registration } else { unavailable.insert(action) }
             }
             feedback = L10n.t("无法使用该修饰键组合。", "Couldn't use that modifier combination.")

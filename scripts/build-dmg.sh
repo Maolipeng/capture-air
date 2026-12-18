@@ -3,7 +3,25 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-app_path="$PWD/dist/拾屏.app"
+edition="${CAPTURE_AIR_EDITION:-full}"
+case "$edition" in
+    full)
+        app_bundle_name="拾屏.app"
+        artifact_prefix="CaptureAir"
+        dmg_volname="拾屏 Capture Air"
+        ;;
+    lite)
+        app_bundle_name="拾屏 Lite.app"
+        artifact_prefix="CaptureAirLite"
+        dmg_volname="拾屏 Lite Capture Air Lite"
+        ;;
+    *)
+        echo "error: unsupported CAPTURE_AIR_EDITION='$edition' (expected full or lite)" >&2
+        exit 1
+        ;;
+esac
+
+app_path="$PWD/dist/$app_bundle_name"
 
 package_current_app() {
     local arch_label="$1"
@@ -27,14 +45,14 @@ package_current_app() {
     fi
     local version
     version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_path/Contents/Info.plist")"
-    local dmg_path="$PWD/dist/CaptureAir-v${version}-${arch_label}.dmg"
-    local zip_path="$PWD/dist/CaptureAir-v${version}-${arch_label}.zip"
+    local dmg_path="$PWD/dist/${artifact_prefix}-v${version}-${arch_label}.dmg"
+    local zip_path="$PWD/dist/${artifact_prefix}-v${version}-${arch_label}.zip"
 
     (
         staging="$(mktemp -d "$PWD/dist/.dmg-staging.XXXXXXXX")"
         trap 'rm -rf "$staging"' EXIT
 
-        ditto "$app_path" "$staging/拾屏.app"
+        ditto "$app_path" "$staging/$app_bundle_name"
         ln -s /Applications "$staging/Applications"
 
         local dmg_name="${dmg_path##*/}"
@@ -45,7 +63,7 @@ package_current_app() {
 
         # Build a read-only LZMA-compressed DMG with the Applications shortcut.
         hdiutil create \
-            -volname "拾屏 Capture Air" \
+            -volname "$dmg_volname" \
             -srcfolder "$staging" \
             -ov \
             -format ULMO \
@@ -105,6 +123,6 @@ esac
 
 for arch in "${build_list[@]}"; do
     printf '==> Building %s bundle...\n' "$arch"
-    CAPTURE_AIR_ARCH="$arch" CAPTURE_AIR_UNIVERSAL=0 ./scripts/build-app.sh >/dev/null
+    CAPTURE_AIR_EDITION="$edition" CAPTURE_AIR_ARCH="$arch" CAPTURE_AIR_UNIVERSAL=0 ./scripts/build-app.sh >/dev/null
     package_current_app "$arch"
 done

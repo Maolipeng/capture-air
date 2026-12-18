@@ -179,18 +179,23 @@ private struct AirGlassSurfaceModifier<S: InsettableShape>: ViewModifier {
     let shadowY: CGFloat
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let useGlass = AirGlassRuntime.shared.isLiquidGlassActive
         if useGlass, #available(macOS 26.0, *) {
-            let base: Glass = variant == .clear ? .clear : (tint.map { .regular.tint($0) } ?? .regular)
+            let base: Glass = variant == .clear
+                ? (tint.map { .clear.tint($0) } ?? .clear)
+                : (tint.map { .regular.tint($0) } ?? .regular)
             let resolved = interactive ? base.interactive() : base
             content
                 .glassEffect(resolved, in: shape)
-                .overlay(
-                    shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.85)
-                    .allowsHitTesting(false)
-                )
+                .overlay {
+                    if contrast == .increased {
+                        shape.strokeBorder(AirTheme.floatingBorder(scheme), lineWidth: 0.75)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .shadow(
                     color: shadowRadius > 0 ? Color.black.opacity(scheme == .dark ? 0.34 : 0.14) : .clear,
                     radius: shadowRadius * 0.75,
@@ -311,7 +316,7 @@ extension View {
         }
     }
 
-    /// Adds a neutral lens for selection controls while respecting the configured surface style.
+    /// Adds a clean translucent selection lens without nesting Liquid Glass inside Liquid Glass.
     @ViewBuilder
     func airSelectionLens<S: InsettableShape>(
         active: Bool, in shape: S, scheme: ColorScheme, fallback: Color? = nil,
@@ -320,14 +325,21 @@ extension View {
         if active {
             if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
                 background {
-                    let lens = Color.clear
-                        .glassEffect(.clear.interactive(), in: shape)
+                    let lens = shape
+                        .fill(LinearGradient(
+                            colors: [
+                                AirTheme.iceHighlight.opacity(scheme == .dark ? 0.22 : 0.42),
+                                AirTheme.glacialBlue.opacity(scheme == .dark ? 0.14 : 0.16)
+                            ],
+                            startPoint: .top, endPoint: .bottom
+                        ))
                         .overlay {
-                            shape.fill(LinearGradient(colors: [AirTheme.iceHighlight.opacity(0.20), .clear,
-                                AirTheme.glacialBlue.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 1)
+                            shape.strokeBorder(
+                                Color.white.opacity(scheme == .dark ? 0.22 : 0.65),
+                                lineWidth: 0.75
+                            )
                         }
-                        .shadow(color: .black.opacity(scheme == .dark ? 0.23 : 0.11), radius: 2, y: 1)
+                        .shadow(color: .black.opacity(scheme == .dark ? 0.18 : 0.07), radius: 2, y: 1)
                         .allowsHitTesting(false)
                     if let namespace {
                         lens.matchedGeometryEffect(id: "SelectionLens", in: namespace)
@@ -365,18 +377,19 @@ extension View {
         ))
     }
 
-    /// Applies a subtle Liquid Glass bar background for workspace headers, toolbars, sidebars, and status bars,
-    /// falling back to the requested classic material on macOS 14/15 or Classic mode.
-    @ViewBuilder
+    /// Applies a native bar material for fixed workspace headers, toolbars, and status bars,
+    /// keeping Liquid Glass reserved for true floating controls and rails.
     func airGlassBar(fallback: Material = .bar) -> some View {
+        background(fallback)
+    }
+
+    /// Associates a Liquid Glass element with a morphing ID inside an `AirGlassContainer` on macOS 26+.
+    @ViewBuilder
+    func airGlassID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
         if AirGlassRuntime.shared.isLiquidGlassActive, #available(macOS 26.0, *) {
-            background {
-                Rectangle()
-                    .fill(.clear)
-                    .glassEffect(.regular, in: Rectangle())
-            }
+            glassEffectID(id, in: namespace)
         } else {
-            background(fallback)
+            self
         }
     }
 }

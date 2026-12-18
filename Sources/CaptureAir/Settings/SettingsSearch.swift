@@ -53,6 +53,9 @@ struct SettingsSearchEntry: Identifiable {
             terms.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil }
         }
         let available = entries.filter { entry in
+            if AppEdition.isLite && (entry.section == .library || entry.id == .colorPicker) {
+                return false
+            }
             if #available(macOS 15, *) { return true }
             return entry.id != .microphone
         }

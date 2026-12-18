@@ -41,7 +41,9 @@ struct CaptureModeMenu: View {
         }
         .fixedSize()
         .accessibilityLabel(state.secondaryLabel ?? L10n.t("更多模式", "More Modes"))
-        .help(L10n.t("更多模式：窗口截图、取色、像素测量、演示画板与设置", "More modes: Window, Color Picker, Ruler, Whiteboard & Settings"))
+        .help(AppEdition.isLite
+            ? L10n.t("更多模式：窗口截图、全屏截图、录屏与设置", "More modes: Window, Full Screen, Recording & Settings")
+            : L10n.t("更多模式：窗口截图、取色、像素测量、演示画板与设置", "More modes: Window, Color Picker, Ruler, Whiteboard & Settings"))
     }
 
     private func toggleMenu() {
@@ -98,20 +100,30 @@ struct CaptureModeMenu: View {
                 .init(L10n.t("延时 3 秒 · 区域截图", "3s Delayed Area Capture"), "timer", .delayRegion3s)
             ])),
             .init(L10n.t("选区辅助", "Area Selection"), .selectionOptions),
-            .init(L10n.t("测量与工具", "Inspect & Measure"), .actions([
-                .init(L10n.t("屏幕取色", "Color Picker"), "eyedropper", .colorPicker),
-                .init(L10n.t("像素测量", "Pixel Ruler & Spacing"), "ruler", .measure)
-            ])),
-            .init(L10n.t("演示与实时镜像", "Present & Mirror"), .actions([
-                .init(L10n.t("开启演示画板", "Screen Whiteboard"), "scribble.variable", .whiteboard),
-                .init(L10n.t("区域实时镜像", "Live Area Mirror"), "rectangle.on.rectangle", .mirrorRegion),
-                .init(L10n.t("窗口实时镜像", "Live Window Mirror"), "macwindow.on.rectangle", .mirrorWindow)
-            ])),
-            .init(L10n.t("窗口与设置", "Workspace & Settings"), .actions([
-                .init(L10n.t("资料库与历史 (⌘L)", "Library & History (⌘L)"), "tray.full", .openLibrary),
-                .init(L10n.t("切换条与偏好设置…", "Preferences…"), "gearshape", .openSettings)
-            ]))
         ]
+        if !AppEdition.isLite {
+            groups += [
+                .init(L10n.t("测量与工具", "Inspect & Measure"), .actions([
+                    .init(L10n.t("屏幕取色", "Color Picker"), "eyedropper", .colorPicker),
+                    .init(L10n.t("像素测量", "Pixel Ruler & Spacing"), "ruler", .measure)
+                ])),
+                .init(L10n.t("演示与实时镜像", "Present & Mirror"), .actions([
+                    .init(L10n.t("开启演示画板", "Screen Whiteboard"), "scribble.variable", .whiteboard),
+                    .init(L10n.t("区域实时镜像", "Live Area Mirror"), "rectangle.on.rectangle", .mirrorRegion),
+                    .init(L10n.t("窗口实时镜像", "Live Window Mirror"), "macwindow.on.rectangle", .mirrorWindow)
+                ])),
+                .init(L10n.t("窗口与设置", "Workspace & Settings"), .actions([
+                    .init(L10n.t("资料库与历史 (⌘L)", "Library & History (⌘L)"), "tray.full", .openLibrary),
+                    .init(L10n.t("切换条与偏好设置…", "Preferences…"), "gearshape", .openSettings)
+                ]))
+            ]
+        } else {
+            groups.append(
+                .init(L10n.t("设置", "Settings"), .actions([
+                    .init(L10n.t("切换条与偏好设置…", "Preferences…"), "gearshape", .openSettings)
+                ]))
+            )
+        }
         return groups
     }
 }

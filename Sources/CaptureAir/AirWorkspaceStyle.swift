@@ -48,7 +48,6 @@ private struct AirWorkspacePanel: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let glass = AirGlassRuntime.shared.isLiquidGlassActive
         return content
             .background {
                 shape
@@ -58,11 +57,6 @@ private struct AirWorkspacePanel: ViewModifier {
             }
             .overlay {
                 shape.strokeBorder(AirTheme.cardBorder(scheme), lineWidth: 0.75)
-                    .overlay {
-                        if glass {
-                            shape.strokeBorder(AirTheme.glassRim(scheme), lineWidth: 0.85)
-                        }
-                    }
                     .allowsHitTesting(false)
             }
     }

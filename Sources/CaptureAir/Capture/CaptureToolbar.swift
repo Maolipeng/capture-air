@@ -309,8 +309,10 @@ struct CaptureToolbar: View {
             AirIconButton(icon: "slider.horizontal.3", title: L10n.t("图片编辑器 (⌘E)", "Image Editor (⌘E)"), size: CGSize(width: 31, height: 31), iconSize: 14) {
                 perform(.output(.openEditor))
             }
-            AirIconButton(icon: "pin", title: L10n.t("置顶贴图", "Pin to Screen"), size: CGSize(width: 31, height: 31), iconSize: 14) {
-                perform(.output(.pin))
+            if !AppEdition.isLite {
+                AirIconButton(icon: "pin", title: L10n.t("置顶贴图", "Pin to Screen"), size: CGSize(width: 31, height: 31), iconSize: 14) {
+                    perform(.output(.pin))
+                }
             }
             AirIconButton(icon: "arrow.down.to.line", title: L10n.t("快速保存 (⌘S)", "Quick Save (⌘S)"), size: CGSize(width: 31, height: 31), iconSize: 14) {
                 perform(.output(.quickSave))
@@ -322,15 +324,17 @@ struct CaptureToolbar: View {
                 } label: {
                     Label(L10n.t("智能遮盖敏感信息", "Smart Redact Secrets"), systemImage: "eye.slash")
                 }
-                Button {
-                    perform(.output(.sendToAI))
-                } label: {
-                    Label(L10n.t("发给 AI 分析（发送前预览）", "Ask AI (Preview Before Send)"), systemImage: "sparkles")
-                }
-                Button {
-                    perform(.output(.runSuperAction))
-                } label: {
-                    Label(L10n.t("运行超级动作…", "Run Super Action…"), systemImage: "wand.and.stars")
+                if !AppEdition.isLite {
+                    Button {
+                        perform(.output(.sendToAI))
+                    } label: {
+                        Label(L10n.t("发给 AI 分析（发送前预览）", "Ask AI (Preview Before Send)"), systemImage: "sparkles")
+                    }
+                    Button {
+                        perform(.output(.runSuperAction))
+                    } label: {
+                        Label(L10n.t("运行超级动作…", "Run Super Action…"), systemImage: "wand.and.stars")
+                    }
                 }
                 Divider()
                 Section(L10n.t("导出缩放", "Export Scale")) {

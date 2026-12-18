@@ -75,20 +75,22 @@ struct GeneralSettingsView: View {
                     }
                 }
                 Divider()
-                Toggle(L10n.t("复制图片或保存后关闭编辑器", "Close editor after copying or saving an image"), isOn: $preferences.closeEditorAfterCopyOrSave)
+                Toggle(L10n.t("复制或保存后关闭编辑器", "Close editor after copying or saving"), isOn: $preferences.closeEditorAfterCopyOrSave)
                     .font(AirType.rowTitle)
                     .settingsSearchTarget(.closeEditor)
             }
 
-            AirInspectorSection(title: L10n.t("屏幕取色偏好", "Color Picker"), icon: "eyedropper") {
-                SettingsRow(L10n.t("默认复制颜色格式", "Default Copy Format")) {
-                    AirSegmentedControl(options: ColorCopyFormat.allCases, selection: preferences.colorFormat, title: \.title) {
-                        preferences.colorFormat = $0
+            if !AppEdition.isLite {
+                AirInspectorSection(title: L10n.t("屏幕取色偏好", "Color Picker"), icon: "eyedropper") {
+                    SettingsRow(L10n.t("默认复制颜色格式", "Default Copy Format")) {
+                        AirSegmentedControl(options: ColorCopyFormat.allCases, selection: preferences.colorFormat, title: \.title) {
+                            preferences.colorFormat = $0
+                        }
+                        .accessibilityLabel(L10n.t("默认复制颜色格式", "Default Copy Format"))
                     }
-                    .accessibilityLabel(L10n.t("默认复制颜色格式", "Default Copy Format"))
                 }
+                .settingsSearchTarget(.colorPicker)
             }
-            .settingsSearchTarget(.colorPicker)
         }
     }
 

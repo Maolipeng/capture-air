@@ -21,7 +21,7 @@ struct ShortcutSettingsView: View {
                     .frame(width: 96)
                 }
                 Divider()
-                ForEach(Array(ShortcutAction.allCases.enumerated()), id: \.element) { idx, action in
+                ForEach(Array(ShortcutAction.availableCases.enumerated()), id: \.element) { idx, action in
                     if idx > 0 { Divider() }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {

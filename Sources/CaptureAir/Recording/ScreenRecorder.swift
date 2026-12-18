@@ -173,7 +173,7 @@ final class ScreenRecorder {
 
     private static let collapsedHUDSize = CGSize(width: 214, height: 46)
     private static func expandedHUDSize(isMP4: Bool) -> CGSize {
-        CGSize(width: isMP4 ? 720 : 624, height: 56)
+        CGSize(width: isMP4 ? 740 : 644, height: 56)
     }
 
     func start() async throws {

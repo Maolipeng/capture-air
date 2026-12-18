@@ -69,6 +69,7 @@ struct AirIconButton: View {
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     private var resolvedIconSize: CGFloat {
@@ -95,7 +96,7 @@ struct AirIconButton: View {
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.34 : 1)
         .onHover { hovering in
-            withAnimation(AirTheme.gentleEase) { isHovered = hovering }
+            withAnimation(reduceMotion ? nil : AirTheme.gentleEase) { isHovered = hovering }
         }
         .help(title)
         .accessibilityLabel(title)
@@ -139,6 +140,7 @@ struct AirPrimaryCTA: View {
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     var body: some View {
@@ -174,7 +176,7 @@ struct AirPrimaryCTA: View {
         .buttonStyle(AirPressButtonStyle())
         .accessibilityLabel(title)
         .onHover { hovering in
-            withAnimation(AirTheme.gentleEase) { isHovered = hovering }
+            withAnimation(reduceMotion ? nil : AirTheme.gentleEase) { isHovered = hovering }
         }
     }
 
@@ -234,10 +236,16 @@ private struct AirPrimaryCTABacking: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if useGlass, #available(macOS 26.0, *) {
             content
-                .glassEffect(
-                    .regular.tint(glassTint).interactive(),
-                    in: shape
+                .background {
+                    shape.fill(glassTint.opacity(isHovered ? 1.0 : 0.82))
+                }
+                .overlay(
+                    shape.strokeBorder(
+                        Color.white.opacity(scheme == .dark ? (isHovered ? 0.34 : 0.22) : (isHovered ? 0.72 : 0.52)),
+                        lineWidth: 0.75
+                    )
                 )
+                .shadow(color: Color.black.opacity(isHovered ? 0.16 : 0.08), radius: isHovered ? 3 : 1.5, y: 1)
         } else {
             content
                 .background(
@@ -259,10 +267,13 @@ private struct AirPrimaryCTABacking: ViewModifier {
 }
 
 struct AirPressButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
-            .animation(AirTheme.quickSpring, value: configuration.isPressed)
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.95 : 1.0)
+            .opacity(reduceMotion && configuration.isPressed ? 0.78 : 1.0)
+            .animation(reduceMotion ? nil : AirTheme.quickSpring, value: configuration.isPressed)
     }
 }
 
@@ -353,11 +364,16 @@ struct AirFloatingChrome<Content: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let glassTint: Color? = {
+            guard readable, AirGlassRuntime.shared.isLiquidGlassActive else { return nil }
+            if contrast == .increased {
+                return AirTheme.readableGlassBacking(scheme, increased: true)
+            }
+            return AirTheme.neutralGlassBacking(scheme).opacity(scheme == .dark ? 0.24 : 0.28)
+        }()
         content
             .padding(padding)
-            .background(readable && AirGlassRuntime.shared.isLiquidGlassActive
-                        ? AirTheme.readableGlassBacking(scheme, increased: contrast == .increased) : .clear, in: shape)
-            .airGlassSurface(in: shape, variant: .regular, interactive: false, includeBehindWindowBacking: true, shadowRadius: 16, shadowY: 6)
+            .airGlassSurface(in: shape, variant: .regular, interactive: false, tint: glassTint, includeBehindWindowBacking: true, shadowRadius: 16, shadowY: 6)
     }
 }
 
@@ -393,6 +409,7 @@ struct AirColorSwatchGrid: View {
     var spacing: CGFloat = 7
     let onSelect: (AnnotationColor) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: AnnotationColor?
 
     var body: some View {
@@ -401,7 +418,7 @@ struct AirColorSwatchGrid: View {
                 let active = selected == color
                 let isHovered = hovered == color
                 Button {
-                    withAnimation(AirTheme.quickSpring) {
+                    withAnimation(reduceMotion ? nil : AirTheme.quickSpring) {
                         onSelect(color)
                     }
                 } label: {
@@ -428,7 +445,7 @@ struct AirColorSwatchGrid: View {
                 }
                 .buttonStyle(AirPressButtonStyle())
                 .onHover { isIn in
-                    withAnimation(AirTheme.gentleEase) {
+                    withAnimation(reduceMotion ? nil : AirTheme.gentleEase) {
                         hovered = isIn ? color : (hovered == color ? nil : hovered)
                     }
                 }
@@ -467,12 +484,14 @@ struct AirLiveDot: View {
     let color: Color
     var size: CGFloat = 8
     var pulsing: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
     var body: some View {
         let halo = max(size + 6, size * 1.75)
+        let shouldPulse = pulsing && !reduceMotion
         ZStack {
-            if pulsing {
+            if shouldPulse {
                 Circle()
                     .fill(color.opacity(0.38))
                     .frame(width: halo, height: halo)
@@ -485,7 +504,7 @@ struct AirLiveDot: View {
         }
         .frame(width: halo, height: halo)
         .onAppear {
-            guard pulsing else { return }
+            guard shouldPulse else { return }
             withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) {
                 pulse = true
             }

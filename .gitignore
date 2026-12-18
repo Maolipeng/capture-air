@@ -1,4 +1,5 @@
 .build/
+.build-lite/
 dist/
 .DS_Store
 .vscode/

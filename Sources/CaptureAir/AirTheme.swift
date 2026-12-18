@@ -328,6 +328,14 @@ extension AirTheme {
         let y = min(max(visible.minY + margin, rawY), max(visible.minY + margin, visible.maxY - newSize.height - margin))
         let target = CGRect(x: x.rounded(), y: y.rounded(), width: newSize.width, height: newSize.height)
         panel.contentView?.frame = CGRect(origin: .zero, size: newSize)
-        panel.setFrame(target, display: true)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !panel.isVisible {
+            panel.setFrame(target, display: true)
+        } else {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(target, display: true)
+            }
+        }
     }
 }

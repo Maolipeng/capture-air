@@ -81,7 +81,7 @@ final class CaptureController: NSObject {
     @ObservationIgnored private var settingsWindow: NSWindow?
 
     override init() {
-        let store = try? LibraryStore(reconcileOnInit: false)
+        let store: LibraryStore? = AppEdition.isLite ? nil : (try? LibraryStore(reconcileOnInit: false))
         self.libraryStore = store
         self.clipboardMonitor = store.map { ClipboardMonitor(store: $0) }
         super.init()

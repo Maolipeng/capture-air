@@ -11,10 +11,10 @@ struct QuickOverlayPrimaryCardView: View {
     let onDragChanged: (Bool) -> Void
     let onMenuChanged: (Bool) -> Void
     let onEdit: () -> Void
-    let onPin: () -> Void
-    let onStash: () -> Void
-    let onOCR: () -> Void
-    let onEvidence: () -> Void
+    let onPin: (() -> Void)?
+    let onStash: (() -> Void)?
+    let onOCR: (() -> Void)?
+    let onEvidence: (() -> Void)?
     let onCopy: () -> Void
     let onSave: () -> Void
     let onReviewSave: () -> Void
@@ -54,12 +54,37 @@ struct QuickOverlayPrimaryCardView: View {
                         )
                         .frame(height: 116)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay {
+                            if item.mediaKind == .video {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .offset(x: 1)
+                                    .frame(width: 30, height: 30)
+                                    .background(.black.opacity(0.58), in: Circle())
+                                    .overlay(Circle().strokeBorder(.white.opacity(0.28), lineWidth: 0.9))
+                                    .allowsHitTesting(false)
+                            } else if item.mediaKind == .gif {
+                                Text("GIF")
+                                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5.5)
+                                    .padding(.vertical, 2)
+                                    .background(.black.opacity(0.65), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.75))
+                                    .padding(6)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         .overlay { QuickOverlayThumbnailRim(radius: 9, hovered: hovered, dragging: dragging, focused: thumbnailFocused) }
 
                         Group {
                             if hovered || dragging {
                                 Label(dragging ? L10n.t("拖到目标窗口后松开", "Drop into the target window")
-                                      : L10n.t("拖动截图到其他应用", "Drag to another app"), systemImage: "arrow.up.forward.app")
+                                      : item.mediaKind.dragPrompt, systemImage: "arrow.up.forward.app")
+                            } else if item.mediaKind == .video {
+                                Label(item.subtitle, systemImage: "play.fill").monospacedDigit()
                             } else {
                                 Text(item.subtitle).monospacedDigit()
                             }
@@ -79,7 +104,7 @@ struct QuickOverlayPrimaryCardView: View {
                                           size: CGSize(width: 22, height: 22), iconSize: 12,
                                           foregroundInk: .white, action: onReviewSave)
                         }
-                        AirIconButton(icon: "eye", title: L10n.t("预览大图", "Preview Full Image"), size: CGSize(width: 22, height: 22),
+                        AirIconButton(icon: item.mediaKind == .video ? "play.fill" : "eye", title: item.mediaKind.previewHelp, size: CGSize(width: 22, height: 22),
                                       iconSize: 12, foregroundInk: .white, action: onPreview)
                         Button(action: onTogglePinOpen) {
                             Image(systemName: item.isPinnedOpen ? "lock.circle.fill" : "lock.open.fill")
@@ -115,9 +140,16 @@ struct QuickOverlayPrimaryCardView: View {
                     .padding(2)
                     .airWorkspaceWell()
 
-                    AirIconButton(icon: "ellipsis", title: L10n.t("更多操作", "More Actions"), isSelected: showMore,
-                                  size: CGSize(width: 26, height: 26)) { showMore.toggle() }
-                        .popover(isPresented: $showMore, arrowEdge: .bottom) { moreActions }
+                    if AppEdition.isLite {
+                        if let onOCR {
+                            AirIconButton(icon: "text.viewfinder", title: L10n.t("识别文字 / 翻译", "Recognize Text / Translate"),
+                                          size: CGSize(width: 26, height: 26), action: onOCR)
+                        }
+                    } else if item.hasMoreActions {
+                        AirIconButton(icon: "ellipsis", title: L10n.t("更多操作", "More Actions"), isSelected: showMore,
+                                      size: CGSize(width: 26, height: 26)) { showMore.toggle() }
+                            .popover(isPresented: $showMore, arrowEdge: .bottom) { moreActions }
+                    }
                 }
 
                 if let kitContext = item.kitContext {
@@ -194,10 +226,10 @@ struct QuickOverlayPrimaryCardView: View {
 
     private var moreActions: some View {
         VStack(alignment: .leading, spacing: 3) {
-            moreAction("pin", L10n.t("置顶贴图", "Pin to Screen"), action: onPin)
-            moreAction("tray.and.arrow.down", L10n.t("收纳到晾衣架", "Save to Stash"), action: onStash)
-            moreAction("text.viewfinder", L10n.t("识别文字", "Recognize Text"), action: onOCR)
-            moreAction("checkmark.shield", L10n.t("本地存证", "Archive as Evidence"), action: onEvidence)
+            if let onPin { moreAction("pin", L10n.t("置顶贴图", "Pin to Screen"), action: onPin) }
+            if let onStash { moreAction("tray.and.arrow.down", L10n.t("收纳到晾衣架", "Save to Stash"), action: onStash) }
+            if let onOCR { moreAction("text.viewfinder", L10n.t("识别文字", "Recognize Text"), action: onOCR) }
+            if let onEvidence { moreAction("checkmark.shield", L10n.t("本地存证", "Archive as Evidence"), action: onEvidence) }
         }
         .padding(7)
         .frame(width: 184)

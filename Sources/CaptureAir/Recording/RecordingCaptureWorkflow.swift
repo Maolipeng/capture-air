@@ -119,7 +119,7 @@ final class RecordingCaptureWorkflow {
         guard recorder == nil, canStart() else { return }
         let visible = NSScreen.screens.first(where: { $0.frame == snapshot.screenFrame })?.visibleFrame ?? snapshot.screenFrame
         let sourceApp = overrideAppName ?? previousApp?.localizedName
-        feedback.startCountdown(seconds: options.countdownSeconds) { [weak self] in
+        feedback.startCountdown(seconds: options.countdownSeconds, kind: .recording, on: visible) { [weak self] in
             guard let self, recorder == nil, canStart() else { return }
             if options.hideDesktopIcons {
                 desktopIcons.beginRecordingHide()

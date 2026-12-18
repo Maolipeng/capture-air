@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import AVKit
 import CaptureAirCore
 import SwiftUI
 
@@ -23,6 +25,26 @@ final class QuickOverlayPreviewWindow: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.title = L10n.t("截图预览 · \(image.width) × \(image.height) px", "Capture Preview · \(image.width) × \(image.height) px")
         panel.contentViewController = NSHostingController(rootView: LargeCapturePreview(image: image))
+        panel.setFrame(panel.frameRect(forContentRect: rect), display: true)
+        self.panel = panel
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func present(videoURL: URL, subtitle: String, on screen: CGRect) {
+        let size = CGSize(width: min(960, screen.width * 0.85), height: min(720, screen.height * 0.85))
+        let rect = CGRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
+                          width: size.width, height: size.height)
+        let panel = self.panel ?? PreviewPanel(
+            contentRect: rect, styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+            backing: .buffered, defer: false
+        )
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.level = AirTheme.WindowPriority.hud
+        panel.delegate = self
+        panel.title = L10n.t("视频预览 · \(subtitle)", "Video Preview · \(subtitle)")
+        panel.contentViewController = NSHostingController(rootView: LargeVideoPreview(url: videoURL))
         panel.setFrame(panel.frameRect(forContentRect: rect), display: true)
         self.panel = panel
         panel.makeKeyAndOrderFront(nil)
@@ -87,5 +109,20 @@ private struct LargeCapturePreview: View {
 
     private var preview: Image {
         Image(decorative: image, scale: 1).resizable()
+    }
+}
+
+private struct LargeVideoPreview: View {
+    @State private var player: AVPlayer
+
+    init(url: URL) {
+        _player = State(initialValue: AVPlayer(url: url))
+    }
+
+    var body: some View {
+        VideoPlayer(player: player)
+            .frame(minWidth: 420, minHeight: 280)
+            .onAppear { player.play() }
+            .onDisappear { player.pause() }
     }
 }

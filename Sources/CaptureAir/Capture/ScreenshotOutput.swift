@@ -123,4 +123,26 @@ final class ScreenshotOutput: Sendable {
             }
         }
     }
+
+    static func saveFile(from sourceURL: URL, in directory: URL, baseName: String, extension fileExtension: String) throws -> URL {
+        let fm = FileManager.default
+        try MediaExportFile.checkVolume(for: directory)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let staged = directory.appending(path: ".capture-air-\(UUID()).\(fileExtension)")
+        defer { try? fm.removeItem(at: staged) }
+        try Task.checkCancellation()
+        try fm.copyItem(at: sourceURL, to: staged)
+        var url = directory.appending(path: "\(baseName).\(fileExtension)")
+        var suffix = 2
+        while true {
+            try Task.checkCancellation()
+            do {
+                try MediaExportFile.publish(staged, to: url, overwrite: false)
+                return url
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                url = directory.appending(path: "\(baseName)-\(suffix).\(fileExtension)")
+                suffix += 1
+            }
+        }
+    }
 }

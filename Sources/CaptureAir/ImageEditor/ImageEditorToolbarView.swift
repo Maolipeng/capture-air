@@ -119,48 +119,52 @@ struct ImageEditorToolbarView: View {
                             Button {
                                 model.triggerOCR()
                             } label: { Label(L10n.t("识字 / 翻译", "OCR / Translate"), systemImage: "text.viewfinder") }
-                            Button {
-                                model.pinCurrent()
-                            } label: { Label(L10n.t("置顶贴图", "Pin Image"), systemImage: "pin") }
+                            if !AppEdition.isLite {
+                                Button {
+                                    model.pinCurrent()
+                                } label: { Label(L10n.t("置顶贴图", "Pin Image"), systemImage: "pin") }
+                            }
                             Divider()
                         }
-                        Button {
-                            if let clean = try? model.document.renderForAnalysis() { model.onSendToAI(clean) }
-                        } label: { Label(L10n.t("发给 AI 分析…", "Analyze with AI…"), systemImage: "sparkles") }
-                        Button {
-                            model.onOpenSuperActions(model.document)
-                        } label: { Label(L10n.t("运行超级动作…", "Run Super Actions…"), systemImage: "wand.and.stars") }
-                        Divider()
-                        Button { model.saveAsDiffBaseline() } label: { Label(L10n.t("设为对比基准", "Set as Diff Baseline"), systemImage: "bookmark") }
-                        Button { model.importBaselineFromFile(openDiffAfter: true) } label: {
-                            Label(L10n.t("从文件导入基准图对比（PNG / PSD）…", "Compare with Baseline File (PNG / PSD)…"), systemImage: "doc.badge.plus")
-                        }
-                        Button { model.compareWithBaseline() } label: { Label(L10n.t("与基准图对比…", "Compare with Baseline…"), systemImage: "square.split.2x1") }
-                        Divider()
-                        if model.document.canExportUneditedOriginal {
-                            Button { model.archiveOriginalAsEvidence() } label: {
-                                Label(
-                                    model.document.hasNonDestructiveEdits
-                                        ? L10n.t("存证未标注原图…", "Archive Unedited Original…")
-                                        : L10n.t("存证原始截图…", "Archive Original Capture…"),
-                                    systemImage: "checkmark.shield"
-                                )
+                        if !AppEdition.isLite {
+                            Button {
+                                if let clean = try? model.document.renderForAnalysis() { model.onSendToAI(clean) }
+                            } label: { Label(L10n.t("发给 AI 分析…", "Analyze with AI…"), systemImage: "sparkles") }
+                            Button {
+                                model.onOpenSuperActions(model.document)
+                            } label: { Label(L10n.t("运行超级动作…", "Run Super Actions…"), systemImage: "wand.and.stars") }
+                            Divider()
+                            Button { model.saveAsDiffBaseline() } label: { Label(L10n.t("设为对比基准", "Set as Diff Baseline"), systemImage: "bookmark") }
+                            Button { model.importBaselineFromFile(openDiffAfter: true) } label: {
+                                Label(L10n.t("从文件导入基准图对比（PNG / PSD）…", "Compare with Baseline File (PNG / PSD)…"), systemImage: "doc.badge.plus")
                             }
-                        }
-                        if !model.document.isUneditedComposite {
-                            let label: String = switch model.document.evidenceCompositeSourceKind {
-                            case .editedImage:
-                                L10n.t("存证当前编辑图…", "Archive Edited Image…")
-                            case .stitchedImage:
-                                L10n.t("存证拼接图片…", "Archive Stitched Image…")
-                            case .uneditedCapture, .rawRecording, .partialRecoveredRecording, .importedFile:
-                                L10n.t("存证当前图片…", "Archive Current Image…")
+                            Button { model.compareWithBaseline() } label: { Label(L10n.t("与基准图对比…", "Compare with Baseline…"), systemImage: "square.split.2x1") }
+                            Divider()
+                            if model.document.canExportUneditedOriginal {
+                                Button { model.archiveOriginalAsEvidence() } label: {
+                                    Label(
+                                        model.document.hasNonDestructiveEdits
+                                            ? L10n.t("存证未标注原图…", "Archive Unedited Original…")
+                                            : L10n.t("存证原始截图…", "Archive Original Capture…"),
+                                        systemImage: "checkmark.shield"
+                                    )
+                                }
                             }
-                            Button { model.archiveCurrentImageAsEvidence() } label: {
-                                Label(label, systemImage: "checkmark.shield")
+                            if !model.document.isUneditedComposite {
+                                let label: String = switch model.document.evidenceCompositeSourceKind {
+                                case .editedImage:
+                                    L10n.t("存证当前编辑图…", "Archive Edited Image…")
+                                case .stitchedImage:
+                                    L10n.t("存证拼接图片…", "Archive Stitched Image…")
+                                case .uneditedCapture, .rawRecording, .partialRecoveredRecording, .importedFile:
+                                    L10n.t("存证当前图片…", "Archive Current Image…")
+                                }
+                                Button { model.archiveCurrentImageAsEvidence() } label: {
+                                    Label(label, systemImage: "checkmark.shield")
+                                }
                             }
+                            Divider()
                         }
-                        Divider()
                         Button(L10n.t("组合标注", "Group Annotations")) { model.groupSelection() }
                             .keyboardShortcut("g", modifiers: .command)
                             .disabled(model.selectionUnitCount < 2)
@@ -174,8 +178,10 @@ struct ImageEditorToolbarView: View {
                         Button(L10n.t("粘贴标注样式", "Paste Annotation Style")) { model.pasteLayerStyle() }
                             .keyboardShortcut("v", modifiers: [.command, .option])
                             .disabled(model.selectedLayerID == nil || model.copiedStyle == nil)
-                        Divider()
-                        Button { model.showFeedbackSheet = true } label: { Label(L10n.t("生成问题反馈包…", "Create Issue Bundle…"), systemImage: "shippingbox") }
+                        if !AppEdition.isLite {
+                            Divider()
+                            Button { model.showFeedbackSheet = true } label: { Label(L10n.t("生成问题反馈包…", "Create Issue Bundle…"), systemImage: "shippingbox") }
+                        }
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "sparkles")
@@ -194,7 +200,7 @@ struct ImageEditorToolbarView: View {
 
                 Spacer(minLength: 8)
 
-                if !compactToolbar {
+                if !compactToolbar && !AppEdition.isLite {
                     AirIconButton(icon: "pin", title: L10n.t("置顶贴图", "Pin Image"), size: CGSize(width: 28, height: 28)) {
                         model.pinCurrent()
                     }

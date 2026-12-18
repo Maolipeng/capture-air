@@ -66,7 +66,7 @@ struct CaptureAirApp: App {
             CaptureMenu(controller: delegate.controller)
         } label: {
             Image(nsImage: MenuBarIconCache.fixedTemplateIcon(symbolName: symbol))
-                .accessibilityLabel(L10n.appName)
+                .accessibilityLabel(AppEdition.appName)
         }
     }
 }

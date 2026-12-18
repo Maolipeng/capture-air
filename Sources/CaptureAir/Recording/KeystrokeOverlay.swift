@@ -105,7 +105,8 @@ final class KeystrokeOverlayController {
             modifiers: mods
         ) else { return }
 
-        withAnimation(AirTheme.quickSpring) {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(reduceMotion ? nil : AirTheme.quickSpring) {
             state.tokens = tokens
             state.visible = true
         }
@@ -113,7 +114,8 @@ final class KeystrokeOverlayController {
         fadeTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(1400))
             guard let self, !Task.isCancelled else { return }
-            withAnimation(AirTheme.gentleEase) {
+            let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            withAnimation(reduce ? nil : AirTheme.gentleEase) {
                 self.state.visible = false
             }
         }

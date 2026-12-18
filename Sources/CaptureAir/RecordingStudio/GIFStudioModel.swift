@@ -9,6 +9,7 @@ final class GIFStudioModel {
     let frames: [GIFFrameArchive.Frame]
     let width: Int
     let height: Int
+    let onDidDeliver: (RecordingStudioWindowManager.DeliveryAction) -> Void
 
     var startIndex: Int = 0
     var endIndex: Int
@@ -21,10 +22,16 @@ final class GIFStudioModel {
 
     private(set) var currentPreviewFrame: CGImage?
 
-    init(frames: [GIFFrameArchive.Frame], width: Int, height: Int) {
+    init(
+        frames: [GIFFrameArchive.Frame],
+        width: Int,
+        height: Int,
+        onDidDeliver: @escaping (RecordingStudioWindowManager.DeliveryAction) -> Void = { _ in }
+    ) {
         self.frames = frames
         self.width = width
         self.height = height
+        self.onDidDeliver = onDidDeliver
         self.endIndex = max(0, frames.count - 1)
     }
 
@@ -77,15 +84,18 @@ final class GIFStudioModel {
     private func runExport(_ slice: [GIFFrameArchive.Frame], to destination: URL, copy: Bool) {
         let maxEdge = maxLongEdge
         let loopCount = loopForever ? 0 : 1
+        let fallbackThumb = currentPreviewFrame
         statusMessage = nil
         exportJob.start(copy ? L10n.t("复制 GIF", "Copy GIF") : L10n.t("导出 GIF", "Export GIF"),
                         target: copy ? nil : .init(name: destination.lastPathComponent, type: .gif)) { [weak self] replacement, report in
             let destination = replacement ?? destination
             do {
-                let data = try await ExportJob.work {
+                let (data, thumb) = try await ExportJob.work {
                     try MediaExporter.exportGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loopCount,
                                                 to: destination, progress: report)
-                    return copy ? try Data(contentsOf: destination, options: .mappedIfSafe) : nil
+                    let payload = copy ? try Data(contentsOf: destination, options: .mappedIfSafe) : nil
+                    let firstThumb = slice.first?.loadImage(maxPixelSize: 720) ?? fallbackThumb
+                    return (payload, firstThumb)
                 }
                 let size = data?.count ?? (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                 let sizeLabel = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
@@ -99,8 +109,10 @@ final class GIFStudioModel {
                     guard item.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier)),
                           pb.writeObjects([item]) else { throw CaptureError.unableToCopy }
                     self?.statusMessage = L10n.t("已复制 GIF（\(sizeLabel)），可用 ⌘V 粘贴", "Copied GIF (\(sizeLabel)). Paste with ⌘V.")
+                    self?.onDidDeliver(.copiedGIF(destination, thumbnail: thumb, sizeLabel: sizeLabel))
                 } else {
                     self?.statusMessage = L10n.t("已导出 \(destination.lastPathComponent)（\(sizeLabel)）", "Exported \(destination.lastPathComponent) (\(sizeLabel))")
+                    self?.onDidDeliver(.exportedGIF(destination, thumbnail: thumb, sizeLabel: sizeLabel))
                 }
             } catch {
                 if copy { try? FileManager.default.removeItem(at: destination) }
