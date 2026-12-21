@@ -271,7 +271,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     func image(
         allowPartial: Bool,
-        suppressStationaryOverlays: Bool = false,
+        cleanupOptions: ScrollCleanupOptions = ScrollCleanupOptions(),
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> RenderOutput {
         let token = ScrollStitchCancellation()
@@ -288,7 +288,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                         }
                         return try render(
                             cancellation: token,
-                            suppressStationaryOverlays: suppressStationaryOverlays,
+                            cleanupOptions: cleanupOptions,
                             progress: progress
                         )
                     })
@@ -448,10 +448,18 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
         switch result {
         case .aligned:
+            if isSettled, let image = makeCGImage(from: frame.buffer),
+               refreshMatchingEdgeIfImproved(image: image, signature: frame.signature, phase: nextPhase) {
+                return
+            }
             publish(L10n.t("画面已对齐，可以继续滚动。", "Aligned with the captured image. Continue scrolling."), phase: nextPhase)
         case .withinCapture:
             publish(L10n.t("当前位置已截取，滚到长图边缘可继续拼接。", "This area is already captured. Scroll past either edge to extend it."), phase: .withinCapture)
         case .uncertain:
+            if isSettled, let image = makeCGImage(from: frame.buffer),
+               refreshMatchingEdgeIfImproved(image: image, signature: frame.signature, phase: nextPhase) {
+                return
+            }
             if isSettled {
                 publish(L10n.t("无法确认重叠，请滚回已拼接的边缘附近。", "Overlap unclear. Scroll back near an edge of the capture."), phase: .overlapLost)
             } else {
@@ -463,6 +471,50 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                 appendFrame(image: image, signature: frame.signature, edge: edge, join: join, phase: nextPhase)
             }
         }
+    }
+
+    /// Replaces the latest edge frame in place when a settled frame is at the exact same scroll position
+    /// but localized content finished loading (e.g. lazy-loaded images replacing skeleton placeholders).
+    private func refreshMatchingEdgeIfImproved(
+        image: CGImage,
+        signature: ScrollSignature,
+        phase nextPhase: ScrollCapturePhase
+    ) -> Bool {
+        guard !entries.isEmpty else { return false }
+        let edge: ScrollCaptureEdge = lockedEdge ?? latestEdge
+        let idx = edge == .top ? 0 : entries.count - 1
+        let anchor = entries[idx]
+        guard ScrollAlignment.isSamePositionRefresh(anchor.signature, signature) else { return false }
+
+        let oldFile = anchor.file
+        let newFile = directory.appending(path: "\(UUID()).png")
+        storePendingImage(image, for: newFile)
+        removePendingImage(for: oldFile)
+        ioQueue.async { [weak self] in
+            try? FileManager.default.removeItem(at: oldFile)
+            guard let output = CGImageDestinationCreateWithURL(newFile as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+                return
+            }
+            CGImageDestinationAddImage(output, image, nil)
+            if CGImageDestinationFinalize(output) {
+                self?.removePendingImage(for: newFile)
+            } else {
+                try? FileManager.default.removeItem(at: newFile)
+            }
+        }
+        let thumbnail = makeThumbnail(image)
+        entries[idx] = Frame(
+            file: newFile,
+            preview: thumbnail,
+            signature: signature,
+            offset: anchor.offset,
+            seam: anchor.seam,
+            seamRange: anchor.seamRange,
+            previewTile: nil
+        )
+        updatePreview(at: edge)
+        publish(L10n.t("已自动刷新延迟加载画面，可继续滚动。", "Refreshed newly loaded content. Continue scrolling."), phase: nextPhase)
+        return true
     }
 
     private func seamRange(for edge: ScrollCaptureEdge, join: ScrollAlignment.Join) -> ClosedRange<Int>? {
@@ -661,8 +713,8 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     private func render(
         cancellation: ScrollStitchCancellation,
-        suppressStationaryOverlays: Bool,
-        progress: @Sendable (Double) -> Void
+        cleanupOptions: ScrollCleanupOptions,
+        progress: @escaping @Sendable (Double) -> Void
     ) throws -> RenderOutput {
         guard let first = entries.first, let last = entries.last else { throw Rejected.noFrame }
         guard let firstImage = loadImage(for: first.file) else { throw Rejected.storage }
@@ -676,16 +728,20 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
         }
 
         let offsets = entries.map(\.offset)
-        var detectedOverlays: [CGRect] = []
-        if suppressStationaryOverlays {
-            let thumbnails = entries.compactMap(\.preview)
-            if thumbnails.count == entries.count {
-                detectedOverlays = ScrollStationaryOverlayFilter.detectStationaryOverlays(
-                    frames: thumbnails,
-                    offsets: offsets,
-                    fullFrameSize: CGSize(width: width, height: firstImage.height)
-                )
-            }
+        let fullFrameSize = CGSize(width: width, height: firstImage.height)
+        let thumbnails = entries.compactMap(\.preview)
+        let hasAllThumbnails = thumbnails.count == entries.count
+
+        // 1. Detect fixed left/right sidebars (used both for sidebar handling and for locating inner scrollbars).
+        let sidebars: DetectedFixedSidebars
+        if hasAllThumbnails && (cleanupOptions.sidebarHandling != .keep || cleanupOptions.removeScrollbars) {
+            sidebars = ScrollCaptureCleaner.detectFixedSidebars(
+                frames: thumbnails,
+                offsets: offsets,
+                fullFrameSize: fullFrameSize
+            )
+        } else {
+            sidebars = DetectedFixedSidebars(leftWidth: 0, rightWidth: 0, fullWidth: width)
         }
 
         var donorCache: [Int: CGImage] = [0: firstImage]
@@ -701,7 +757,55 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             return img
         }
 
-        var didSuppress = false
+        // 2. Detect moving scrollbar thumbs along pane/window edges.
+        var detectedScrollbars: [DetectedScrollbar] = []
+        var cleanTrackStrips: [CGImage?] = []
+        if cleanupOptions.removeScrollbars {
+            try cancellation.check()
+            let zones = ScrollCaptureCleaner.defaultScrollbarCandidateZones(
+                fullWidth: width,
+                sidebars: sidebars,
+                includeOuterSidebarEdges: cleanupOptions.sidebarHandling != .crop
+            )
+            detectedScrollbars = ScrollCaptureCleaner.detectScrollbars(
+                frameCount: entries.count,
+                frameSize: fullFrameSize,
+                offsets: offsets,
+                candidateZones: zones
+            ) { idx, stripRect in
+                loadDonor(idx)?.cropping(to: stripRect)
+            }
+            if !detectedScrollbars.isEmpty {
+                cleanTrackStrips = detectedScrollbars.map { sb in
+                    ScrollCaptureCleaner.buildCleanTrackStrip(
+                        scrollbar: sb,
+                        frameCount: entries.count,
+                        frameHeight: firstImage.height,
+                        colorSpace: colorSpace
+                    ) { idx, rect in
+                        loadDonor(idx)?.cropping(to: rect)
+                    }
+                }
+            }
+        }
+
+        // 3. Detect localized stationary floating badges/buttons.
+        var detectedOverlays: [CGRect] = []
+        if cleanupOptions.suppressStationaryOverlays && hasAllThumbnails {
+            let rawOverlays = ScrollStationaryOverlayFilter.detectStationaryOverlays(
+                frames: thumbnails,
+                offsets: offsets,
+                fullFrameSize: fullFrameSize
+            )
+            if cleanupOptions.sidebarHandling != .keep && sidebars.hasAny {
+                let scrollX = sidebars.scrollableXRange
+                detectedOverlays = rawOverlays.filter { Int($0.midX) >= scrollX.lowerBound && Int($0.midX) < scrollX.upperBound }
+            } else {
+                detectedOverlays = rawOverlays
+            }
+        }
+
+        var didMutate = false
         for (index, entry) in entries.enumerated() {
             try cancellation.check()
             try autoreleasepool {
@@ -714,8 +818,25 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                 }
                 output.draw(slice, in: CGRect(x: 0, y: height - (entry.offset - first.offset) - end, width: width, height: length))
 
+                // Subtle 2px linear alpha feathering right above internal seams in cleanup mode
+                // eliminates faint gradient/anti-aliasing lines without touching raw evidence mode.
+                if cleanupOptions.isAnyEnabled, index > 0, entry.seam >= 2 {
+                    let seamDestTop = height - (entry.offset - first.offset) - entry.seam
+                    for (offsetFromSeam, alpha) in [(2, CGFloat(0.33)), (1, CGFloat(0.67))] {
+                        let srcRow = entry.seam - offsetFromSeam
+                        if let featherRow = image.cropping(to: CGRect(x: 0, y: srcRow, width: width, height: 1)) {
+                            output.saveGState()
+                            output.setAlpha(alpha)
+                            output.draw(featherRow, in: CGRect(x: 0, y: seamDestTop + offsetFromSeam - 1, width: width, height: 1))
+                            output.restoreGState()
+                        }
+                    }
+                }
+
+                let sliceRange = entry.seam..<end
+
+                // Remove localized stationary floating overlays.
                 if !detectedOverlays.isEmpty {
-                    let sliceRange = entry.seam..<end
                     for overlay in detectedOverlays {
                         if let donor = ScrollStationaryOverlayFilter.findDonorPatch(
                             overlayRect: overlay,
@@ -733,7 +854,7 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                                 height: patch.height
                             )
                             output.draw(patchImage, in: destRect)
-                            didSuppress = true
+                            didMutate = true
                         } else {
                             let sliceBounds = CGRect(x: 0, y: entry.seam, width: width, height: length)
                             let patch = overlay.intersection(sliceBounds).integral
@@ -749,7 +870,52 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
                                 output.setFillColor(profile.fallback.cgColor)
                                 output.fill(destRect)
                                 output.restoreGState()
-                                didSuppress = true
+                                didMutate = true
+                            }
+                        }
+                    }
+                }
+
+                // Remove moving scrollbar thumbs (prefer world-aligned donor patch; fall back to clean temporal track).
+                if !detectedScrollbars.isEmpty {
+                    for (sbIdx, scrollbar) in detectedScrollbars.enumerated() {
+                        if let donor = ScrollCaptureCleaner.findScrollbarDonorPatch(
+                            scrollbar: scrollbar,
+                            sliceRange: sliceRange,
+                            targetIndex: index,
+                            offsets: offsets,
+                            frameHeight: image.height
+                        ), let donorImage = loadDonor(donor.donorIndex),
+                           let patchImage = donorImage.cropping(to: donor.donorSourceRect) {
+                            let patch = donor.targetViewportRect
+                            let destRect = CGRect(
+                                x: patch.minX,
+                                y: CGFloat(height) - CGFloat(entry.offset - first.offset) - patch.maxY,
+                                width: patch.width,
+                                height: patch.height
+                            )
+                            output.draw(patchImage, in: destRect)
+                            didMutate = true
+                        } else if index < scrollbar.thumbYRanges.count,
+                                  let thumbY = scrollbar.thumbYRanges[index] {
+                            let overlapY0 = max(sliceRange.lowerBound, thumbY.lowerBound)
+                            let overlapY1 = min(sliceRange.upperBound, thumbY.upperBound)
+                            if overlapY1 > overlapY0,
+                               sbIdx < cleanTrackStrips.count,
+                               let cleanTrack = cleanTrackStrips[sbIdx],
+                               let patchImage = cleanTrack.cropping(to: CGRect(
+                                   x: 0, y: overlapY0,
+                                   width: scrollbar.trackXRange.count,
+                                   height: overlapY1 - overlapY0
+                               )) {
+                                let destRect = CGRect(
+                                    x: CGFloat(scrollbar.trackXRange.lowerBound),
+                                    y: CGFloat(height) - CGFloat(entry.offset - first.offset) - CGFloat(overlapY1),
+                                    width: CGFloat(scrollbar.trackXRange.count),
+                                    height: CGFloat(overlapY1 - overlapY0)
+                                )
+                                output.draw(patchImage, in: destRect)
+                                didMutate = true
                             }
                         }
                     }
@@ -757,9 +923,97 @@ final class ScrollFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             }
             progress(Double(index + 1) / Double(entries.count))
         }
+
+        // 4. Freeze fixed sidebars (draw once at top + seamless background/divider extension below).
+        if cleanupOptions.sidebarHandling == .freeze && sidebars.hasAny {
+            func freezeSidebar(xRange: Range<Int>, innerEdgeIsLeft: Bool) {
+                guard xRange.count > 0 else { return }
+                let topRect = CGRect(x: xRange.lowerBound, y: 0, width: xRange.count, height: firstImage.height)
+                if let topSlice = firstImage.cropping(to: topRect) {
+                    output.draw(topSlice, in: CGRect(
+                        x: CGFloat(xRange.lowerBound),
+                        y: CGFloat(height - firstImage.height),
+                        width: CGFloat(xRange.count),
+                        height: CGFloat(firstImage.height)
+                    ))
+                    // If a detected scrollbar overlapped this sidebar in frame 0, clean it on the frozen top slice too.
+                    for (sbIdx, scrollbar) in detectedScrollbars.enumerated()
+                    where scrollbar.trackXRange.overlaps(xRange) {
+                        if let thumbY = scrollbar.thumbYRanges.first ?? nil,
+                           sbIdx < cleanTrackStrips.count,
+                           let cleanTrack = cleanTrackStrips[sbIdx],
+                           let patch = cleanTrack.cropping(to: CGRect(
+                               x: 0, y: thumbY.lowerBound,
+                               width: scrollbar.trackXRange.count,
+                               height: thumbY.count
+                           )) {
+                            output.draw(patch, in: CGRect(
+                                x: CGFloat(scrollbar.trackXRange.lowerBound),
+                                y: CGFloat(height - thumbY.upperBound),
+                                width: CGFloat(scrollbar.trackXRange.count),
+                                height: CGFloat(thumbY.count)
+                            ))
+                        }
+                    }
+                }
+                let extHeight = height - firstImage.height
+                if extHeight > 0,
+                   let extStrip = ScrollCaptureCleaner.sampleSidebarExtensionStrip(
+                       from: firstImage,
+                       sidebarXRange: xRange,
+                       innerEdgeIsLeft: innerEdgeIsLeft
+                   ) {
+                    output.saveGState()
+                    output.interpolationQuality = .none
+                    output.draw(extStrip, in: CGRect(
+                        x: CGFloat(xRange.lowerBound),
+                        y: 0,
+                        width: CGFloat(xRange.count),
+                        height: CGFloat(extHeight)
+                    ))
+                    output.restoreGState()
+                }
+                didMutate = true
+            }
+
+            if sidebars.leftWidth > 0 {
+                freezeSidebar(xRange: 0..<sidebars.leftWidth, innerEdgeIsLeft: false)
+            }
+            if sidebars.rightWidth > 0 {
+                freezeSidebar(xRange: (width - sidebars.rightWidth)..<width, innerEdgeIsLeft: true)
+            }
+        }
+
         try cancellation.check()
-        guard let image = output.makeImage() else { throw CaptureError.unableToRender }
-        return RenderOutput(image: image, didSuppressStationaryOverlays: didSuppress)
+        guard var image = output.makeImage() else { throw CaptureError.unableToRender }
+
+        // 5. Auto-crop fixed sidebars and/or consistent sticky footer.
+        var cropX = 0
+        var cropW = width
+        if cleanupOptions.sidebarHandling == .crop && sidebars.hasAny {
+            let scrollX = sidebars.scrollableXRange
+            if scrollX.count >= 48, scrollX.count < width {
+                cropX = scrollX.lowerBound
+                cropW = scrollX.count
+            }
+        }
+        var cropH = height
+        if cleanupOptions.trimStickyFooter {
+            let footerH = ScrollCaptureCleaner.detectConsistentStickyFooterHeight(
+                signatures: entries.map(\.signature),
+                offsets: offsets
+            )
+            if footerH >= 24, height - footerH >= 64 {
+                cropH = height - footerH
+            }
+        }
+        if (cropX > 0 || cropW < width || cropH < height),
+           let cropped = image.cropping(to: CGRect(x: cropX, y: 0, width: cropW, height: cropH)) {
+            image = cropped
+            didMutate = true
+        }
+
+        return RenderOutput(image: image, didSuppressStationaryOverlays: didMutate)
     }
 
     private static func load(_ file: URL) -> CGImage? {

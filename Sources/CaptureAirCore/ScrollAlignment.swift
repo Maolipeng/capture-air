@@ -460,7 +460,58 @@ public enum ScrollAlignment {
               rowDistance(previous, high + 1 + shift, current, high + 1, columns: columns) <= rangeLimit {
             high += 1
         }
-        return (best.row, low...high)
+
+        // Prefer placing the final seam on a clean low-texture inter-line whitespace gap within the
+        // verified overlap range so text glyphs and thin borders are never sliced in half.
+        var preferredRow = best.row
+        var preferredScore = Double.greatestFiniteMagnitude
+        for row in low...high {
+            let moved = rowDistance(previous, row + shift, current, row, columns: columns)
+            guard moved <= rangeLimit else { continue }
+            let tex = Double(max(current.texture[row], previous.texture[row + shift]))
+            let score = tex * 2.5 + moved * 4.0 + Double(abs(row - midpoint)) * 0.35
+            if score < preferredScore {
+                preferredScore = score
+                preferredRow = row
+            }
+        }
+        return (preferredRow, low...high)
+    }
+
+    /// Returns true when `current` is at the exact same scroll position (`shift == 0`) as `previous`,
+    /// but a localized region finished updating (e.g. a lazy-loaded image replacing a skeleton block).
+    public static func isSamePositionRefresh(_ previous: ScrollSignature, _ current: ScrollSignature) -> Bool {
+        let rows = current.rows
+        guard rows == previous.rows, current.columns == previous.columns, rows >= 64 else { return false }
+        let step = max(1, rows / 120)
+        var sampled = 0
+        var matchedTextured = 0
+        var matchedTotal = 0
+        var changedRows = 0
+        var prevTexSum = 0
+        var currTexSum = 0
+
+        for y in stride(from: 0, to: rows, by: step) {
+            sampled += 1
+            let dist = fullRowDistance(previous, y, current, y)
+            let pTex = Int(previous.texture[y])
+            let cTex = Int(current.texture[y])
+            prevTexSum += pTex
+            currTexSum += cTex
+            if dist <= 4.0 {
+                matchedTotal += 1
+                if max(pTex, cTex) >= 14 {
+                    matchedTextured += 1
+                }
+            } else if dist >= 8.0 {
+                changedRows += 1
+            }
+        }
+        guard sampled >= 16, matchedTextured >= 4, changedRows >= 2 else { return false }
+        // Majority of rows stayed locked at shift == 0, while a localized band changed and texture did not collapse.
+        return matchedTotal * 100 >= sampled * 55
+            && changedRows * 100 <= sampled * 45
+            && currTexSum + sampled * 2 >= prevTexSum
     }
 
     private static func fullRowDistance(_ a: ScrollSignature, _ ay: Int, _ b: ScrollSignature, _ by: Int) -> Double {

@@ -26,7 +26,9 @@ extension MediaExporter {
     }
 
     public static func exportGIF(
-        frames: [GIFFrameArchive.Frame], maxLongEdge: Int, loopCount: Int, to url: URL,
+        frames: [GIFFrameArchive.Frame], maxLongEdge: Int, loopCount: Int,
+        maxFileSizeBytes: Int? = nil,
+        to url: URL,
         progress: @Sendable (MediaExportProgress) -> Void = { _ in }
     ) throws {
         guard !frames.isEmpty else { throw MediaExportError.emptyInput }
@@ -38,18 +40,52 @@ extension MediaExporter {
             .appending(path: ".capture-air-\(UUID())", directoryHint: .isDirectory)
         try fm.createDirectory(at: stageDirectory, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: stageDirectory) }
-        let staged = stageDirectory.appending(path: "output.gif")
-        guard let destination = CGImageDestinationCreateWithURL(
-            staged as CFURL, UTType.gif.identifier as CFString, frames.count, nil
-        ) else {
-            throw MediaExportError.exportFailed(L10n.t("无法创建 GIF 编码器", "Unable to create GIF encoder"))
+
+        let attempts: [(scale: Double, stride: Int)] = maxFileSizeBytes == nil
+            ? [(1.0, 1)]
+            : [(1.0, 1), (0.78, 1), (0.62, 2), (0.48, 2), (0.40, 3)]
+
+        var lastStaged: URL?
+        for (attemptIdx, attempt) in attempts.enumerated() {
+            try Task.checkCancellation()
+            let subsampled: [GIFFrameArchive.Frame]
+            if attempt.stride <= 1 || frames.count <= 4 {
+                subsampled = frames
+            } else {
+                var picked: [GIFFrameArchive.Frame] = []
+                picked.reserveCapacity((frames.count + attempt.stride - 1) / attempt.stride + 1)
+                for idx in stride(from: 0, to: frames.count, by: attempt.stride) {
+                    picked.append(frames[idx])
+                }
+                if let last = frames.last, picked.last?.timestamp != last.timestamp {
+                    picked.append(last)
+                }
+                subsampled = picked
+            }
+            let effectiveEdge = max(320, Int((Double(maxLongEdge) * attempt.scale).rounded()))
+            let staged = stageDirectory.appending(path: "output-\(attemptIdx).gif")
+            guard let destination = CGImageDestinationCreateWithURL(
+                staged as CFURL, UTType.gif.identifier as CFString, subsampled.count, nil
+            ) else {
+                throw MediaExportError.exportFailed(L10n.t("无法创建 GIF 编码器", "Unable to create GIF encoder"))
+            }
+            try writeGIFFrames(
+                to: destination, count: subsampled.count, timestamp: { subsampled[$0].timestamp },
+                image: { subsampled[$0].loadImage() }, maxLongEdge: effectiveEdge,
+                loopCount: loopCount, defaultFrameDelay: 0.1, progress: progress
+            )
+            lastStaged = staged
+            guard let limit = maxFileSizeBytes else { break }
+            let size = (try? staged.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if size > 0 && size <= limit {
+                break
+            }
         }
-        try writeGIFFrames(
-            to: destination, count: frames.count, timestamp: { frames[$0].timestamp },
-            image: { frames[$0].loadImage() }, maxLongEdge: maxLongEdge,
-            loopCount: loopCount, defaultFrameDelay: 0.1, progress: progress
-        )
-        try MediaExportFile.publish(staged, to: url)
+
+        guard let finalStaged = lastStaged else {
+            throw MediaExportError.exportFailed(L10n.t("GIF 封装失败", "Failed to finalize GIF"))
+        }
+        try MediaExportFile.publish(finalStaged, to: url)
     }
 
     private static func writeGIFFrames(

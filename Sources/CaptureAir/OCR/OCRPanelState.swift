@@ -103,6 +103,17 @@ final class OCRPanelState {
         }
     }
 
+    func unwrapLineBreaks() {
+        editableText = OCRTextFormatter.unwrapHardLineBreaks(editableText)
+    }
+
+    var bilingualText: String {
+        let src = editableText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dst = translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !src.isEmpty, !dst.isEmpty else { return dst.isEmpty ? src : dst }
+        return "\(src)\n\n---\n\n\(dst)"
+    }
+
     func triggerTranslation() {
         let trimmed = editableText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }

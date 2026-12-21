@@ -43,13 +43,20 @@ struct GIFStudioView: View {
                         }
                     }
 
-                    HStack(spacing: 16) {
+                    HStack(spacing: 14) {
                         Picker(L10n.t("最大长边", "Max Edge"), selection: $model.maxLongEdge) {
                             Text("640 px").tag(640)
                             Text("800 px").tag(800)
                             Text("960 px").tag(960)
                         }
-                        .frame(width: 200)
+                        .frame(width: 175)
+
+                        Picker(L10n.t("体积上限", "Size Limit"), selection: $model.sizeLimit) {
+                            ForEach(GIFStudioModel.SizeLimit.allCases) { limit in
+                                Text(limit.title).tag(limit)
+                            }
+                        }
+                        .frame(width: 230)
 
                         Toggle(L10n.t("无限循环", "Loop Forever"), isOn: $model.loopForever)
                         Spacer()

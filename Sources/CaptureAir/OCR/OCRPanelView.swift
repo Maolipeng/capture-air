@@ -193,6 +193,15 @@ struct OCRAndTranslateView: View {
                                 .labelsHidden()
                                 .fixedSize()
                                 Spacer(minLength: 0)
+                                Button {
+                                    state.unwrapLineBreaks()
+                                    showsBlocks = false
+                                    copiedHint = L10n.t("已合并断行", "Line breaks merged")
+                                } label: {
+                                    Label(L10n.t("合并断行", "Unwrap Lines"), systemImage: "text.alignleft")
+                                }
+                                .controlSize(.small)
+                                .help(L10n.t("智能合并 OCR 硬回车，保留段落与列表结构", "Smartly merge hard line breaks while keeping paragraphs and lists"))
                                 if showsBlocks, let selectedBlockID, let block = blocks.first(where: { $0.id == selectedBlockID }) {
                                     Button {
                                         copyToClipboard(block.text, hint: L10n.t("已复制文本块", "Block Copied"))
@@ -224,6 +233,12 @@ struct OCRAndTranslateView: View {
                                     Text(status).font(AirType.caption).foregroundStyle(.secondary)
                                 }
                                 if !state.translatedText.isEmpty {
+                                    Button(L10n.t("复制双语", "Copy Bilingual")) {
+                                        copyToClipboard(state.bilingualText, hint: L10n.t("已复制双语对照", "Copied bilingual"))
+                                    }
+                                    .buttonStyle(.link)
+                                    .font(AirType.captionMedium)
+
                                     Button(L10n.t("复制译文", "Copy Translation")) {
                                         copyToClipboard(state.translatedText, hint: L10n.t("已复制译文", "Copied translation"))
                                     }

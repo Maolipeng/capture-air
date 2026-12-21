@@ -179,6 +179,37 @@ struct ImageEditorInspectorView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .disabled(model.exportJob.isRunning)
+
+                    if model.isLongImage {
+                        Menu {
+                            Button {
+                                model.exportSlicedPages(preset: .wechatHD)
+                            } label: {
+                                Label(L10n.t("微信 / 聊天高清多图（防压缩）", "Chat HD Multi-Image"), systemImage: "message")
+                            }
+                            Button {
+                                model.exportSlicedPages(preset: .vertical3x4)
+                            } label: {
+                                Label(L10n.t("3:4 竖版多图（小红书 / 社交）", "3:4 Vertical Pages"), systemImage: "rectangle.portrait.on.rectangle.portrait")
+                            }
+                            Button {
+                                model.exportSlicedPages(preset: .slides16x9)
+                            } label: {
+                                Label(L10n.t("16:9 横页多图（PPT / 演示）", "16:9 Slide Pages"), systemImage: "rectangle.on.rectangle")
+                            }
+                            Divider()
+                            Button {
+                                model.exportSlicedPDF(preset: .documentA4)
+                            } label: {
+                                Label(L10n.t("导出避字分页 PDF（A4）", "Export Multi-Page PDF (A4)"), systemImage: "doc.richtext.fill")
+                            }
+                        } label: {
+                            Label(L10n.t("长图智能避字分段导出…", "Smart Split Long Image…"), systemImage: "scissors")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .disabled(model.exportJob.isRunning)
+                        .help(L10n.t("自动寻找行间空白处切分长图，避免文字被腰斩，解决微信/PPT 压糊问题", "Splits long images at inter-line whitespace gaps to avoid cutting text and chat compression"))
+                    }
                 }
 
                 if let redactionStyle = model.selectedRedactionStyle {

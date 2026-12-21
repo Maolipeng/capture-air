@@ -11,14 +11,14 @@
 
 **需要 macOS 14 Sonoma 或更高版本。** M 系列 Mac 请选择 Apple Silicon 版，Intel Mac 请选择通用版。两个版本也可从[官网下载页](https://maolipeng.github.io/capture-air/#download)获取。
 
-| v0.6.6 | LZMA DMG | ZIP |
+| v0.6.7 | LZMA DMG | ZIP |
 | --- | --- | --- |
-| Apple Silicon（M 系列） | [3.98 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.6/CaptureAir-v0.6.6-arm64.dmg) | [4.95 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.6/CaptureAir-v0.6.6-arm64.zip) |
-| 通用版（Apple Silicon + Intel） | [6.55 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.6/CaptureAir-v0.6.6-universal.dmg) | [8.46 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.6/CaptureAir-v0.6.6-universal.zip) |
+| Apple Silicon（M 系列） | [4.08 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.7/CaptureAir-v0.6.7-arm64.dmg) | [5.00 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.7/CaptureAir-v0.6.7-arm64.zip) |
+| 通用版（Apple Silicon + Intel） | [6.63 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.7/CaptureAir-v0.6.7-universal.dmg) | [8.58 MiB](https://github.com/Maolipeng/capture-air/releases/download/v0.6.7/CaptureAir-v0.6.7-universal.zip) |
 
 本版使用 Apple Development 证书签名，未经 Apple 公证。
 
-打开 DMG 或解压 ZIP，再将拾屏拖到「应用程序」。[版本说明](https://github.com/Maolipeng/capture-air/releases/tag/v0.6.6) · [SHA-256 校验和](https://github.com/Maolipeng/capture-air/releases/download/v0.6.6/SHA256SUMS.txt) · [全部版本](https://github.com/Maolipeng/capture-air/releases)
+打开 DMG 或解压 ZIP，再将拾屏拖到「应用程序」。[版本说明](https://github.com/Maolipeng/capture-air/releases/tag/v0.6.7) · [SHA-256 校验和](https://github.com/Maolipeng/capture-air/releases/download/v0.6.7/SHA256SUMS.txt) · [全部版本](https://github.com/Maolipeng/capture-air/releases)
 
 ---
 
@@ -39,11 +39,11 @@
 | --- | --- |
 | **一屏直达与跨屏捕捉** | 按 `⌥⇧A` **并行冻结全部已连接显示器**，支持在任意副屏直接起手截选或**跨屏自由拖选无缝拼接（自动统一 2× Retina 与 1× 外接屏 DPI）**；空格键 `Space` 秒切区域/窗口、拖选时按住 `Space` 整体移动选区、按住 `⌥` 以起点为中心缩放、编辑中 `⌘+拖动` 移选区或点击外部重框选；方向键 `1px / 10px` 微调选区与 `⌥+方向键` 调尺寸、`Return` 回车即复制、`⌥⇧F` 全屏截图、`⌥⇧R` 重用上次选区；支持包含鼠标指针、快门声、全屏十字辅助线、窗口透明阴影、单击窗口直接复制、`3s/5s/10s` 延时与默认保存格式（PNG/JPEG/WebP）配置，配备**可拖动模式切换条** |
 | **16 种非破坏性标注与 Studio 预览** | **16 种源像素级标注工具**在预览栏直接双行平铺、切换零抖动（移动、箭头、直线、矩形、椭圆、画笔、荧光高亮、文字、圆角批注标签、自动序号、评审印章 `✓/✕/★/?`、**2× 圆形局部放大镜**、聚光灯、**高斯模糊打码**、马赛克、实色遮盖）；统一可拖拽尺寸控点、**一键切换打码样式（模糊 ↔ 马赛克 ↔ 遮盖）**、双击文字原地改字、`⌥`-拖动任意标注、视觉化圆点线宽与 `S/M/L` 字号、8 色板与工具独立配色记忆、GPU 像素缓存、8 种渐变美化背景、自动亮暗对比水印与 Display P3 色域保留 |
-| **滚动长截图** | 支持**一键自适应自动滚动截屏**（闭环步长控制自动适配 Safari/Electron/Xcode/飞书等应用速度、触底自动停止、手动操作随时接管）与**上下双向手动滚动拼接**及快速滚动桥接；自动探测并剔除粘性吸顶/吸底栏；配备**智能避让选区的实时长图预览面板**（可切接缝检查与回到最新），最高支持 16,000 px 高度，完成后直入智能适宽 Studio 编辑器 |
-| **本机 OCR / 脱敏 / 翻译** | 单遍 Vision 同时识别文字与二维码；支持 **`⌥⇧O` 静默框选 OCR 直拷**、**代码缩进保留**与 **Markdown / TSV 表格导出**；**子串级智能遮盖**邮箱/手机号/API Key/JWT/私钥；macOS 15+ 本机离线 `TranslationSession` 翻译（支持源语言自动检测/手动指定与逐行排版保留） |
+| **滚动长截图** | 支持**一键自适应自动滚动截屏**（闭环步长控制自动适配 Safari/Electron/Xcode/飞书等应用速度、触底自动停止、手动操作随时接管）与**上下双向手动滚动拼接**、快速滚动桥接及**懒加载/骨架屏原地刷新**；内置「长图净化」菜单，支持**自动去除滚动条残影**、**固定侧边栏不重复平铺或自动裁切**、**裁掉底部固定输入框**、去除页面浮标、**行间空白带优先切缝与 2px 微羽化**（取证可一键切回原图模式）；配备实时长图预览面板（可切接缝检查），最高支持 16,000 px 高度，编辑器支持**长图智能避字分段导出（微信高清多图 / 3:4 / 16:9 / A4 分页 PDF）** |
+| **本机 OCR / 脱敏 / 翻译** | 单遍 Vision 同时识别文字与二维码；支持 **`⌥⇧O` 静默框选 OCR 直拷**、**一键合并断行（智能重排段落）**、**代码缩进保留**与 **Markdown / TSV 表格导出**；**子串级智能遮盖**邮箱/手机号/API Key/JWT/私钥；macOS 15+ 本机离线 `TranslationSession` 翻译（支持源语言自动检测/手动指定、逐行排版保留与**一键复制双语对照**） |
 | **研发与验收利器** | 屏幕取色（11×11 像素放大镜 + 方向键微调）、**自动边缘十字激光像素测量**（悬停即刻探测上下左右距最近 UI 边缘间距 + 拖动对角测距 + `⌘C` 复制）、**截图差异对比**（直导 PNG / JPG / PSD 基准图、按基准图尺寸缩放对齐、四模式对比）、**问题反馈包**（隐私精简 Markdown + PNG 文件夹 / ZIP）、复制临时路径与 Markdown 引用 |
-| **轻演示录屏与步骤稿** | 支持区域 / 全屏 / **单窗口纯净隔离录屏（MP4 & GIF，弹窗通知不入镜）**、**摄像头圆形/圆角画中画悬浮球（录中随时开关拖拽）**、**快捷键按帽浮窗（仅组合键与功能键，密码零泄露）**、录屏期间自动隐藏桌面图标（崩溃安全自动恢复）、系统声音 + 麦克风双音轨混音、录屏片段异常部分恢复与重试保底、60fps 鼠标轨迹与点击波纹；**MP4 轻量后期支持实时 GPU 预览的「点击自动推拉放大（可逐点开关/删除/手动加点/九宫格调焦点）」「渐变画布圆角美化」「中段挖剪（预览自动跳过）」与首尾无损裁剪**、`⌘C` 一键复制视频，以及 `⌥⇧M` 生成 **Markdown 图文步骤稿** |
-| **非破坏性资料库与物料集** | **非破坏性历史复改标注**（历史截图保留原始底图与矢量标注/美化状态，随时重新打开修改或删除标注），事务级安全清理保护晾衣架与物料集文件；**右下角多卡堆叠快捷浮窗（最多 4 张独立拖拽发送 + 点选主卡 `⌘C`/`⌘S`/`⌘E`/`⌘W` 快捷操作 + 批量收纳晾衣架 + 物料集行内备注）**；**项目物料集（Material Kit）**全链路自动归集与规范打包导出；多张 Retina 1:1 置顶贴图（`⌥⇧P`、`Ghost Mode`）、**`⌥⇧V` 剪贴板悬浮窗**（自动过滤敏感标记与 API Key/JWT/私钥）、SQLite 全文检索资料库、晾衣架与 **2–4 图对比拼图** |
+| **轻演示录屏与步骤稿** | 支持区域 / 全屏 / **单窗口纯净隔离录屏（MP4 & GIF，弹窗通知不入镜）**、**摄像头圆形/圆角画中画悬浮球（录中随时开关拖拽）**、**快捷键按帽浮窗（仅组合键与功能键，密码零泄露）**、录屏期间自动隐藏桌面图标（崩溃安全自动恢复）、系统声音 + 麦克风双音轨混音、录屏片段异常部分恢复与重试保底、60fps 鼠标轨迹与点击波纹；**GIF 后期支持目标体积自适应导出（≤5 MB / ≤10 MB，适配微信 / Slack / GitHub）**；**MP4 轻量后期支持实时 GPU 预览的「点击自动推拉放大（可逐点开关/删除/手动加点/九宫格调焦点）」「渐变画布圆角美化」「中段挖剪（预览自动跳过）」与首尾无损裁剪**、`⌘C` 一键复制视频，以及 `⌥⇧M` 生成 **Markdown 图文步骤稿** |
+| **非破坏性资料库与物料集** | **非破坏性历史复改标注**（历史截图保留原始底图与矢量标注/美化状态，随时重新打开修改或删除标注），事务级安全清理保护晾衣架与物料集文件；**右下角多卡堆叠快捷浮窗（最多 4 张独立拖拽发送 + 点选主卡 `⌘C`/`⌘S`/`⌘E`/`⌘W` 快捷操作 + 批量收纳晾衣架 + 物料集行内备注）**；**项目物料集（Material Kit）**全链路自动归集与规范打包导出；**无边框纯净置顶贴图**（`⌥⇧P`、`Ghost Mode`、悬停浮窗含 OCR/编辑快捷入口）、**`⌥⇧V` 剪贴板悬浮窗**（自动过滤敏感标记与 API Key/JWT/私钥）、SQLite 全文检索资料库、晾衣架与 **2–4 图对比拼图** |
 | **存证与核验** | 为归档原件生成 SHA-256 清单，可按需申请 RFC 3161 时间戳，并导出供接收方独立核验的证据文件夹。 |
 | **演示、双语与自动化** | **`⌥⇧D`** 呼出全屏透明演示画板，支持实时区域或窗口镜像、发送前预览的 AI 助手，以及可执行快捷指令和本地脚本的超级动作。 |
 

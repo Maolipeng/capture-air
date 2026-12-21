@@ -49,18 +49,21 @@ final class PinManager: NSObject, NSWindowDelegate {
         let id = UUID()
         let panel = NSPanel(
             contentRect: rect,
-            styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+            styleMask: [.borderless, .resizable, .nonactivatingPanel],
             backing: .buffered, defer: false
         )
         panel.setFrame(rect, display: true)
         panel.title = L10n.t("置顶贴图", "Pinned Image")
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
         panel.isMovableByWindowBackground = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentMinSize = CGSize(width: 120, height: 44)
+        panel.contentMinSize = CGSize(width: 96, height: 40)
         panel.contentAspectRatio = size
         panel.delegate = self
 
@@ -187,7 +190,7 @@ final class PinManager: NSObject, NSWindowDelegate {
             entry.expandedFrame = entry.panel.frame
             entry.panel.resizeIncrements = CGSize(width: 1, height: 1)
             let frame = entry.panel.frame
-            let collapsed = CGRect(x: frame.minX, y: frame.maxY - 64, width: 160, height: 64)
+            let collapsed = CGRect(x: frame.minX, y: frame.maxY - 44, width: 160, height: 44)
             entry.panel.setFrame(collapsed, display: true, animate: true)
         }
     }
@@ -230,6 +233,11 @@ private final class PinImageView: NSImageView {
         super.init(frame: CGRect(origin: .zero, size: logicalSize))
         self.image = NSImage(cgImage: image, size: logicalSize)
         self.imageScaling = .scaleProportionallyUpOrDown
+        self.wantsLayer = true
+        self.layer?.cornerRadius = 8
+        self.layer?.masksToBounds = true
+        self.layer?.borderWidth = 1
+        self.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
         setAccessibilityLabel(L10n.t("置顶截图", "Pinned Screenshot"))
         setupHoverBar()
         AirGlassRuntime.shared.observeMaterial(of: self) { pin in
@@ -256,13 +264,14 @@ private final class PinImageView: NSImageView {
     override func layout() {
         super.layout()
         guard let hoverBar else { return }
-        let barSize = CGSize(width: 126, height: 28)
-        let show = bounds.width >= 134 && bounds.height >= 54
+        let barSize = CGSize(width: 176, height: 28)
+        let show = bounds.width >= 104 && bounds.height >= 40
+        let actualW = min(barSize.width, max(88, bounds.width - 12))
         hoverBar.isHidden = !show
         hoverBar.frame = CGRect(
-            x: ((bounds.width - barSize.width) / 2).rounded(),
+            x: ((bounds.width - actualW) / 2).rounded(),
             y: 8,
-            width: barSize.width,
+            width: actualW,
             height: barSize.height
         )
     }
@@ -289,6 +298,8 @@ private final class PinImageView: NSImageView {
 
         let specs: [(String, String, Selector)] = [
             ("doc.on.doc", L10n.t("复制图片", "Copy Image"), #selector(handleCopy)),
+            ("text.viewfinder", L10n.t("识别文字 / 二维码", "Recognize Text / QR Code"), #selector(handleRecognize)),
+            ("pencil", L10n.t("在编辑器中打开", "Open in Editor"), #selector(handleEdit)),
             ("circle.lefthalf.filled", L10n.t("切换透明度 (100% / 72% / 45%)", "Cycle Opacity (100% / 72% / 45%)"), #selector(handleCycleOpacity)),
             ("hand.raised.slash", L10n.t("开启鼠标穿透（走查模式）", "Enable Click-Through (Ghost Mode)"), #selector(handleGhost)),
             ("xmark", L10n.t("关闭贴图", "Close Pin"), #selector(handleClose))

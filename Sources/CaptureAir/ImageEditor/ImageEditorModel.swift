@@ -412,6 +412,107 @@ final class ImageEditorModel {
         jpegQuality = preset?.quality ?? 0.88
     }
 
+    var isLongImage: Bool {
+        let rect = document.state.cropRect
+        let swapped = (document.state.quarterTurns & 1) != 0
+        let w = Int(swapped ? rect.height : rect.width)
+        let h = Int(swapped ? rect.width : rect.height)
+        return LongImageSlicer.isLongImage(width: w, height: h)
+    }
+
+    func exportSlicedPages(preset: LongImageSlicePreset) {
+        guard !exportJob.isRunning else { return }
+        let snapshot = document
+        let format = exportFormat
+        let quality = jpegQuality
+        let scale = exportScale
+        let baseName = suggestedExportBaseName
+
+        let panel = NSOpenPanel()
+        panel.title = L10n.t("选择分段长图保存目录", "Choose Folder for Sliced Pages")
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = L10n.t("导出到此目录", "Export Here")
+        AirTheme.presentDialog(panel) { [weak self] result in
+            guard let self, result == .OK, let folder = panel.url, !self.exportJob.isRunning else { return }
+            self.statusMessage = nil
+            self.exportJob.start(
+                L10n.t("智能分段导出", "Smart Multi-Page Export"),
+                target: .init(name: "\(baseName)_01.\(format.fileExtension)", type: format.contentType)
+            ) { [weak self] _, report in
+                guard let self else { throw CancellationError() }
+                let source = self.document.version == snapshot.version
+                    ? self.renderPreviewImage() : try snapshot.renderComposite()
+                guard let source else { throw CaptureError.unableToRender }
+                let (savedURLs, count) = try await ExportJob.work {
+                    report(.processing(fraction: 0.1))
+                    try Task.checkCancellation()
+                    let full = try snapshot.scaledForExport(source, scale: scale)
+                    let pages = LongImageSlicer.sliceImages(from: full, preset: preset)
+                    guard !pages.isEmpty else { throw CaptureError.unableToRender }
+                    var urls: [URL] = []
+                    for (idx, page) in pages.enumerated() {
+                        try Task.checkCancellation()
+                        let bytes = try ImageDocument.encode(page, format: format, jpegQuality: quality)
+                        let pageName = String(format: "%@_%02d", baseName, idx + 1)
+                        let url = try ScreenshotOutput.save(bytes, in: folder, baseName: pageName, extension: format.fileExtension)
+                        urls.append(url)
+                        report(.processing(fraction: 0.1 + 0.85 * Double(idx + 1) / Double(pages.count)))
+                    }
+                    report(.finalizing)
+                    return (urls, pages.count)
+                }
+                if let first = savedURLs.first {
+                    self.lastSavedURL = first
+                }
+                self.statusMessage = L10n.t("已智能避字切分并导出 \(count) 张图片", "Exported \(count) smart-sliced pages")
+            }
+        }
+    }
+
+    func exportSlicedPDF(preset: LongImageSlicePreset = .documentA4) {
+        guard !exportJob.isRunning else { return }
+        let snapshot = document
+        let scale = exportScale
+        let baseName = suggestedExportBaseName
+
+        let panel = NSSavePanel()
+        panel.title = L10n.t("导出分页 PDF", "Export Multi-Page PDF")
+        panel.allowedContentTypes = [.pdf]
+        panel.isExtensionHidden = false
+        panel.nameFieldStringValue = baseName + ".pdf"
+        panel.canCreateDirectories = true
+        AirTheme.presentDialog(panel) { [weak self] result in
+            guard let self, result == .OK, let url = panel.url, !self.exportJob.isRunning else { return }
+            self.statusMessage = nil
+            self.exportJob.start(
+                L10n.t("导出分页 PDF", "Export Multi-Page PDF"),
+                target: .init(name: url.lastPathComponent, type: .pdf)
+            ) { [weak self] replacement, report in
+                guard let self else { throw CancellationError() }
+                let targetURL = replacement ?? url
+                let source = self.document.version == snapshot.version
+                    ? self.renderPreviewImage() : try snapshot.renderComposite()
+                guard let source else { throw CaptureError.unableToRender }
+                let pageCount = try await ExportJob.work {
+                    report(.processing(fraction: 0.2))
+                    try Task.checkCancellation()
+                    let full = try snapshot.scaledForExport(source, scale: scale)
+                    let pages = LongImageSlicer.sliceImages(from: full, preset: preset)
+                    guard let pdfData = LongImageSlicer.encodeMultiPagePDF(pages: pages, scale: snapshot.sourceScale) else {
+                        throw CaptureError.unableToRender
+                    }
+                    report(.finalizing)
+                    try MediaExportFile.write(pdfData, to: targetURL)
+                    return pages.count
+                }
+                self.lastSavedURL = targetURL
+                self.statusMessage = L10n.t("已导出 \(pageCount) 页避字分页 PDF", "Exported \(pageCount)-page PDF")
+            }
+        }
+    }
+
     func saveAs() {
         guard !exportJob.isRunning else { return }
         let snapshot = document

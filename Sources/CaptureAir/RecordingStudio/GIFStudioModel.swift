@@ -11,10 +11,29 @@ final class GIFStudioModel {
     let height: Int
     let onDidDeliver: (RecordingStudioWindowManager.DeliveryAction) -> Void
 
+    enum SizeLimit: Int, CaseIterable, Identifiable {
+        case unlimited = 0
+        case mb10 = 10_000_000
+        case mb5 = 5_000_000
+
+        var id: Int { rawValue }
+
+        var title: String {
+            switch self {
+            case .unlimited: L10n.t("不限制体积", "No Limit")
+            case .mb10: L10n.t("≤ 10 MB（GitHub / Slack）", "≤ 10 MB (GitHub / Slack)")
+            case .mb5: L10n.t("≤ 5 MB（微信 / 轻量）", "≤ 5 MB (WeChat / Compact)")
+            }
+        }
+
+        var byteLimit: Int? { rawValue > 0 ? rawValue : nil }
+    }
+
     var startIndex: Int = 0
     var endIndex: Int
     var previewIndex: Int = 0
     var maxLongEdge: Int = 960
+    var sizeLimit: SizeLimit = .unlimited
     var loopForever = true
     var statusMessage: String?
     let exportJob = ExportJob()
@@ -83,6 +102,7 @@ final class GIFStudioModel {
 
     private func runExport(_ slice: [GIFFrameArchive.Frame], to destination: URL, copy: Bool) {
         let maxEdge = maxLongEdge
+        let maxBytes = sizeLimit.byteLimit
         let loopCount = loopForever ? 0 : 1
         let fallbackThumb = currentPreviewFrame
         statusMessage = nil
@@ -92,6 +112,7 @@ final class GIFStudioModel {
             do {
                 let (data, thumb) = try await ExportJob.work {
                     try MediaExporter.exportGIF(frames: slice, maxLongEdge: maxEdge, loopCount: loopCount,
+                                                maxFileSizeBytes: maxBytes,
                                                 to: destination, progress: report)
                     let payload = copy ? try Data(contentsOf: destination, options: .mappedIfSafe) : nil
                     let firstThumb = slice.first?.loadImage(maxPixelSize: 720) ?? fallbackThumb

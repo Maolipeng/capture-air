@@ -8,7 +8,10 @@ import SwiftUI
 final class ScrollingCapture {
     private static let autoScrollEventMarker: Int64 = 0x434149525343
     private static let excludeFloatingKey = "scrollExcludeFloatingOverlays"
+    private static let removeScrollbarsKey = "scrollRemoveScrollbars"
     private static let suppressStationaryKey = "scrollSuppressStationaryOverlays"
+    private static let sidebarHandlingKey = "scrollSidebarHandling"
+    private static let trimStickyFooterKey = "scrollTrimStickyFooter"
     let state = ScrollControlsState()
     let displayID: CGDirectDisplayID
     let scaleFactor: CGFloat
@@ -74,7 +77,17 @@ final class ScrollingCapture {
         state.showsPreview = placement.preview != nil
         let defaults = UserDefaults.standard
         state.excludeFloatingOverlays = defaults.object(forKey: Self.excludeFloatingKey) as? Bool ?? true
-        state.suppressStationaryOverlays = defaults.bool(forKey: Self.suppressStationaryKey)
+        let removeScrollbars = defaults.object(forKey: Self.removeScrollbarsKey) as? Bool ?? true
+        let suppressStationary = defaults.bool(forKey: Self.suppressStationaryKey)
+        let sidebarHandling = defaults.string(forKey: Self.sidebarHandlingKey)
+            .flatMap(ScrollSidebarHandling.init(rawValue:)) ?? .freeze
+        let trimStickyFooter = defaults.bool(forKey: Self.trimStickyFooterKey)
+        state.cleanupOptions = ScrollCleanupOptions(
+            removeScrollbars: removeScrollbars,
+            suppressStationaryOverlays: suppressStationary,
+            sidebarHandling: sidebarHandling,
+            trimStickyFooter: trimStickyFooter
+        )
         controls.isMovable = true
         preview.isMovable = true
         controls.hasShadow = true
@@ -92,7 +105,7 @@ final class ScrollingCapture {
             toggleAutoScroll: { [weak self] in self?.toggleAutoScroll() },
             togglePreview: { [weak self] in self?.togglePreview() },
             toggleExcludeFloatingOverlays: { [weak self] in self?.toggleExcludeFloatingOverlays() },
-            toggleSuppressStationaryOverlays: { [weak self] in self?.toggleSuppressStationaryOverlays() },
+            updateCleanupOptions: { [weak self] options, notice in self?.updateCleanupOptions(options, notice: notice) },
             requestAccessibility: { [weak self] in self?.requestAccessibilityPermission() }
         ))
         toolbar.sizingOptions = []
@@ -141,13 +154,15 @@ final class ScrollingCapture {
         refreshContentFilter()
     }
 
-    private func toggleSuppressStationaryOverlays() {
+    private func updateCleanupOptions(_ options: ScrollCleanupOptions, notice: String) {
         guard !state.isFinishing else { return }
-        state.suppressStationaryOverlays.toggle()
-        UserDefaults.standard.set(state.suppressStationaryOverlays, forKey: Self.suppressStationaryKey)
-        state.autoScrollNotice = state.suppressStationaryOverlays
-            ? L10n.t("已开启「去除页面固定浮标」（完成时自动净化）", "Remove page floating badges: On")
-            : L10n.t("已关闭「去除页面固定浮标」（保留原貌）", "Remove page floating badges: Off")
+        state.cleanupOptions = options
+        let defaults = UserDefaults.standard
+        defaults.set(options.removeScrollbars, forKey: Self.removeScrollbarsKey)
+        defaults.set(options.suppressStationaryOverlays, forKey: Self.suppressStationaryKey)
+        defaults.set(options.sidebarHandling.rawValue, forKey: Self.sidebarHandlingKey)
+        defaults.set(options.trimStickyFooter, forKey: Self.trimStickyFooterKey)
+        state.autoScrollNotice = notice
     }
 
     private func refreshContentFilter() {
@@ -379,13 +394,13 @@ final class ScrollingCapture {
         let id = UUID()
         stitchID = id
         let allowPartial = state.finishAcceptedOnly
-        let suppressStationary = state.suppressStationaryOverlays
+        let cleanupOptions = state.cleanupOptions
         let task = Task { [weak self, collector] in
             // Let the last screen frame settle before joining the captured segments.
             try await Task.sleep(for: .milliseconds(350))
             return try await collector.image(
                 allowPartial: allowPartial,
-                suppressStationaryOverlays: suppressStationary
+                cleanupOptions: cleanupOptions
             ) { [weak self] fraction in
                 Task { @MainActor in
                     guard let self, self.stitchID == id, !self.state.isCancellingStitch else { return }

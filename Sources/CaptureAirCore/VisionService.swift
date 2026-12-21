@@ -3,6 +3,104 @@ import Foundation
 import NaturalLanguage
 import Vision
 
+public enum OCRTextFormatter {
+    /// Smartly merges hard line breaks inside paragraphs (common in PDF / web column OCR)
+    /// while preserving blank paragraph breaks, list items, headings, and CJK vs Latin spacing.
+    public static func unwrapHardLineBreaks(_ text: String) -> String {
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+        var output: [String] = []
+        var currentParagraph = ""
+
+        func flushParagraph() {
+            if !currentParagraph.isEmpty {
+                output.append(currentParagraph)
+                currentParagraph = ""
+            }
+        }
+
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                flushParagraph()
+                if output.last != "" {
+                    output.append("")
+                }
+                continue
+            }
+
+            if isStructuralLineStart(trimmed) {
+                flushParagraph()
+                currentParagraph = trimmed
+                continue
+            }
+
+            if currentParagraph.isEmpty {
+                currentParagraph = trimmed
+            } else if currentParagraph.hasSuffix("-"),
+                      let first = trimmed.unicodeScalars.first,
+                      CharacterSet.lowercaseLetters.contains(first), first.isASCII {
+                // Rejoin hyphenated English word split across lines (e.g. "compo-\nnent" -> "component").
+                currentParagraph.removeLast()
+                currentParagraph += trimmed
+            } else {
+                let needsSpace = shouldInsertSpace(between: currentParagraph, and: trimmed)
+                currentParagraph += (needsSpace ? " " : "") + trimmed
+            }
+        }
+        flushParagraph()
+
+        while output.last == "" { output.removeLast() }
+        while output.first == "" { output.removeFirst() }
+        return output.joined(separator: "\n")
+    }
+
+    private static func isStructuralLineStart(_ line: String) -> Bool {
+        if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("• ")
+            || line.hasPrefix("· ") || line.hasPrefix("> ") || line.hasPrefix("#") {
+            return true
+        }
+        // Numbered list prefix like "1. ", "2) ", "1、"
+        var idx = line.startIndex
+        var digits = 0
+        while idx < line.endIndex, line[idx].isNumber, digits < 4 {
+            idx = line.index(after: idx)
+            digits += 1
+        }
+        if digits > 0, idx < line.endIndex {
+            let next = line[idx]
+            if next == "." || next == ")" || next == "、" || next == "）" {
+                let after = line.index(after: idx)
+                if next == "、" || next == "）" || (after < line.endIndex && line[after] == " ") {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func shouldInsertSpace(between left: String, and right: String) -> Bool {
+        guard let lastScalar = left.unicodeScalars.last,
+              let firstScalar = right.unicodeScalars.first else {
+            return false
+        }
+        if isCJKOrFullWidth(lastScalar) || isCJKOrFullWidth(firstScalar) {
+            return false
+        }
+        return true
+    }
+
+    private static func isCJKOrFullWidth(_ scalar: UnicodeScalar) -> Bool {
+        switch scalar.value {
+        case 0x2E80...0x9FFF, 0xF900...0xFAFF, 0xFE30...0xFE4F,
+             0xFF00...0xFFEF, 0x3000...0x303F, 0x3040...0x30FF, 0xAC00...0xD7AF:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 public enum OCRReadingMode: String, CaseIterable, Codable, Sendable, Identifiable {
     case standard
     case codeIndent

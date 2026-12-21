@@ -855,4 +855,311 @@ final class ImagingTests: XCTestCase {
         }
     }
 
+    func testScrollCaptureCleanerDetectsAndCleansMovingScrollbarWithoutFalsePositives() throws {
+        let width = 320, height = 260
+        let offsets = [0, 80, 160, 240]
+        let cs = CGColorSpaceCreateDeviceRGB()
+
+        // 1. Dark-mode scrolling page with a moving right-edge overlay scrollbar (x: 306..<314).
+        let framesWithScrollbar: [CGImage] = try offsets.enumerated().map { idx, offset in
+            guard let ctx = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { throw CaptureError.unableToRender }
+            ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.06, blue: 0.07, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+            for worldRow in stride(from: 0, to: 620, by: 22) {
+                let viewY = worldRow - offset
+                guard viewY >= -12, viewY < height else { continue }
+                let barW = 120 + (worldRow * 19) % 150
+                ctx.setFillColor(CGColor(srgbRed: 0.82, green: 0.84, blue: 0.87, alpha: 1))
+                ctx.fill(CGRect(x: 18, y: height - viewY - 10, width: barW, height: 8))
+            }
+
+            // Moving scrollbar thumb on right edge: moves downward as offset increases.
+            let thumbTop = 16 + idx * 54
+            let thumbH = 44
+            ctx.setFillColor(CGColor(srgbRed: 0.38, green: 0.39, blue: 0.42, alpha: 1))
+            ctx.fill(CGRect(x: 306, y: height - thumbTop - thumbH, width: 8, height: thumbH))
+
+            guard let img = ctx.makeImage() else { throw CaptureError.unableToRender }
+            return img
+        }
+
+        let noSidebars = DetectedFixedSidebars(leftWidth: 0, rightWidth: 0, fullWidth: width)
+        let zones = ScrollCaptureCleaner.defaultScrollbarCandidateZones(
+            fullWidth: width, sidebars: noSidebars, includeOuterSidebarEdges: true
+        )
+        let detected = ScrollCaptureCleaner.detectScrollbars(
+            frameCount: framesWithScrollbar.count,
+            frameSize: CGSize(width: width, height: height),
+            offsets: offsets,
+            candidateZones: zones
+        ) { idx, rect in
+            framesWithScrollbar[idx].cropping(to: rect)
+        }
+
+        XCTAssertEqual(detected.count, 1, "Expected exactly one right-edge scrollbar to be detected")
+        let sb = try XCTUnwrap(detected.first)
+        XCTAssertTrue(sb.trackXRange.lowerBound <= 306 && sb.trackXRange.upperBound >= 314)
+        XCTAssertNotNil(sb.thumbYRanges[0])
+        XCTAssertNotNil(sb.thumbYRanges[1])
+
+        // Donor patch for frame 1 should resolve to an unobstructed neighboring frame.
+        let donor = ScrollCaptureCleaner.findScrollbarDonorPatch(
+            scrollbar: sb,
+            sliceRange: 0..<height,
+            targetIndex: 1,
+            offsets: offsets,
+            frameHeight: height
+        )
+        XCTAssertNotNil(donor)
+
+        // Clean track strip should be produced for fallback use.
+        let cleanTrack = ScrollCaptureCleaner.buildCleanTrackStrip(
+            scrollbar: sb,
+            frameCount: framesWithScrollbar.count,
+            frameHeight: height,
+            colorSpace: cs
+        ) { idx, rect in
+            framesWithScrollbar[idx].cropping(to: rect)
+        }
+        XCTAssertNotNil(cleanTrack)
+
+        // 2. Full-bleed scrolling content touching the right edge (NO scrollbar) must produce 0 detections.
+        let framesNoScrollbar: [CGImage] = try offsets.map { offset in
+            guard let ctx = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { throw CaptureError.unableToRender }
+            ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.06, blue: 0.07, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+            for worldRow in stride(from: 0, to: 620, by: 24) {
+                let viewY = worldRow - offset
+                guard viewY >= -14, viewY < height else { continue }
+                let brightness = 0.25 + Double((worldRow / 24) % 5) * 0.14
+                ctx.setFillColor(CGColor(srgbRed: brightness, green: brightness + 0.05, blue: brightness + 0.1, alpha: 1))
+                // Full-width card extending all the way to x = width
+                ctx.fill(CGRect(x: 0, y: height - viewY - 14, width: width, height: 12))
+            }
+            guard let img = ctx.makeImage() else { throw CaptureError.unableToRender }
+            return img
+        }
+
+        let falsePositives = ScrollCaptureCleaner.detectScrollbars(
+            frameCount: framesNoScrollbar.count,
+            frameSize: CGSize(width: width, height: height),
+            offsets: offsets,
+            candidateZones: zones
+        ) { idx, rect in
+            framesNoScrollbar[idx].cropping(to: rect)
+        }
+        XCTAssertTrue(falsePositives.isEmpty, "Full-bleed scrolling content should not be flagged as a scrollbar")
+    }
+
+    func testScrollCaptureCleanerDetectsFixedRightSidebarAndIgnoresBlankMargins() throws {
+        let width = 360, height = 240
+        let offsets = [0, 72, 144]
+        let cs = CGColorSpaceCreateDeviceRGB()
+
+        // 1. Main scrolling pane (x: 0..<260) + fixed textured right sidebar (x: 260..<360) with 1px divider.
+        let framesWithSidebar: [CGImage] = try offsets.map { offset in
+            guard let ctx = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { throw CaptureError.unableToRender }
+            ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.05, blue: 0.06, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 260, height: height))
+
+            // Scrolling main content
+            for worldRow in stride(from: 0, to: 520, by: 20) {
+                let viewY = worldRow - offset
+                guard viewY >= -10, viewY < height else { continue }
+                let barW = 90 + (worldRow * 23) % 140
+                ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.86, blue: 0.88, alpha: 1))
+                ctx.fill(CGRect(x: 16, y: height - viewY - 9, width: barW, height: 8))
+            }
+
+            // Fixed right sidebar background + 1px inner divider + stationary menu items
+            ctx.setFillColor(CGColor(srgbRed: 0.11, green: 0.12, blue: 0.14, alpha: 1))
+            ctx.fill(CGRect(x: 260, y: 0, width: 100, height: height))
+            ctx.setFillColor(CGColor(srgbRed: 0.28, green: 0.30, blue: 0.34, alpha: 1))
+            ctx.fill(CGRect(x: 260, y: 0, width: 1, height: height))
+            ctx.setFillColor(CGColor(srgbRed: 0.72, green: 0.75, blue: 0.80, alpha: 1))
+            for itemY in stride(from: 20, to: 210, by: 28) {
+                ctx.fill(CGRect(x: 274, y: height - itemY - 10, width: 68, height: 10))
+            }
+
+            guard let img = ctx.makeImage() else { throw CaptureError.unableToRender }
+            return img
+        }
+
+        let sidebars = ScrollCaptureCleaner.detectFixedSidebars(
+            frames: framesWithSidebar,
+            offsets: offsets,
+            fullFrameSize: CGSize(width: width, height: height)
+        )
+        XCTAssertEqual(sidebars.leftWidth, 0)
+        XCTAssertGreaterThanOrEqual(sidebars.rightWidth, 80)
+        XCTAssertLessThanOrEqual(sidebars.rightWidth, 120)
+
+        let extStrip = ScrollCaptureCleaner.sampleSidebarExtensionStrip(
+            from: framesWithSidebar[0],
+            sidebarXRange: (width - sidebars.rightWidth)..<width,
+            innerEdgeIsLeft: true
+        )
+        XCTAssertNotNil(extStrip)
+        XCTAssertEqual(extStrip?.width, sidebars.rightWidth)
+        XCTAssertEqual(extStrip?.height, 1)
+
+        // 2. Centered scrolling article with wide blank margins must NOT be misclassified as fixed sidebars.
+        let framesCentered: [CGImage] = try offsets.map { offset in
+            guard let ctx = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { throw CaptureError.unableToRender }
+            ctx.setFillColor(CGColor(srgbRed: 0.98, green: 0.98, blue: 0.99, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+            for worldRow in stride(from: 0, to: 520, by: 20) {
+                let viewY = worldRow - offset
+                guard viewY >= -10, viewY < height else { continue }
+                ctx.setFillColor(CGColor(srgbRed: 0.12, green: 0.14, blue: 0.18, alpha: 1))
+                ctx.fill(CGRect(x: 80, y: height - viewY - 9, width: 200, height: 8))
+            }
+            guard let img = ctx.makeImage() else { throw CaptureError.unableToRender }
+            return img
+        }
+
+        let centeredSidebars = ScrollCaptureCleaner.detectFixedSidebars(
+            frames: framesCentered,
+            offsets: offsets,
+            fullFrameSize: CGSize(width: width, height: height)
+        )
+        XCTAssertFalse(centeredSidebars.hasAny, "Blank margins of a centered article should not be classified as fixed sidebars")
+    }
+
+    func testScrollAlignmentDetectsSamePositionLazyLoadRefreshAndStickyFooter() {
+        let rows = 200, cols = 64
+        var prevSamples = [UInt8](repeating: 20, count: rows * cols)
+        var prevTexture = [UInt8](repeating: 0, count: rows)
+        for y in 0..<rows {
+            // Regular content rows except a skeleton placeholder band at y = 80..<120
+            if y >= 80 && y < 120 {
+                for x in 10..<54 { prevSamples[y * cols + x] = 42 }
+                prevTexture[y] = 22
+            } else if y % 12 < 5 {
+                for x in 6..<(20 + (y * 7) % 36) { prevSamples[y * cols + x] = 210 }
+                prevTexture[y] = 190
+            }
+        }
+        var currSamples = prevSamples
+        var currTexture = prevTexture
+        // Lazy-loaded photo pops into y = 80..<120 at the exact same scroll position
+        for y in 80..<120 {
+            for x in 10..<54 {
+                currSamples[y * cols + x] = UInt8((x * 13 + y * 7) % 220 + 20)
+            }
+            currTexture[y] = 200
+        }
+        let prev = ScrollSignature(rows: rows, columns: cols, samples: prevSamples, texture: prevTexture)
+        let curr = ScrollSignature(rows: rows, columns: cols, samples: currSamples, texture: currTexture)
+        XCTAssertTrue(ScrollAlignment.isSamePositionRefresh(prev, curr))
+
+        // Consistent sticky footer across 3 scrolling frames
+        func makeFrameWithFooter(offset: Int) -> ScrollSignature {
+            var s = [UInt8](repeating: 18, count: rows * cols)
+            var t = [UInt8](repeating: 0, count: rows)
+            for y in 0..<152 {
+                let world = y + offset
+                if world % 16 < 6 {
+                    let span = 12 + (world * 11) % 44
+                    for x in 4..<min(cols, 4 + span) { s[y * cols + x] = 220 }
+                    t[y] = 202
+                }
+            }
+            // Sticky bottom input bar at y = 152..<200 (height = 48)
+            for y in 152..<rows {
+                for x in 4..<(cols - 4) { s[y * cols + x] = (y == 152 || y == 199) ? 120 : 48 }
+                t[y] = (y == 152 || y == 199) ? 102 : 30
+            }
+            return ScrollSignature(rows: rows, columns: cols, samples: s, texture: t)
+        }
+        let f0 = makeFrameWithFooter(offset: 0)
+        let f1 = makeFrameWithFooter(offset: 60)
+        let f2 = makeFrameWithFooter(offset: 120)
+        let footerH = ScrollCaptureCleaner.detectConsistentStickyFooterHeight(
+            signatures: [f0, f1, f2],
+            offsets: [0, 60, 120]
+        )
+        XCTAssertGreaterThanOrEqual(footerH, 44)
+        XCTAssertLessThanOrEqual(footerH, 52)
+    }
+
+    func testLongImageSlicerAvoidsTextBandsAndEncodesMultiPagePDF() throws {
+        let width = 300, height = 1000
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { throw CaptureError.unableToRender }
+
+        // White page with bold text bands every 40px (top-left y: 0..<24 is text, 24..<40 is blank gap).
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.setFillColor(CGColor(srgbRed: 0.1, green: 0.1, blue: 0.12, alpha: 1))
+        for blockTop in stride(from: 0, to: height, by: 40) {
+            // Draw alternating dark strokes to simulate dense text lines in blockTop ..< blockTop + 24
+            for x in stride(from: 16, to: width - 16, by: 10) {
+                ctx.fill(CGRect(x: x, y: height - (blockTop + 24), width: 6, height: 24))
+            }
+        }
+        let tallImage = try XCTUnwrap(ctx.makeImage())
+        XCTAssertTrue(LongImageSlicer.isLongImage(width: width, height: height))
+
+        // Target page height = 372 (lands right in the middle of a text band 360..<384!).
+        // Smart slicer must snap the cut into a blank gap (y % 40 in 24...40).
+        let rects = LongImageSlicer.computeSliceRects(for: tallImage, targetPageHeight: 372)
+        XCTAssertGreaterThanOrEqual(rects.count, 2)
+        XCTAssertEqual(Int(rects.first?.minY ?? -1), 0)
+        XCTAssertEqual(Int(rects.last?.maxY ?? -1), height)
+
+        for cutRect in rects.dropLast() {
+            let cutY = Int(cutRect.maxY)
+            let phase = cutY % 40
+            XCTAssertTrue(phase >= 23 || phase == 0, "Cut at y=\(cutY) (phase \(phase)) landed inside a text band instead of a blank gap")
+        }
+
+        let pages = LongImageSlicer.sliceImages(from: tallImage, preset: .documentA4)
+        XCTAssertGreaterThanOrEqual(pages.count, 2)
+        let pdfData = try XCTUnwrap(LongImageSlicer.encodeMultiPagePDF(pages: pages, scale: 2.0))
+        XCTAssertTrue(pdfData.starts(with: Data("%PDF-".utf8)), "Expected valid PDF header")
+    }
+
+    func testOCRTextFormatterUnwrapsHardLineBreaksCleanly() {
+        let input = """
+        这是一段被PDF
+        强制换行的中文
+        测试段落。
+
+        This is an English para-
+        graph split across
+        multiple lines.
+        - First bullet
+        - Second bullet
+        1. Numbered item
+        """
+        let expected = """
+        这是一段被PDF强制换行的中文测试段落。
+
+        This is an English paragraph split across multiple lines.
+        - First bullet
+        - Second bullet
+        1. Numbered item
+        """
+        XCTAssertEqual(OCRTextFormatter.unwrapHardLineBreaks(input), expected)
+    }
+
 }

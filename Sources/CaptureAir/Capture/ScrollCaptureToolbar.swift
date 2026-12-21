@@ -15,7 +15,7 @@ final class ScrollControlsState {
     var autoScrollNotice: String? = nil
     var showsPreview = false
     var excludeFloatingOverlays = true
-    var suppressStationaryOverlays = false
+    var cleanupOptions = ScrollCleanupOptions()
 }
 
 struct ScrollCaptureToolbar: View {
@@ -28,7 +28,7 @@ struct ScrollCaptureToolbar: View {
     let toggleAutoScroll: () -> Void
     let togglePreview: () -> Void
     let toggleExcludeFloatingOverlays: () -> Void
-    let toggleSuppressStationaryOverlays: () -> Void
+    let updateCleanupOptions: (ScrollCleanupOptions, String) -> Void
     let requestAccessibility: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -55,10 +55,22 @@ struct ScrollCaptureToolbar: View {
             : L10n.t("忽略桌面浮窗（已关闭）：包含选区上方的外部浮窗", "Ignore Desktop Overlays (Off): captures floating widgets over the region")
     }
 
-    private var suppressStationaryHelp: String {
-        state.suppressStationaryOverlays
-            ? L10n.t("去除页面固定浮标（已开启）：拼接时自动清除局部静止按钮（如悬浮箭头）；取证建议关闭", "Remove Page Floating Badges (On): removes localized stationary overlays during stitch; keep off for raw evidence")
-            : L10n.t("去除页面固定浮标（已关闭）：保留页面原始像素，适合取证", "Remove Page Floating Badges (Off): preserves original page pixels")
+    private var cleanupHelp: String {
+        let opts = state.cleanupOptions
+        guard opts.isAnyEnabled else {
+            return L10n.t("长图净化（原图模式）：保留页面原始像素，适合取证", "Scroll Cleanup (Raw Mode): preserves original pixels for evidence")
+        }
+        var active: [String] = []
+        if opts.removeScrollbars { active.append(L10n.t("去除滚动条", "Remove Scrollbars")) }
+        if opts.suppressStationaryOverlays { active.append(L10n.t("去除页面浮标", "Remove Floating Badges")) }
+        if opts.trimStickyFooter { active.append(L10n.t("裁掉底部固定栏", "Trim Sticky Footer")) }
+        switch opts.sidebarHandling {
+        case .freeze: active.append(L10n.t("侧边栏不重复", "Freeze Sidebars"))
+        case .crop: active.append(L10n.t("裁掉固定侧边栏", "Crop Sidebars"))
+        case .keep: break
+        }
+        let summary = active.joined(separator: L10n.t("、", ", "))
+        return L10n.t("长图净化（\(summary)）：点击配置或切换原图模式", "Scroll Cleanup (\(summary)): click to configure or switch to raw mode")
     }
 
     var body: some View {
@@ -86,14 +98,7 @@ struct ScrollCaptureToolbar: View {
                 size: CGSize(width: 26, height: 28),
                 action: toggleExcludeFloatingOverlays
             )
-            AirIconButton(
-                icon: "wand.and.rays",
-                title: suppressStationaryHelp,
-                isSelected: state.suppressStationaryOverlays,
-                isDisabled: state.isFinishing,
-                size: CGSize(width: 26, height: 28),
-                action: toggleSuppressStationaryOverlays
-            )
+            cleanupMenuButton
             Divider().frame(height: 18)
             if state.isFinishing {
                 ExportProgressIndicator(progress: .processing(fraction: state.stitchingProgress),
@@ -129,6 +134,112 @@ struct ScrollCaptureToolbar: View {
         .padding(.horizontal, 7)
         .frame(width: size.width, height: size.height)
         .airGlassSurface(in: RoundedRectangle(cornerRadius: 11, style: .continuous), variant: .regular, interactive: false, includeBehindWindowBacking: true, shadowRadius: 10, shadowY: 3)
+    }
+
+    private var cleanupMenuButton: some View {
+        let opts = state.cleanupOptions
+        return Menu {
+            Button {
+                var next = opts
+                next.removeScrollbars.toggle()
+                updateCleanupOptions(
+                    next,
+                    next.removeScrollbars
+                        ? L10n.t("已开启「去除滚动条」（完成时自动净化）", "Remove scrollbars: On")
+                        : L10n.t("已关闭「去除滚动条」", "Remove scrollbars: Off")
+                )
+            } label: {
+                if opts.removeScrollbars {
+                    Label(L10n.t("去除滚动条", "Remove Scrollbars"), systemImage: "checkmark")
+                } else {
+                    Text(L10n.t("去除滚动条", "Remove Scrollbars"))
+                }
+            }
+
+            Button {
+                var next = opts
+                next.suppressStationaryOverlays.toggle()
+                updateCleanupOptions(
+                    next,
+                    next.suppressStationaryOverlays
+                        ? L10n.t("已开启「去除页面固定浮标」", "Remove page floating badges: On")
+                        : L10n.t("已关闭「去除页面固定浮标」", "Remove page floating badges: Off")
+                )
+            } label: {
+                if opts.suppressStationaryOverlays {
+                    Label(L10n.t("去除页面固定浮标", "Remove Floating Badges"), systemImage: "checkmark")
+                } else {
+                    Text(L10n.t("去除页面固定浮标", "Remove Floating Badges"))
+                }
+            }
+
+            Button {
+                var next = opts
+                next.trimStickyFooter.toggle()
+                updateCleanupOptions(
+                    next,
+                    next.trimStickyFooter
+                        ? L10n.t("已开启「裁掉底部固定栏 / 输入框」", "Trim sticky footer/input bar: On")
+                        : L10n.t("已关闭「裁掉底部固定栏」", "Trim sticky footer/input bar: Off")
+                )
+            } label: {
+                if opts.trimStickyFooter {
+                    Label(L10n.t("裁掉底部固定栏 / 输入框", "Trim Sticky Footer / Input"), systemImage: "checkmark")
+                } else {
+                    Text(L10n.t("裁掉底部固定栏 / 输入框", "Trim Sticky Footer / Input"))
+                }
+            }
+
+            Divider()
+
+            Section(L10n.t("固定侧边栏处理", "Fixed Sidebars")) {
+                sidebarModeButton(.freeze, title: L10n.t("不重复平铺（推荐）", "Freeze (No Repeat)"), notice: L10n.t("固定侧边栏：首帧保留，下方自然延伸", "Fixed sidebars: Freeze without repeating"))
+                sidebarModeButton(.crop, title: L10n.t("自动裁掉侧边栏", "Auto-Crop Sidebars"), notice: L10n.t("固定侧边栏：完成时自动裁切，仅保留滚动区", "Fixed sidebars: Auto-crop to scrollable pane"))
+                sidebarModeButton(.keep, title: L10n.t("保留原样", "Keep Original"), notice: L10n.t("固定侧边栏：保留原始拼接画面", "Fixed sidebars: Keep original"))
+            }
+
+            Divider()
+
+            Button {
+                updateCleanupOptions(
+                    .raw,
+                    L10n.t("已切换为「原图模式」（关闭全部净化，适合取证）", "Raw evidence mode: all cleanup disabled")
+                )
+            } label: {
+                if !opts.isAnyEnabled {
+                    Label(L10n.t("原图模式（取证）", "Raw Mode (Evidence)"), systemImage: "checkmark")
+                } else {
+                    Text(L10n.t("原图模式（取证）", "Raw Mode (Evidence)"))
+                }
+            }
+        } label: {
+            Image(systemName: "wand.and.rays")
+                .font(AirType.control)
+                .foregroundStyle(opts.isAnyEnabled ? AirTheme.glacialBlue : Color.primary)
+                .frame(width: 26, height: 28)
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: 26, height: 28)
+        .disabled(state.isFinishing)
+        .accessibilityLabel(cleanupHelp)
+        .help(cleanupHelp)
+    }
+
+    private func sidebarModeButton(_ mode: ScrollSidebarHandling, title: String, notice: String) -> some View {
+        let isSelected = state.cleanupOptions.sidebarHandling == mode
+        return Button {
+            var next = state.cleanupOptions
+            next.sidebarHandling = mode
+            updateCleanupOptions(next, notice)
+        } label: {
+            if isSelected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
     }
 
     private var previewButton: some View {
